@@ -285,15 +285,15 @@ when the session stream reports terminal status. Keep cached rows on request
 failure.
 
 Display PR diffs through Emacs window selection rules. Reuse one diff buffer
-per session and PR. Use `omnigent-workspace-diff-mode` to set its mode. Use
-the mapped session workspace as the default directory when available. Show a
-message if the fetch succeeds with an empty patch.
+per session and PR. Display the patch in `diff-mode`. Use the mapped session
+workspace as the default directory when available. Show a message if the fetch
+succeeds with an empty patch.
 
 ## Workspace patches
 
 Bind `C-c C-g` in the conversation and session list to show changes for the
-session. The default command fetches the workspace patch on demand. Use
-`omnigent-workspace-diff-mode` to display the patch in a diff buffer. A custom
+session. The default command fetches the workspace patch on demand and
+displays it in `diff-mode`. A custom
 `omnigent-workspace-diff-function` receives the unified diff string after a
 successful fetch. It runs with the mapped workspace as its default directory
 when available.

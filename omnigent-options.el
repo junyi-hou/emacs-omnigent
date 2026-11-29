@@ -5,6 +5,7 @@
 
 ;;; Code:
 
+(require 'diff-mode)
 (require 'url-parse)
 
 (defgroup omnigent nil
@@ -251,7 +252,7 @@ When nil, let Emacs choose the width."
     (let ((inhibit-read-only t))
       (erase-buffer)
       (insert patch)
-      (funcall omnigent-workspace-diff-mode)
+      (diff-mode)
       (setq buffer-read-only t)
       (goto-char (point-min)))
     (pop-to-buffer (current-buffer)))
@@ -270,13 +271,6 @@ Omnigent still fetches the patch first and calls the function only when
 the patch is nonempty.  Magit shows changes from the workspace repository."
   :type 'function
   :safe (lambda (value) (eq value 'omnigent-workspace-magit-status))
-  :group 'omnigent)
-
-(defcustom omnigent-workspace-diff-mode #'diff-mode
-  "Function called in a PR or workspace diff buffer after inserting the diff.
-The function takes no arguments."
-  :type 'function
-  :safe (lambda (value) (eq value 'diff-mode))
   :group 'omnigent)
 
 (defcustom omnigent-server-url "http://127.0.0.1:6767"

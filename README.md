@@ -192,8 +192,7 @@ Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
 | Option | Default | Description |
 |---|---|---|
-| `omnigent-workspace-diff-function` | Display the patch in a diff buffer. | Choose what `C-c C-g` does with a nonempty workspace patch, such as opening Magit status. |
-| `omnigent-workspace-diff-mode` | `diff-mode` | Select the mode used to display PR and workspace diffs. |
+| `omnigent-workspace-diff-function` | Display the patch in `diff-mode`. | Choose what `C-c C-g` does with a nonempty workspace patch, such as opening Magit status. |
 | `omnigent-host-address-function` | Server hostname lookup. | Resolve an execution host ID to an address for file access. |
 
 See [workspace changes](docs/workspace-changes.md) for details on Git baselines
