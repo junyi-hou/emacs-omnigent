@@ -1279,48 +1279,46 @@
           (kill-buffer buffer))))))
 
 (ert-deftest omnigent-workspace-diff-keymaps ()
-  "Run the patch handler in the session diff buffer from both keymaps."
+  "Display the workspace patch from both keymaps with the local home directory."
   (let ((omnigent-sessions
          '(((id . "diff-test")
             (title . "Diff test")
             (workspace . "/workspace")
             (host_id . "runner"))))
-        (omnigent-host-address-function (lambda (_) "127.0.0.1"))
-        calls)
-    (let ((omnigent-workspace-diff-function
-           (lambda (patch)
-             (push (list
-                    patch default-directory (buffer-name))
-                   calls))))
-      (cl-letf (((symbol-function 'omnigent-workspace--fetch-diff)
-                 (lambda (id callback)
-                   (should (equal id "diff-test"))
-                   (funcall callback 200 "workspace patch"))))
-        (omnigent-conversation-test--buffer
-          (setq omnigent-conversation-session-id "diff-test")
-          (call-interactively (key-binding (kbd "C-c C-g"))))
-        (unwind-protect
-            (with-current-buffer (get-buffer-create
-                                  "*omnigent-sessions*")
-              (omnigent-session-mode)
-              (omnigent-session-render)
-              (goto-char (point-min))
-              (should (search-forward "Diff test" nil t))
+        (omnigent-host-address-function
+         (lambda (_) (ert-fail "Unexpected workspace host lookup")))
+        displayed)
+    (cl-letf (((symbol-function 'omnigent-workspace--fetch-diff)
+               (lambda (id callback)
+                 (should (equal id "diff-test"))
+                 (funcall callback 200 "workspace patch")))
+              ((symbol-function 'pop-to-buffer)
+               (lambda (buffer &rest _) (push buffer displayed))))
+      (unwind-protect
+          (progn
+            (omnigent-conversation-test--buffer
+              (setq omnigent-conversation-session-id "diff-test")
               (call-interactively (key-binding (kbd "C-c C-g"))))
-          (kill-buffer "*omnigent-sessions*")
-          (when-let* ((buffer
-                       (get-buffer
-                        "*omnigent-diff: diff-test:workspace*")))
-            (kill-buffer buffer)))))
-    (should
-     (equal
-      calls
-      '(("workspace patch"
-         "/workspace/"
-         "*omnigent-diff: diff-test:workspace*")
-        ("workspace patch"
-         "/workspace/"
-         "*omnigent-diff: diff-test:workspace*"))))))
+            (with-temp-buffer
+              (omnigent-session-mode)
+              (let ((inhibit-read-only t))
+                (insert
+                 (propertize "Diff test"
+                             'omnigent-session-id
+                             "diff-test")))
+              (goto-char (point-min))
+              (call-interactively (key-binding (kbd "C-c C-g"))))
+            (should (= (length displayed) 2))
+            (should (eq (car displayed) (cadr displayed)))
+            (with-current-buffer (car displayed)
+              (should (derived-mode-p 'diff-mode))
+              (should (equal (buffer-string) "workspace patch"))
+              (should
+               (equal default-directory (expand-file-name "~/")))))
+        (when-let* ((buffer
+                     (get-buffer
+                      "*omnigent-diff: diff-test:workspace*")))
+          (kill-buffer buffer))))))
 
 (ert-deftest omnigent-workspace-diff-fetches-and-displays-server-patch
     ()
@@ -1358,22 +1356,21 @@
           (kill-buffer displayed))))))
 
 (ert-deftest omnigent-workspace-diff-directory ()
-  "Use the mapped workspace root for the diff buffer."
+  "Use the local home directory for a pull request diff."
   (save-window-excursion
     (let ((omnigent-sessions
            '(((id . "mapping")
               (host_id . "runner")
               (workspace . "/workspace"))))
           (omnigent-host-address-function
-           (lambda (_id) "runner.example"))
+           (lambda (_) (ert-fail "Unexpected workspace host lookup")))
           buffer)
       (unwind-protect
           (progn
             (omnigent--diff-result "mapping" "src/file" 200 "diff\n")
             (setq buffer (current-buffer))
             (should
-             (equal
-              default-directory "/ssh:runner.example:/workspace/")))
+             (equal default-directory (expand-file-name "~/"))))
         (when (buffer-live-p buffer)
           (kill-buffer buffer))))))
 
@@ -2838,37 +2835,3 @@
           (should
            (string-match-p "^        Grandchild" (buffer-string))))
       (kill-buffer buffer))))
-
-(ert-deftest omnigent-session-row-workspace-local-diff-options ()
-  "Capture display options from the selected workspace before fetching."
-  (let* ((root (make-temp-file "omnigent-dir-locals-" t))
-         (omnigent-sessions
-          `(((id . "local-diff")
-             (workspace . ,root)
-             (host_id . "runner"))))
-         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
-         captured)
-    (unwind-protect
-        (progn
-          (with-temp-file (expand-file-name ".dir-locals.el" root)
-            (insert
-             "((omnigent-session-mode . "
-             "((omnigent-workspace-diff-function . omnigent-workspace-magit-status))))"))
-          (with-temp-buffer
-            (omnigent-session-mode)
-            (let ((inhibit-read-only t))
-              (insert
-               (propertize "Session"
-                           'omnigent-session-id
-                           "local-diff")))
-            (goto-char (point-min))
-            (cl-letf (((symbol-function
-                        'omnigent-workspace--display-diff)
-                       (lambda (&rest args) (setq captured args))))
-              (omnigent-workspace-diff))
-            (should (equal (car captured) "local-diff"))
-            (should
-             (eq (cadr captured) 'omnigent-workspace-magit-status))
-            (should-not
-             (local-variable-p 'omnigent-workspace-diff-function))))
-      (delete-directory root t))))

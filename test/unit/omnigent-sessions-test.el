@@ -389,6 +389,10 @@
                                [((id . "agent") (name . "Agent"))]))))
                   (t
                    (setq payload data)))))
+              ((symbol-function 'omnigent-transport-get-session)
+               (lambda (id callback)
+                 (should (equal id "source"))
+                 (funcall callback 200 '((id . "source")))))
               ((symbol-function 'omnigent--create-menu)
                (lambda () (setq menu omnigent--create-draft))))
       (with-temp-buffer
@@ -1990,44 +1994,75 @@
         (when (buffer-live-p child)
           (kill-buffer child))))))
 
-(ert-deftest omnigent-sessions-create-uses-row-directory-locals ()
-  "Read creation defaults from the selected row's workspace."
-  (let* ((root (make-temp-file "omnigent-create-dir-locals-" t))
-         (omnigent-sessions
-          `(((id . "local-create")
-             (workspace . ,root)
-             (host_id . "runner"))))
-         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
-         (omnigent-session-default-model "global")
-         (omnigent--create-draft nil)
-         (omnigent--create-draft-agent-overrides nil))
-    (unwind-protect
-        (progn
-          (with-temp-file (expand-file-name ".dir-locals.el" root)
-            (insert
-             "((nil . ((omnigent-session-default-model . \"workspace\"))))"))
+(ert-deftest omnigent-sessions-create-uses-selected-row-location ()
+  "Start a new runner at the selected row location, including on a sandbox."
+  (let ((omnigent-sessions
+         '(((id . "external")
+            (host_id . "remote-host")
+            (runner_id . "external-runner")
+            (workspace . "/remote/repo"))
+           ((id . "managed") (sandbox_profile (id . "profile")))))
+        (sandbox
+         '((host_id . "sandbox-host") (workspace . "/sandbox/repo")))
+        (omnigent-session-default-host-type "managed")
+        (omnigent-session-default-host "configured-host")
+        (omnigent-session-default-workspace "/configured")
+        (omnigent-session-default-sandbox-profile
+         "configured-profile")
+        (omnigent-session-default-worktree-branch "new-branch")
+        (omnigent-session-default-agent "Agent")
+        (omnigent--create-draft nil)
+        (omnigent--create-draft-agent-overrides nil)
+        payload)
+    (cl-letf (((symbol-function 'omnigent-sessions--read-workspace)
+               (lambda (&rest _)
+                 (ert-fail "Unexpected workspace picker")))
+              ((symbol-function
+                'hack-dir-local-variables-non-file-buffer)
+               (lambda ()
+                 (ert-fail "Unexpected directory-local lookup")))
+              ((symbol-function 'omnigent-transport-get-session)
+               (lambda (id callback)
+                 (should (equal id "managed"))
+                 (funcall callback 200 sandbox)))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (pcase (list method path)
+                   ('("GET" "/v1/agents")
+                    (funcall callback
+                             200
+                             '((data
+                                .
+                                [((id . "agent")
+                                  (name . "Agent"))]))))
+                   ('("POST" "/v1/sessions") (setq payload data))
+                   (_ (ert-fail (list method path)))))))
+      (dolist (row omnigent-sessions)
+        (let ((location
+               (if (equal (alist-get 'id row) "managed")
+                   sandbox
+                 row)))
           (with-temp-buffer
             (omnigent-session-mode)
+            (should (equal default-directory (expand-file-name "~/")))
             (let ((inhibit-read-only t))
               (insert
                (propertize "Session"
                            'omnigent-session-id
-                           "local-create")))
+                           (alist-get 'id row))))
             (goto-char (point-min))
-            (cl-letf (((symbol-function 'omnigent--create-menu)
-                       #'ignore))
-              (omnigent-sessions-create t)
-              (should
-               (equal
-                (alist-get
-                 'model_override (cdr omnigent--create-draft))
-                "workspace"))
-              (let ((inhibit-read-only t))
-                (erase-buffer))
-              (omnigent-sessions-create t)
-              (should
-               (equal
-                (alist-get
-                 'model_override (cdr omnigent--create-draft))
-                "global")))))
-      (delete-directory root t))))
+            (setq payload nil)
+            (omnigent-sessions-create)
+            (should
+             (equal (cdr (assoc "host_type" payload)) "external"))
+            (should
+             (equal
+              (cdr (assoc "host_id" payload))
+              (alist-get 'host_id location)))
+            (should
+             (equal
+              (cdr (assoc "workspace" payload))
+              (alist-get 'workspace location)))
+            (should-not (assoc "runner_id" payload))
+            (should-not (assoc "git" payload))
+            (should-not (assoc "sandbox_profile_id" payload))))))))

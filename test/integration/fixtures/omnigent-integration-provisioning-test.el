@@ -31,7 +31,7 @@
      omnigent-conversation--sandbox-overlay 'before-string)))
 
 (ert-deftest omnigent-integration-managed-provisioning ()
-  "Queue a message in a managed session before the local launcher is ready."
+  "Queue a message during provisioning and create a session on the same host."
   (let ((omnigent-integration--server-command
          #'omnigent-integration--managed-server-command)
         (omnigent-integration--server-environment
@@ -135,7 +135,40 @@
                   30)
                  (should
                   (string-suffix-p
-                   (concat "> " draft) (buffer-string)))))
+                   (concat "> " draft) (buffer-string))))
+               (let* ((source
+                       (omnigent-integration--get-json
+                        (omnigent-transport--session-path id)))
+                      (host (alist-get 'host_id source))
+                      (workspace (alist-get 'workspace source))
+                      created
+                      (omnigent-sessions-open-hook
+                       (cons
+                        (lambda (row)
+                          (setq created (alist-get 'id row)))
+                        omnigent-sessions-open-hook)))
+                 (should (stringp host))
+                 (should (stringp workspace))
+                 (omnigent-session-list)
+                 (with-current-buffer "*omnigent-sessions*"
+                   (goto-char
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (omnigent-integration--session-row id))))
+                   (omnigent-sessions-create))
+                 (omnigent-integration--wait (lambda () created))
+                 (let ((session
+                        (omnigent-integration--get-json
+                         (omnigent-transport--session-path created))))
+                   (should (equal (alist-get 'host_id session) host))
+                   (should
+                    (file-equal-p
+                     (alist-get 'workspace session) workspace))
+                   (should (stringp (alist-get 'runner_id session)))
+                   (should-not
+                    (equal
+                     (alist-get 'runner_id session)
+                     (alist-get 'runner_id source))))))
            (when (buffer-live-p buffer)
              (kill-buffer buffer))
            (ignore-errors

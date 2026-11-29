@@ -3,22 +3,6 @@
 (require 'cl-lib)
 (require 'omnigent)
 
-(defun omnigent-conversation-test--open-session (id workspace)
-  "Open session ID with mocked WORKSPACE and return its buffer."
-  (let ((omnigent-sessions
-         `(((id . ,id) (host_id . "host") (workspace . ,workspace))))
-        (omnigent-sessions--buffers nil))
-    (cl-letf (((symbol-function
-                'omnigent-transport-start-session-stream)
-               (lambda (_id _on-event &rest _callbacks) 'stream))
-              ((symbol-function
-                'omnigent-transport-stop-session-stream)
-               #'ignore)
-              ((symbol-function 'project-current) #'ignore))
-      (save-window-excursion
-        (omnigent-conversation-open id)
-        (current-buffer)))))
-
 (ert-deftest omnigent-conversation-title-tracks-stream-updates ()
   "Rename an open conversation when its title changes."
   (let ((omnigent-sessions--buffers nil)
@@ -63,48 +47,52 @@
                       "*omnigent: From update [session-t]*")))
                 (kill-buffer buffer))))))))
 
-(ert-deftest omnigent-conversation-open-uses-session-workspace ()
-  "Use the session workspace as the default directory on every open."
-  (let ((omnigent-host-address-function (lambda (_id) "localhost")))
-    (let ((buffer
-           (omnigent-conversation-test--open-session
-            "session-directory" "/workspace/root")))
-      (unwind-protect
-          (progn
-            (should
-             (equal
-              (buffer-local-value
-               'default-directory buffer)
-              "/workspace/root/"))
-            (setq buffer
-                  (omnigent-conversation-test--open-session
-                   "session-directory" "/changed/root"))
-            (should
-             (equal
-              (buffer-local-value
-               'default-directory buffer)
-              "/changed/root/")))
-        (with-current-buffer buffer
-          (setq omnigent-conversation--stream nil))
-        (kill-buffer buffer)))))
-
-(ert-deftest omnigent-conversation-open-maps-remote-workspace ()
-  "Map a remote session workspace to its TRAMP directory."
+(ert-deftest omnigent-conversation-home-directory-with-late-workspace
+    ()
+  "Keep the local home directory when remote workspace metadata arrives."
   (let ((omnigent-host-address-function
-         (lambda (_id) "runner.example")))
-    (let ((buffer
-           (omnigent-conversation-test--open-session
-            "session-remote" "/workspace/root")))
+         (lambda (_) (ert-fail "Unexpected workspace host lookup")))
+        (omnigent-sessions
+         '(((id . "home-directory") (host_id . "runner"))))
+        (omnigent-sessions--buffers nil)
+        (default-directory "/ssh:runner.example:/caller/")
+        buffer)
+    (cl-letf (((symbol-function 'omnigent--conversation-connect)
+               #'ignore)
+              ((symbol-function 'omnigent-sessions-refresh-children)
+               #'ignore)
+              ((symbol-function
+                'hack-dir-local-variables-non-file-buffer)
+               (lambda ()
+                 (ert-fail "Unexpected directory-local lookup"))))
       (unwind-protect
           (progn
+            (setq buffer
+                  (omnigent--conversation-buffer
+                   "home-directory" nil))
+            (with-current-buffer buffer
+              (should
+               (equal default-directory (expand-file-name "~/")))
+              (omnigent-sessions--frame
+               '((type . "changed")
+                 (items
+                  .
+                  [((id . "home-directory")
+                    (host_id . "runner")
+                    (workspace . "/workspace"))])))
+              (should
+               (equal default-directory (expand-file-name "~/"))))
+            (should
+             (eq
+              buffer
+              (omnigent--conversation-buffer "home-directory" nil)))
             (should
              (equal
               (buffer-local-value
                'default-directory buffer)
-              "/ssh:runner.example:/workspace/root/"))
-            (with-current-buffer buffer
-              (setq omnigent-conversation--stream nil)))
-        (kill-buffer buffer)))))
+              (expand-file-name "~/"))))
+        (when (buffer-live-p buffer)
+          (kill-buffer buffer))))))
 
 (ert-deftest omnigent-conversation-snapshot-stream-and-draft ()
   "Reconcile snapshot and stream items while keeping the editable composer."
@@ -1837,40 +1825,3 @@
         (should-not (funcall annotate "/report")))
       (insert " ")
       (should-not (omnigent--conversation-command-capf)))))
-
-(ert-deftest omnigent-conversation-loads-late-workspace-settings ()
-  "Load the conversation's directory locals when workspace metadata arrives."
-  (let* ((root (make-temp-file "omnigent-conversation-dir-locals-" t))
-         (omnigent-sessions
-          '(((id . "late-workspace") (host_id . "runner"))))
-         (omnigent-sessions--buffers nil)
-         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
-         (omnigent-session-default-model nil)
-         buffer)
-    (unwind-protect
-        (progn
-          (with-temp-file (expand-file-name ".dir-locals.el" root)
-            (insert
-             "((omnigent-conversation-mode . "
-             "((omnigent-session-default-model . \"workspace\"))))"))
-          (cl-letf (((symbol-function 'omnigent--conversation-connect)
-                     #'ignore)
-                    ((symbol-function
-                      'omnigent-sessions-refresh-children)
-                     #'ignore))
-            (setq buffer
-                  (omnigent--conversation-buffer
-                   "late-workspace" nil)))
-          (with-current-buffer buffer
-            (should omnigent-conversation--directory-pending)
-            (should-not omnigent-session-default-model)
-            (setq omnigent-sessions
-                  `(((id . "late-workspace")
-                     (host_id . "runner")
-                     (workspace . ,root))))
-            (omnigent-conversation--update-directories)
-            (should
-             (equal omnigent-session-default-model "workspace"))))
-      (when (buffer-live-p buffer)
-        (kill-buffer buffer))
-      (delete-directory root t))))
