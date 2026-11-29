@@ -39,6 +39,12 @@
 (defconst omnigent-integration--harness-timeout 120
   "Maximum time in seconds to wait for a harness invocation.")
 
+(defconst omnigent-integration--timeout 45
+  "Default time in seconds to wait for an integration test condition.")
+
+(defvar omnigent-integration--deadline nil
+  "Deadline of the current integration test wait, or nil outside a wait.")
+
 (defvar-local omnigent-integration-exit-status nil
   "Exit status from an integration test harness process.")
 
@@ -131,7 +137,7 @@ and explicitly configured test values are inherited from the parent."
 (defun omnigent-integration--wait-for-health
     (url process log &optional endpoint)
   "Wait until PROCESS serves ENDPOINT at URL, or signal with LOG contents."
-  (let ((deadline (+ (float-time) 20))
+  (let ((deadline (+ (float-time) omnigent-integration--timeout))
         (ready nil))
     (while (and (not ready)
                 (< (float-time) deadline)
@@ -158,8 +164,11 @@ and explicitly configured test values are inherited from the parent."
   "Read a JSON object from PATH on the test server."
   (let ((response
          (url-retrieve-synchronously
-          (concat omnigent-server-url path) t t 5)))
-    (should response)
+          (concat omnigent-server-url path) t t
+          (if omnigent-integration--deadline
+              (max 0 (- omnigent-integration--deadline (float-time)))
+            omnigent-integration--timeout))))
+    (ert-info ((format "GET %s" path)) (should response))
     (unwind-protect
         (with-current-buffer response
           (should (= url-http-response-status 200))
@@ -169,11 +178,12 @@ and explicitly configured test values are inherited from the parent."
 
 (defun omnigent-integration--wait (predicate &optional timeout)
   "Wait for PREDICATE to return a value within TIMEOUT seconds.
-The default timeout is 45 seconds."
-  (let ((deadline (+ (float-time) (or timeout 45)))
+TIMEOUT defaults to `omnigent-integration--timeout'."
+  (let ((omnigent-integration--deadline
+         (+ (float-time) (or timeout omnigent-integration--timeout)))
         value)
-    (while (and (not (setq value (funcall predicate)))
-                (< (float-time) deadline))
+    (while (and (< (float-time) omnigent-integration--deadline)
+                (not (setq value (funcall predicate))))
       (accept-process-output nil 0.05))
     (should value)
     value))
@@ -184,7 +194,9 @@ The default timeout is 45 seconds."
          (url-request-extra-headers
           '(("Content-Type" . "application/json")))
          (url-request-data (json-encode data))
-         (buffer (url-retrieve-synchronously url t t 5)))
+         (buffer
+          (url-retrieve-synchronously
+           url t t omnigent-integration--timeout)))
     (unless buffer
       (error "No response from %s" url))
     (with-current-buffer buffer
@@ -558,7 +570,7 @@ an `unwind-protect' cleanup clause."
     (omnigent-integration--wait
      (lambda ()
        (with-current-buffer buffer
-         (not buffer-read-only))))
+         (omnigent-conversation-ready-p))))
     buffer))
 
 (defun omnigent-integration--session-row-face (id)

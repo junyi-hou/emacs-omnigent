@@ -24,17 +24,18 @@
         (point)))))
 
 (defun omnigent-integration--session-fields (id fields)
-  "Wait for session ID to have FIELDS on the server and return it."
+  "Wait for the client action to finish and session ID to have FIELDS."
   (omnigent-integration--wait
    (lambda ()
-     (let ((session
-            (omnigent-integration--get-json
-             (omnigent-transport--session-path id))))
-       (and (seq-every-p
-             (lambda (field)
-               (equal (alist-get (car field) session) (cdr field)))
-             fields)
-            session)))))
+     (unless omnigent-session--action-pending
+       (let ((session
+              (omnigent-integration--get-json
+               (omnigent-transport--session-path id))))
+         (and (seq-every-p
+               (lambda (field)
+                 (equal (alist-get (car field) session) (cdr field)))
+               fields)
+              session))))))
 
 (defun omnigent-integration--management-get-status (path)
   "Return the HTTP status for a GET of PATH."
@@ -231,8 +232,10 @@
                      (funcall #'omnigent-conversation-send)
                      (omnigent-integration--wait
                       (lambda ()
-                        (omnigent-integration--message-position
-                         reply)))
+                        (and
+                         (equal omnigent-conversation--status "idle")
+                         (omnigent-integration--message-position
+                          reply))))
                      (funcall #'omnigent-generate-session-title))
                    (omnigent-integration--session-fields
                     id `((title . ,generated-title)))
