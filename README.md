@@ -1,41 +1,82 @@
 # Omnigent for Emacs
 
 [Omnigent](https://github.com/omnigent-ai/omnigent) is a platform for running coding
-agents: multiple supported agents, persistent sessions, sandboxes, and policies. This
-project brings Omnigent to Emacs as an interactive frontend.
+agents: multiple supported agents, persistent sessions, sandboxes, and policies. The
+goal of this project is to create a chat-centered omnigent interface in emacs: connect
+to an Omnigent server, pick a session, chat with the agent, and follow child sessions
+and workspace changes from inside Emacs.
 
-The goal of this project is to create a chat-centered omnignt interface in emacs:
-connect to an Omnigent server, pick a session, chat with the agent, and follow child
-sessions and linked pull requests from inside Emacs. See
-[docs/frontend.md](docs/frontend.md) for the UI plan and
-[docs/transport.md](docs/transport.md) for the transport layer.
+The frontend requires an Omnigent server and an execution host. Agents keep running on
+their execution hosts when you disconnect Emacs.
 
-## Project status
+## Features
 
-Alpha. The v1 session, conversation, elicitation, and workspace views are implemented.
+### Sessions and Projects
 
-What works:
+- Browse live session status in a project tree. Expand child sessions and see which
+  sessions need attention.
+- Find, create, rename, and delete projects. Move sessions between projects, rename,
+  toggle archive, or delete them. Undo or redo moves and archive changes from the
+  session list.
+- Create a session with your defaults or review its settings in a Transient menu. Start
+  a local session from a file buffer using its Emacs project or current directory.
 
-- HTTP REST requests, plus reconnecting SSE session streams and session-updates
-  WebSocket connections (`omnigent-transport.el`).
-- Start or reuse a local server and local execution host from the Omnigent CLI
-  (`omnigent-start-server`).
-- Select an existing local or remote server with `omnigent-connect`, without starting a
-  local process. Remote-server authentication is not implemented yet.
-- Run `omnigent-sessions-create` or enter `/new` for quick creation. Use `C-u` with the
-  command to review and edit the session in a Transient menu.  Both paths use the
-  defaults in the `omnigent-session-creation` Customize group. Quick creation prompts
-  only for missing required settings.
+### Conversations
 
-- Conversation state, snapshot parsing, and message and interrupt requests
-  (`omnigent-conversation.el`).
+- Follow streamed replies in separate buffers. Read Markdown, follow links, and
+  expand tool output and reasoning. See the session status and context usage in
+  the header.
+- Use slash commands and include workspace file references with `@`.
+- Answer agent questions and approval requests
+- Open a private side chat with `/btw` or `/side`. Call the Emacs Lisp API
+  `omnigent-side-chat-ask` for a one-shot answer without opening a buffer.
 
-- An optional session sidebar (`omnigent-sessions.el`).
+### Show Diff/PR Linked to a Session
 
-- Streamed plain-text transcripts, collapsed tool and reasoning blocks,
-  and inline elicitation forms (`omnigent-conversation.el`).
+- Open a combined workspace diff from the session list or a conversation.
+- Open linked pull requests (PRs) in your browser or view their diffs from the
+  session list.
+- Configure the workspace diff command to open Magit status in a Git workspace.
+
+### Server connections
+
+- Start or reuse a local server and execution host, or connect to an existing
+  local or remote server. Agents keep running when Emacs disconnects.
+- Connect without credentials where the server permits it, or supply a personal
+  access token. Configure extra request headers when needed.
+- Reconnect streams automatically and recover conversation state after temporary
+  failures. Use the manual reconnect command when needed.
+
+### Current limits and gaps
+
+- **Authentication.** Personal access tokens are the only supported
+  authentication method. Interactive login is unavailable.
+- **Permissions and MCP.** Inline approvals work. Changing the agent's
+  permission mode and managing MCP connections are unavailable.
+- **History and recovery.** Conversations load a bounded history. There is no
+  command to fetch older items on demand. A failed send can leave its outcome
+  unknown, so the client does not automatically retry it.
+- **Composer.** File references work for files in the workspace. File and image
+  uploads and built-in dictation are unavailable.
+- **Workspace diffs.** Diffs require Git. A missing baseline can produce an
+  incomplete or misleading diff.
+- **Collaboration and navigation.** The client has no session sharing controls,
+  collaborator presence display, or dedicated task and inbox views.
 
 ## Installation
+
+Use Emacs 29.1 or later (CI runs only on Emacs 30.2 and 31.1). The package requires
+`websocket`, `markdown-mode`, and `transient`. The package manager installs these
+dependencies. In addition to the Emacs dependencies, we need `curl` for session streams
+and `diff` to display workspace patches.
+
+Optional Emacs integrations:
+
+- **Corfu** is the only supported autocomplete frontend for conversation
+  buffers. To opt in, install Corfu 2.7 or later and set
+  `omnigent-completion-frontend` to `corfu`.
+- **Magit** to open Magit status from the workspace diff command. Configure
+  `omnigent-workspace-diff-function` to enable it.
 
 Choose one of these configurations for your Emacs initialization file.
 
@@ -60,116 +101,195 @@ With `use-package-vc` (Emacs 30 or later):
   :vc (:url "https://github.com/junyi-hou/omnigent-emacs"))
 ```
 
-Install `curl` for session streams and `diff` to display workspace patches.
+For local execution, install and configure the
+[Omnigent CLI](https://github.com/omnigent-ai/omnigent#readme) and your chosen agent.
+The CLI must be available to Emacs as `omnigent`, or through
+`omnigent-executable`. An existing remote server does not require a local CLI.
 
-## Using the frontend
+1. Run `M-x omnigent-start-server` to start or reuse a local server and host.
+   Alternatively, run `M-x omnigent-connect` to select an existing server.
+2. Press `c` in the session buffer to create a session.
+3. Type in the conversation composer. Press `C-c C-c` to send the message.
 
-1. Connect to an existing server with `M-x omnigent-connect`. Alternatively, use `M-x
-   omnigent-start-server` for a local server and host.
-2. Run `M-x omnigent-session-list` to show or hide the session list. Use `RET` to
-   open a session, `c` to create one, `g` to refresh, `s` to stop, or `d` to delete
-   after confirmation.
-3. Type after `> ` in a conversation. `RET` inserts a newline. `C-c C-c` sends the
-   composer; `C-c C-k` interrupts the session. Activate tool and reasoning headings to
-   expand or collapse their bodies.
-4. Use `TAB` and `S-TAB` to navigate elicitation fields and actions. Secret fields use a
-   masked minibuffer prompt, not clear text in the transcript.
-5. Linked PRs appear under their sessions. Press `RET` or click a PR to open
-   it in the browser. Press `d` on a PR to view its diff or `g` to refresh
-   the session list.
-6. Run `M-x omnigent-disconnect` to stop client connections and close
-   conversation and PR diff buffers. This discards unsent drafts but does
-   not stop agents.
+For development setup and tests, see [AGENTS.md](AGENTS.md#tests) and the
+[integration testing guide](docs/integration-testing.md).
 
-Session lists refresh after ten seconds of idle time, including when hidden.
-PR refresh failures retain the previous rows. Transcript text uses
-plain text, not Markdown rendering.
+## User Commands and Options
 
-### Workspace changes
+Use the key bindings below in the session list or conversation buffer, or
+run commands by name with `M-x`. To change settings, open the
+`omnigent` or `omnigent-transport` group with `M-x customize-group`.
 
-Press `C-c C-g` in a conversation or on its session row to fetch and display
-the workspace patch. Use `M-x omnigent-workspace-show-diff` to call the
-server-backed command directly. The patch uses `diff-mode` by default.
+### Session Buffer
 
-Set `omnigent-workspace-diff-function` to a function that takes one unified
-diff string to customize how the command displays the patch.
+Run `omnigent-session-list` to show or hide the session list.
 
-### Side chat
+| Key | Command | Action |
+|---|---|---|
+| `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |
+| `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff for the session at point. |
+| `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. |
+| `g` | `omnigent-session-refresh` | Refresh sessions and linked PRs. |
+| `c`, `C-c C-n` | `omnigent-sessions-create` | Create a session. |
+| `C` | `omnigent-session-create-project` | Create a project. |
+| `m` | `omnigent-session-move-session` | Move a session to a project. |
+| `u` | `omnigent-session-undo-action` | Undo a move or archive change. |
+| `C-r` | `omnigent-session-redo-action` | Redo a move or archive change. |
+| `/` | `omnigent-session-find-project` | Find a project. |
+| `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
+| `A` | `omnigent-session-toggle-archived-sessions` | Show or hide archived sessions. |
+| `a` | `omnigent-session-archive-at-point` | Toggle archive on the selected session. |
+| `d` | `omnigent-session-pull-request-diff` | Open the diff for the linked PR at point. |
+| `k` | `omnigent-session-delete-at-point` | Delete the selected session or project. |
 
-Run `M-x omnigent-conversation-side-chat` or submit `/side` to open a private fork with
-the current conversation's history. Use `/side QUESTION` to send a question in the side
-chat. The source session must have a connected runner. Customize
-`omnigent-side-chat-display-action` to change where Emacs opens the chat. `/btw` and
-`/btw QUESTION` work the same way.
+Use `omnigent-session-rename-at-point` to rename a session or project. Use
+`omnigent-generate-session-title` to generate a title from recent messages.
+Run `omnigent-sessions-create-from-file` from a file buffer to create a local
+session in its project root or current directory.
 
-#### Generate a session title
+Session creation uses the defaults below and prompts for missing required
+settings. Use `C-u M-x omnigent-sessions-create` to review settings in a Transient
+menu. These defaults belong to the `omnigent-session-creation` Customize group.
 
-Press `C-c C-t` in a conversation to generate a title from recent messages. You can also
-run `M-x omnigent-generate-session-title` with point on a session in the list. The
-command uses the bufferless side-chat API and applies the title to the source
-session. See the [side-chat API](docs/conversation-buffer.md#side-chat) for stream and
-turn tracking details.
+| Option | Description |
+|---|---|
+| `omnigent-session-default-host-type` | Choose `external` or `managed` execution. |
+| `omnigent-session-default-host` | Select an external execution host by ID. |
+| `omnigent-session-default-workspace` | Set an absolute path on the external host. |
+| `omnigent-session-default-agent` | Select an agent by registered name or ID. |
+| `omnigent-session-agent-overrides` | Apply agent-specific fields in the creation menu. |
+| `omnigent-session-default-model` | Override the agent's model. |
+| `omnigent-session-default-reasoning-effort` | Override the agent's reasoning effort. |
+| `omnigent-session-default-title` | Set the initial title. |
+| `omnigent-session-default-launch-arguments` | Supply native launch arguments as strings. |
+| `omnigent-session-default-sandbox-provider` | Select a managed sandbox provider. |
+| `omnigent-session-default-sandbox-profile` | Select a sandbox profile by ID. |
+| `omnigent-session-default-sandbox-profile-revision` | Require a revision of that profile. |
+| `omnigent-session-default-sandbox-repositories` | Supply repository URLs; a URL can include `#branch`. |
+| `omnigent-session-default-worktree-branch` | Create an external worktree branch. |
+| `omnigent-session-default-worktree-base-branch` | Select its base ref; otherwise use `HEAD`. |
 
-#### Ask for a one-shot answer from Lisp
+These options default to `nil`. With no agent default, creation prompts for an
+agent. With no worktree branch, external sessions use the workspace in place.
+See [session creation](docs/session-tree.md#session-creation) for more details.
 
-Call `omnigent-side-chat-ask` with the source session ID, a question, and a
-callback. This example prints the answer in the echo area.
+| Display option | Default | Description |
+|---|---|---|
+| `omnigent-open-session-list-on-connect` | `t` | Open the list after connecting. |
+| `omnigent-fetch-archived-sessions` | `nil` | Include archived sessions. |
+| `omnigent-transport-session-limit` | `20` | Set the initial fetch size, from 1 to 1000. |
+| `omnigent-side-window-width` | `0.25` | Set session sidebar width as a frame fraction or column count. |
+| `omnigent-session-mode-map` | See bindings above. | Customize session bindings. |
 
-```elisp
-(omnigent-side-chat-ask
- omnigent-conversation-session-id
- "What did we decide in the last exchange?"
- (lambda (status body)
-   (message "%s"
-            (if (omnigent-transport-success-p status)
-                body
-              (omnigent-transport-error-message
-               "Ask side chat" status body)))))
-```
+### Workspace and pull request diffs
 
-Run this example in the source conversation, or pass its session ID explicitly. The
-function waits for the private fork, sends the question, and calls back with the final
-assistant message or an error. It closes the stream when the exchange ends. The server
-retains the private fork and its history. See [Side
-chat](docs/conversation-buffer.md#side-chat) for connection and turn handling.
+Press `C-c C-g` on a session or in its conversation to open the combined
+workspace diff. On a linked PR row in the session list, press `RET` to open the
+PR in your browser or `d` to view its diff in Emacs.
 
-## Tests
+Run `omnigent-workspace-show-diff` to use the default diff display. From Emacs
+Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
-To install test dependencies and run the unit tests, use these commands.
+| Option | Default | Description |
+|---|---|---|
+| `omnigent-workspace-diff-function` | Display the patch in a diff buffer. | Choose what `C-c C-g` does with a nonempty workspace patch, such as opening Magit status. |
+| `omnigent-workspace-diff-mode` | `diff-mode` | Select the mode used to display PR and workspace diffs. |
+| `omnigent-host-address-function` | Server hostname lookup. | Resolve an execution host ID to an address for file access. |
 
-```sh
-make test-deps
-make unit-test
-```
+See [workspace changes](docs/workspace-changes.md) for details on Git baselines
+and remote workspaces.
 
-`make test-deps` installs the Emacs test packages in `.tools/test-elpa`.
-Use these commands to set up and run the live integration tests.
+### Conversation buffer
 
-```sh
-make integration-deps
-make integration-test
-```
+Type after `> ` in the composer. `RET` inserts a newline. Activate tool and
+reasoning headings to expand or collapse their bodies. Agent requests appear as
+inline forms; secret fields use a masked minibuffer prompt.
 
-The [integration testing guide](docs/integration-testing.md) lists the required
-tools and checkout.
+| Key | Command | Action |
+|---|---|---|
+| `C-c C-c` | `omnigent-conversation-send` | Send prompt to the agent. |
+| `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff. |
+| `C-c C-k` | `omnigent-conversation-interrupt` | Interrupt the session. |
+| `C-c C-r` | `omnigent-conversation-reconnect` | Reload and reconnect the conversation. |
+| `C-c C-f` | `omnigent-conversation-fork` | Fork the conversation. |
+| `C-c C-t` | `omnigent-generate-session-title` | Generate a session title. |
+| `C-c C-m` | `omnigent-conversation-set-model` | Select a model. |
+| `C-c C-e` | `omnigent-conversation-set-effort` | Select reasoning effort. |
+| `C-c C-a` | `omnigent-conversation-archive` | Archive the session. |
+| `C-c C-d` | `omnigent-delete` | Delete the session. |
+| `C-c @ C-c` | `omnigent-conversation-close-block` | Collapse the tool or reasoning block at point. |
+| `C-c @ C-e` | `omnigent-conversation-open-block` | Expand the tool or reasoning block at point. |
+| `TAB`, `S-TAB` | `widget-forward`, `widget-backward` | Move between form fields and actions. |
 
-Add unit tests to `test/unit/` in files named `*-test.el`. Add each live
-integration test to its own `*-test.el` file in `test/integration/fixtures/`.
-Define one `ert-deftest` per integration file. Use `omnigent-integration-with-run`
-once per test to start an isolated environment and clean up its resources.
-See [AGENTS.md](AGENTS.md#tests) for test development instructions.
+Run `omnigent-conversation-open` to open a conversation by session ID.
+Run `omnigent-attach-file-to-session` from a file buffer to add a reference to
+the file or active region to a matching session's composer.
 
-The client can open at most 500 conversation buffers at once, because the server limits
-the WebSocket watch set to 500 sessions. This should be more than enough for normal use.
+Side chats use the current history and require a connected runner. Run
+`omnigent-conversation-side-chat` to open one from the current conversation.
 
-## TODO
+| Emacs Lisp API | Result |
+|---|---|
+| `(omnigent-conversation-side-chat &optional CALLBACK)` | Open a side chat. On success, the callback receives the status and conversation buffer. |
+| `(omnigent-side-chat-ask ID QUESTION CALLBACK &optional ON-SEND)` | Ask a question in a private fork without opening a buffer. On success, the callback receives the status and final assistant message. |
 
-- [ ] Design client-to-server retry for requests with no confirmed response, including
-      messages and elicitation responses the server may already have accepted.
-- [ ] Fetch older conversation items on demand.
+See the [side-chat API](docs/conversation-buffer.md#side-chat).
 
-## Sources
+Session skills also support slash-command completion and invocation.
+Changing model permissions is not implemented. The `/permissions` command is
+unsupported. `/context`, `/mcp`, and `/help` are also unsupported.
 
-- [Omnigent repository and README](https://github.com/omnigent-ai/omnigent)
-- [Server API](https://github.com/omnigent-ai/omnigent/blob/main/omnigent/server/API.md)
-- [Programmatic usage](https://omnigent.ai/docs/programmatic)
+Corfu is the only supported autocomplete frontend for conversation buffers.
+To enable this integration, install Corfu and set `omnigent-completion-frontend`
+to `corfu`. The integration is off by default.
+
+| Option | Default | Description |
+|---|---|---|
+| `omnigent-completion-frontend` | `nil` | Set to `corfu` to enable Corfu in conversations. |
+| `omnigent-side-chat-display-action` | Right side window, 40% width. | Choose where side chats open; `nil` leaves them undisplayed. |
+| `omnigent-conversation-mode-map` | See bindings above. | Customize conversation bindings. |
+| `omnigent-transport-history-limit` | `5000` | Limit committed conversation items loaded and retained. |
+| `omnigent-conversation-auto-recovery` | `t` | Retry temporary snapshot failures. |
+| `omnigent-conversation-recovery-event-limit` | `10000` | Limit live events buffered during recovery. |
+| `omnigent-conversation-recovery-byte-limit` | `8388608` | Limit approximate serialized bytes during recovery. |
+
+Disabling automatic recovery does not disable normal stream reconnection. The
+client supports at most 500 open conversation buffers because of the server's
+WebSocket watch limit. See [conversation buffers](docs/conversation-buffer.md).
+
+### Server commands and options
+
+| Command | Action |
+|---|---|
+| `omnigent-start-server` | Start or reuse a local server and execution host, then connect. |
+| `omnigent-connect` | Select an existing local or remote server. |
+| `omnigent-disconnect` | Close client connections and server-specific buffers. |
+
+**Authentication is partially supported: personal access tokens (PATs) only.**
+Set `omnigent-auth-method` to `token` and configure
+`omnigent-auth-token-function` to return your PAT. The client sends it as a bearer
+token. Other authentication methods are not implemented.
+
+Disconnecting discards unsent drafts but leaves agents running. Selecting a
+server also closes existing conversation buffers.
+
+| Option | Default | Description |
+|---|---|---|
+| `omnigent-executable` | `"omnigent"` | Select the local CLI executable. |
+| `omnigent-server-url` | `"http://127.0.0.1:6767"` | Set the server URL. |
+| `omnigent-auth-method` | `none` | Set to `token` for personal access token authentication. |
+| `omnigent-auth-token-function` | `nil` | Supply a function that returns the personal access token for each request. |
+| `omnigent-extra-headers` | `nil` | Add headers to REST, SSE, and WebSocket requests. |
+| `omnigent-transport-snapshot-timeout` | `30` | Limit snapshot loading time in seconds. |
+| `omnigent-transport-connect-timeout` | `30` | Limit stream or WebSocket connection time in seconds. |
+| `omnigent-transport-inactivity-timeout` | `90` | Reconnect after this many seconds without stream traffic. |
+
+Header values can be strings or functions. A header function receives a session
+ID, or `nil` for a request without one. Authentication headers take precedence.
+See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
+
+## Alternatives
+
+For other ways to use AI agents in Emacs, see
+[gptel](https://github.com/karthink/gptel) and
+[agent-shell](https://github.com/xenodium/agent-shell).

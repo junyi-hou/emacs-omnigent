@@ -1,7 +1,7 @@
 ;;; omnigent-transport.el --- Omnigent HTTP, SSE, and WebSocket transport -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026
-;; Package-Requires: ((emacs "27.1") (websocket "1.16"))
+;; Package-Requires: ((emacs "29.1") (websocket "1.16"))
 
 ;;; Commentary:
 ;; Small REST, session-stream, and session-updates client for Omnigent.
