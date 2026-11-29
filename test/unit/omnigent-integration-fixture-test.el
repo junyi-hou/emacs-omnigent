@@ -9,6 +9,27 @@
 (require 'ert)
 (require 'omnigent-integration-fixture)
 
+(ert-deftest omnigent-integration-json-read-uses-wait-deadline ()
+  "Give a JSON request the time left in its enclosing wait."
+  (let (request-timeout)
+    (cl-letf (((symbol-function 'float-time) (lambda () 100.0))
+              ((symbol-function 'url-retrieve-synchronously)
+               (lambda (_url _silent _inhibit-cookies timeout)
+                 (setq request-timeout timeout)
+                 (let ((buffer
+                        (generate-new-buffer " *test response*")))
+                   (with-current-buffer buffer
+                     (setq-local url-http-response-status 200)
+                     (setq-local url-http-end-of-headers (point-min))
+                     (insert "{\"ready\":true}"))
+                   buffer))))
+      (should
+       (equal
+        (omnigent-integration--wait
+         (lambda () (omnigent-integration--get-json "/ready")) 12)
+        '((ready . t))))
+      (should (= request-timeout 12)))))
+
 (ert-deftest omnigent-integration-environment-is-isolated ()
   "Build a process environment without caller secrets or proxy settings."
   (let* ((root (make-temp-file "omnigent-integration-env-test-" t))

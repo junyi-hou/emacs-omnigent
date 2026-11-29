@@ -52,8 +52,10 @@
                  (funcall #'omnigent-conversation-send)
                  (omnigent-integration--wait
                   (lambda ()
-                    (omnigent-integration--message-position
-                     source-reply)))
+                    (and (omnigent-conversation-ready-p)
+                         (equal omnigent-conversation--status "idle")
+                         (omnigent-integration--message-position
+                          source-reply))))
                  (goto-char (point-max))
                  (insert "/btw " btw-question)
                  (funcall #'omnigent-conversation-send))

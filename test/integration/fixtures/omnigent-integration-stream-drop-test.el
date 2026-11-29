@@ -40,22 +40,20 @@
   "Recover committed history exactly after losing the live reply stream."
   (omnigent-integration-with-run
    run
-   (let*
-       ((omnigent-server-url
-         (omnigent-integration-run-server-url run))
-        (omnigent-auth-method 'none)
-        (omnigent-open-session-list-on-connect t)
-        ;; Give the server time to commit while the client is offline.
-        (omnigent-transport--reconnect-min-delay 10)
-        (first-prompt "Stream drop fixture warmup")
-        (first-reply "Ready for the numbered reply.")
-        (second-prompt "Stream drop fixture send the numbered reply")
-        (second-reply
-         (mapconcat (lambda (index)
-                      (format "section%02d" index))
-                    (number-sequence 1 24)
-                    " "))
-        (draft "Unsent recovery draft"))
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-method 'none)
+          (omnigent-open-session-list-on-connect t)
+          (first-prompt "Stream drop fixture warmup")
+          (first-reply "Ready for the numbered reply.")
+          (second-prompt
+           "Stream drop fixture send the numbered reply")
+          (second-reply
+           (mapconcat (lambda (index)
+                        (format "section%02d" index))
+                      (number-sequence 1 24)
+                      " "))
+          (draft "Unsent recovery draft"))
      (omnigent-integration--post-json
       (concat
        (omnigent-integration-run-mock-url run) "/mock/configure")
@@ -102,13 +100,40 @@
                  (let* ((stream omnigent-conversation--stream)
                         (process (omnigent-stream-process stream))
                         (attempt (omnigent-stream-attempt stream))
+                        (schedule-timer
+                         (symbol-function 'run-at-time))
+                        reconnect
                         committed)
                    (ert-info
                     ("Drop only the live SSE subprocess")
                     (should (process-live-p process))
-                    (delete-process process)
-                    (omnigent-integration--wait
-                     (lambda () buffer-read-only)))
+                    ;; Hold this stream's retry until the server commits.
+                    (cl-letf
+                        (((symbol-function 'run-at-time)
+                          (lambda (delay repeat function &rest args)
+                            (if (and
+                                 (eq
+                                  function
+                                  #'omnigent-transport--stream-connect)
+                                 (eq (car args) stream))
+                                (progn
+                                  (setq reconnect
+                                        (lambda ()
+                                          (apply schedule-timer
+                                                 delay
+                                                 repeat
+                                                 function
+                                                 args)))
+                                  nil)
+                              (apply schedule-timer
+                                     delay
+                                     repeat
+                                     function
+                                     args)))))
+                      (delete-process process)
+                      (omnigent-integration--wait
+                       (lambda () (and reconnect buffer-read-only))))
+                    (should-not (omnigent-stream-process stream)))
                    (ert-info
                     ("Read the committed transcript before Emacs reconnects")
                     (omnigent-integration--wait
@@ -120,7 +145,6 @@
                         (omnigent-integration--committed-transcript
                          id))
                        (equal (cdar (last committed)) second-reply)))
-                    (should-not (omnigent-stream-process stream))
                     (should-not
                      (omnigent-integration--message-position
                       "section24"))
@@ -136,6 +160,8 @@
                         ("codex-native-ui" . ,second-reply)))))
                    (ert-info
                     ("Compare the entire recovered transcript with the server")
+                    (setf (omnigent-stream-timer stream)
+                          (funcall reconnect))
                     (condition-case nil
                         (omnigent-integration--wait
                          (lambda ()
@@ -157,9 +183,7 @@
                               (eq
                                (omnigent-integration--session-row-face
                                 id)
-                               'omnigent-session-idle))))
-                         (+ omnigent-transport--reconnect-min-delay
-                            omnigent-transport-connect-timeout))
+                               'omnigent-session-idle)))))
                       (ert-test-failed
                        (let* ((current-stream
                                omnigent-conversation--stream)

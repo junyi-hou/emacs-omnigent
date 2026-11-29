@@ -17,15 +17,10 @@
             (setq omnigent-open-session-list-on-connect auto-open)
             (omnigent-connect
              (omnigent-integration-run-server-url run))
-            (let ((deadline (+ (float-time) 10)))
-              (while (and (< (float-time) deadline)
-                          (not
-                           (omnigent-session-updates-connected
-                            omnigent-sessions-updates)))
-                (accept-process-output nil 0.05)))
-            (should
-             (omnigent-session-updates-connected
-              omnigent-sessions-updates))
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-session-updates-connected
+                omnigent-sessions-updates)))
             (if auto-open
                 (should
                  (window-live-p
