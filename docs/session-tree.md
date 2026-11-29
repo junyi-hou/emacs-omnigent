@@ -68,11 +68,16 @@ the server derive one.
 
 #### Execution host and workspace
 
-When the draft omits `host_type`, the server uses `"external"`.
-External sessions need an online execution host and a
-workspace on that host. Use the session at point or the current
-conversation to fill missing location fields. Use the context workspace
-only when its host matches the chosen host.
+When the draft omits `host_type`, the server uses `"external"`.  Creating
+from a session row with a host ID and workspace starts a new runner on that
+host in the same workspace. This also applies to an existing managed
+sandbox. If the row lacks the host or workspace, fetch the current session
+details. The creation menu lets the user change the location.
+
+External sessions need an online execution host and a workspace on that
+host.  When no complete row location is available, use the session at point
+or the current conversation to fill missing location fields. Use the context
+workspace only when its host matches the chosen host.
 
 If the draft needs a host, fetch `GET /v1/hosts`. Select the sole online
 host automatically. When several are online, prompt with their names and

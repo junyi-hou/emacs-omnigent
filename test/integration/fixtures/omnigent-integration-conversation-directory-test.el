@@ -7,7 +7,7 @@
 (require 'omnigent-integration-fixture)
 
 (ert-deftest omnigent-integration-conversation-directory ()
-  "Read an updated workspace file relative to the conversation directory."
+  "Open a workspace attachment from a conversation with a local home directory."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -19,7 +19,8 @@
                              (omnigent-integration-run-root run)))
           (path "notes/workspace note.txt")
           (file (expand-file-name path workspace))
-          (updated "Updated workspace contents\n"))
+          (updated "Updated workspace contents\n")
+          file-buffer)
      (make-directory (file-name-directory file) t)
      (with-temp-file file
        (insert "Original workspace contents\n"))
@@ -32,13 +33,22 @@
                      run "Conversation directory" nil workspace)))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
-                 (should (file-equal-p default-directory workspace))
-                 (should (file-equal-p path file))
+                 (should
+                  (file-equal-p
+                   default-directory (expand-file-name "~/")))
                  (with-temp-file file
                    (insert updated))
-                 (with-temp-buffer
-                   (insert-file-contents path)
-                   (should (equal (buffer-string) updated))))))
+                 (let ((inhibit-read-only t))
+                   (goto-char (point-max))
+                   (omnigent--attachment-open
+                    (insert-text-button path))))
+               (setq file-buffer
+                     (omnigent-integration--wait
+                      (lambda () (find-buffer-visiting file))))
+               (with-current-buffer file-buffer
+                 (should (equal (buffer-string) updated)))))
+         (when (buffer-live-p file-buffer)
+           (kill-buffer file-buffer))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-conversation-directory-test.el ends here

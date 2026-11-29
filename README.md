@@ -36,7 +36,6 @@ their execution hosts when you disconnect Emacs.
 - Open a combined workspace diff from the session list or a conversation.
 - Open linked pull requests (PRs) in your browser or view their diffs from the
   session list.
-- Configure the workspace diff command to open Magit status in a Git workspace.
 
 ### Server connections
 
@@ -70,13 +69,11 @@ Use Emacs 29.1 or later (CI runs only on Emacs 30.2 and 31.1). The package requi
 dependencies. In addition to the Emacs dependencies, we need `curl` for session streams
 and `diff` to display workspace patches.
 
-Optional Emacs integrations:
+Optional Emacs integration:
 
 - **Corfu** is the only supported autocomplete frontend for conversation
   buffers. To opt in, install Corfu 2.7 or later and set
   `omnigent-completion-frontend` to `corfu`.
-- **Magit** to open Magit status from the workspace diff command. Configure
-  `omnigent-workspace-diff-function` to enable it.
 
 Choose one of these configurations for your Emacs initialization file.
 
@@ -187,12 +184,16 @@ Press `C-c C-g` on a session or in its conversation to open the combined
 workspace diff. On a linked PR row in the session list, press `RET` to open the
 PR in your browser or `d` to view its diff in Emacs.
 
-Run `omnigent-workspace-show-diff` to use the default diff display. From Emacs
-Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
+From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
+
+Omnigent uses your local home directory in session list, conversation, and
+diff buffers. Omnigent reads its settings from your Emacs
+configuration. Diff commands that find or edit files use paths relative to
+your home directory.  Omnigent's workspace links still open files from the
+session workspace.
 
 | Option | Default | Description |
 |---|---|---|
-| `omnigent-workspace-diff-function` | Display the patch in `diff-mode`. | Choose what `C-c C-g` does with a nonempty workspace patch, such as opening Magit status. |
 | `omnigent-host-address-function` | Server hostname lookup. | Resolve an execution host ID to an address for file access. |
 
 See [workspace changes](docs/workspace-changes.md) for details on Git baselines
