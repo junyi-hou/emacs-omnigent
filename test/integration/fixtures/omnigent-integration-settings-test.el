@@ -119,6 +119,14 @@
                     (and (equal omnigent-conversation--status "idle")
                          (omnigent-integration--message-position
                           "The session is ready."))))
+                 ;; The server fills the model catalog in the background.
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (cadr
+                     (alist-get
+                      'model_options
+                      (omnigent-integration--get-json
+                       (omnigent-transport--session-path id))))))
                  (cl-letf (((symbol-function 'completing-read)
                             (lambda (prompt choices &rest _)
                               (let ((choice

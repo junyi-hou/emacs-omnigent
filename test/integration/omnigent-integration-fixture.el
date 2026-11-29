@@ -169,8 +169,8 @@ and explicitly configured test values are inherited from the parent."
 
 (defun omnigent-integration--wait (predicate &optional timeout)
   "Wait for PREDICATE to return a value within TIMEOUT seconds.
-The default timeout is 20 seconds."
-  (let ((deadline (+ (float-time) (or timeout 20)))
+The default timeout is 45 seconds."
+  (let ((deadline (+ (float-time) (or timeout 45)))
         value)
     (while (and (not (setq value (funcall predicate)))
                 (< (float-time) deadline))
