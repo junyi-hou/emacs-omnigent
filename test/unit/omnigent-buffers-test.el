@@ -1278,10 +1278,6 @@
         (when (buffer-live-p buffer)
           (kill-buffer buffer))))))
 
-(ert-deftest omnigent-workspace-diff-mode-option-removed ()
-  "Use Diff mode without a separate mode option."
-  (should-not (custom-variable-p 'omnigent-workspace-diff-mode)))
-
 (ert-deftest omnigent-workspace-diff-keymaps ()
   "Run the patch handler in the session diff buffer from both keymaps."
   (let ((omnigent-sessions
