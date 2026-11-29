@@ -1260,7 +1260,7 @@
       "   "))))
 
 (ert-deftest omnigent-diff-reuses-buffer-and-keeps-it-on-failure ()
-  "Reuse successful diff buffers and leave existing contents on failed fetch."
+  "Use Diff mode and keep the same buffer when a PR diff fetch fails."
   (save-window-excursion
     (let (buffer)
       (unwind-protect
@@ -1268,7 +1268,7 @@
             (omnigent--diff-result
              "diff-test" "file" 200 "first diff\n")
             (setq buffer (current-buffer))
-            (should (derived-mode-p 'diff-mode))
+            (should (eq major-mode 'diff-mode))
             (omnigent--diff-result "diff-test" "file" 500 "bad")
             (should (equal (buffer-string) "first diff\n"))
             (omnigent--diff-result
@@ -1277,6 +1277,10 @@
             (should (equal (buffer-string) "new diff\n")))
         (when (buffer-live-p buffer)
           (kill-buffer buffer))))))
+
+(ert-deftest omnigent-workspace-diff-mode-option-removed ()
+  "Use Diff mode without a separate mode option."
+  (should-not (custom-variable-p 'omnigent-workspace-diff-mode)))
 
 (ert-deftest omnigent-workspace-diff-keymaps ()
   "Run the patch handler in the session diff buffer from both keymaps."
@@ -1352,6 +1356,7 @@
         (should (buffer-live-p displayed))
         (unwind-protect
             (with-current-buffer displayed
+              (should (eq major-mode 'diff-mode))
               (should (equal omnigent--workspace-id "conv_test"))
               (should (string-search "-old\n+new\n" (buffer-string))))
           (kill-buffer displayed))))))

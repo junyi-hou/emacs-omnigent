@@ -178,7 +178,7 @@
           (let ((inhibit-read-only t))
             (erase-buffer)
             (insert diff)
-            (funcall omnigent-workspace-diff-mode)
+            (diff-mode)
             (when-let* ((root
                          (ignore-errors
                            (omnigent-conversation--default-directory
@@ -3418,25 +3418,19 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
   "Show changes for the current session using the configured function."
   (interactive)
   (let* ((id (omnigent-workspace--session-at-point))
-         (settings
+         (display
           (omnigent--call-with-row-workspace-settings
-           id
-           (lambda ()
-             (cons
-              omnigent-workspace-diff-function
-              omnigent-workspace-diff-mode)))))
-    (omnigent-workspace--display-diff id (car settings)
-                                      (cdr settings))))
+           id (lambda () omnigent-workspace-diff-function))))
+    (omnigent-workspace--display-diff id display)))
 
 (defun omnigent-workspace-show-diff (id)
   "Fetch the workspace diff for session ID and display it in a buffer."
   (interactive (list (omnigent-workspace--session-at-point)))
   (omnigent-workspace--display-diff id nil))
 
-(defun omnigent-workspace--display-diff (id display &optional mode)
-  "Fetch the workspace diff for ID and pass the patch to DISPLAY using MODE."
-  (let ((mode (or mode omnigent-workspace-diff-mode))
-        (generation omnigent-transport--generation)
+(defun omnigent-workspace--display-diff (id display)
+  "Fetch the workspace diff for ID and pass the patch to DISPLAY."
+  (let ((generation omnigent-transport--generation)
         (buffer (current-buffer)))
     (omnigent-workspace--fetch-diff
      id
@@ -3462,15 +3456,14 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
              (with-current-buffer diff-buffer
                (setq default-directory directory)
                (unwind-protect
-                   (let ((omnigent-workspace-diff-mode mode))
-                     (funcall (or display
-                                  (eval
-                                   (car
-                                    (get
-                                     'omnigent-workspace-diff-function
-                                     'standard-value))
-                                   t))
-                              result))
+                   (funcall (or display
+                                (eval
+                                 (car
+                                  (get
+                                   'omnigent-workspace-diff-function
+                                   'standard-value))
+                                 t))
+                            result)
                  (when (buffer-live-p diff-buffer)
                    (with-current-buffer diff-buffer
                      (setq omnigent--workspace-id id)))))))))))))
