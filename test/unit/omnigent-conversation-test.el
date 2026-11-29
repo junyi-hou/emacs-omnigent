@@ -1837,3 +1837,40 @@
         (should-not (funcall annotate "/report")))
       (insert " ")
       (should-not (omnigent--conversation-command-capf)))))
+
+(ert-deftest omnigent-conversation-loads-late-workspace-settings ()
+  "Load the conversation's directory locals when workspace metadata arrives."
+  (let* ((root (make-temp-file "omnigent-conversation-dir-locals-" t))
+         (omnigent-sessions
+          '(((id . "late-workspace") (host_id . "runner"))))
+         (omnigent-sessions--buffers nil)
+         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
+         (omnigent-session-default-model nil)
+         buffer)
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name ".dir-locals.el" root)
+            (insert
+             "((omnigent-conversation-mode . "
+             "((omnigent-session-default-model . \"workspace\"))))"))
+          (cl-letf (((symbol-function 'omnigent--conversation-connect)
+                     #'ignore)
+                    ((symbol-function
+                      'omnigent-sessions-refresh-children)
+                     #'ignore))
+            (setq buffer
+                  (omnigent--conversation-buffer
+                   "late-workspace" nil)))
+          (with-current-buffer buffer
+            (should omnigent-conversation--directory-pending)
+            (should-not omnigent-session-default-model)
+            (setq omnigent-sessions
+                  `(((id . "late-workspace")
+                     (host_id . "runner")
+                     (workspace . ,root))))
+            (omnigent-conversation--update-directories)
+            (should
+             (equal omnigent-session-default-model "workspace"))))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer))
+      (delete-directory root t))))

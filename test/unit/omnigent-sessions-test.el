@@ -1989,3 +1989,45 @@
           (kill-buffer parent))
         (when (buffer-live-p child)
           (kill-buffer child))))))
+
+(ert-deftest omnigent-sessions-create-uses-row-directory-locals ()
+  "Read creation defaults from the selected row's workspace."
+  (let* ((root (make-temp-file "omnigent-create-dir-locals-" t))
+         (omnigent-sessions
+          `(((id . "local-create")
+             (workspace . ,root)
+             (host_id . "runner"))))
+         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
+         (omnigent-session-default-model "global")
+         (omnigent--create-draft nil)
+         (omnigent--create-draft-agent-overrides nil))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name ".dir-locals.el" root)
+            (insert
+             "((nil . ((omnigent-session-default-model . \"workspace\"))))"))
+          (with-temp-buffer
+            (omnigent-session-mode)
+            (let ((inhibit-read-only t))
+              (insert
+               (propertize "Session"
+                           'omnigent-session-id
+                           "local-create")))
+            (goto-char (point-min))
+            (cl-letf (((symbol-function 'omnigent--create-menu)
+                       #'ignore))
+              (omnigent-sessions-create t)
+              (should
+               (equal
+                (alist-get
+                 'model_override (cdr omnigent--create-draft))
+                "workspace"))
+              (let ((inhibit-read-only t))
+                (erase-buffer))
+              (omnigent-sessions-create t)
+              (should
+               (equal
+                (alist-get
+                 'model_override (cdr omnigent--create-draft))
+                "global")))))
+      (delete-directory root t))))

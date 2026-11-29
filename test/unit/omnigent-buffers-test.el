@@ -2837,3 +2837,37 @@
           (should
            (string-match-p "^        Grandchild" (buffer-string))))
       (kill-buffer buffer))))
+
+(ert-deftest omnigent-session-row-workspace-local-diff-options ()
+  "Capture display options from the selected workspace before fetching."
+  (let* ((root (make-temp-file "omnigent-dir-locals-" t))
+         (omnigent-sessions
+          `(((id . "local-diff")
+             (workspace . ,root)
+             (host_id . "runner"))))
+         (omnigent-host-address-function (lambda (_) "127.0.0.1"))
+         captured)
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name ".dir-locals.el" root)
+            (insert
+             "((omnigent-session-mode . "
+             "((omnigent-workspace-diff-function . omnigent-workspace-magit-status))))"))
+          (with-temp-buffer
+            (omnigent-session-mode)
+            (let ((inhibit-read-only t))
+              (insert
+               (propertize "Session"
+                           'omnigent-session-id
+                           "local-diff")))
+            (goto-char (point-min))
+            (cl-letf (((symbol-function
+                        'omnigent-workspace--display-diff)
+                       (lambda (&rest args) (setq captured args))))
+              (omnigent-workspace-diff))
+            (should (equal (car captured) "local-diff"))
+            (should
+             (eq (cadr captured) 'omnigent-workspace-magit-status))
+            (should-not
+             (local-variable-p 'omnigent-workspace-diff-function))))
+      (delete-directory root t))))

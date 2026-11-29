@@ -12,6 +12,8 @@
 (require 'project)
 (require 'transient)
 (require 'omnigent-options)
+
+(declare-function corfu-mode "corfu" (&optional arg))
 (require 'omnigent-transport)
 (require 'omnigent-sessions)
 (require 'omnigent-workspace)
@@ -415,6 +417,23 @@ Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
   (equal
    (alist-get 'host_type (cdr omnigent--create-draft)) "managed"))
 
+(defvar omnigent--create-draft-agent-overrides nil
+  "Pair of the current creation draft and its captured agent overrides.")
+
+(defun omnigent--call-with-row-workspace-settings (id function)
+  "Call FUNCTION with directory-local settings for session row ID."
+  (if-let* ((id (and (derived-mode-p 'omnigent-session-mode) id))
+            (directory
+             (ignore-errors
+               (omnigent-conversation--default-directory id t))))
+    (with-temp-buffer
+      (setq
+       default-directory directory
+       major-mode 'omnigent-session-mode)
+      (hack-dir-local-variables-non-file-buffer)
+      (funcall function))
+    (funcall function)))
+
 (defun omnigent--create-default-fields ()
   "Return a fresh draft from the session creation user options."
   `((host_type . ,omnigent-session-default-host-type)
@@ -472,7 +491,14 @@ With a prefix argument EDIT, open the session creation menu."
            ((derived-mode-p 'omnigent-conversation-mode)
             (omnigent-sessions-project-key
              omnigent-conversation-header-data))))
-         (fields (omnigent--create-default-fields))
+         (settings
+          (omnigent--call-with-row-workspace-settings
+           id
+           (lambda ()
+             (cons
+              (omnigent--create-default-fields)
+              omnigent-session-agent-overrides))))
+         (fields (car settings))
          (configured-host (alist-get 'host_id fields)))
     (when (stringp project)
       (setf (alist-get 'project_id fields) project))
@@ -493,8 +519,10 @@ With a prefix argument EDIT, open the session creation menu."
                  (or (not configured-host)
                      (equal configured-host host)))
         (setf (alist-get 'workspace fields) workspace)))
-    (setq omnigent--create-draft
-          (cons omnigent-transport--generation fields))
+    (setq
+     omnigent--create-draft
+     (cons omnigent-transport--generation fields)
+     omnigent--create-draft-agent-overrides (cons omnigent--create-draft (cdr settings)))
     (if edit
         (omnigent--create-menu)
       (omnigent--create-submit))))
@@ -520,7 +548,9 @@ as the workspace on a local execution host."
      (alist-get 'host_type fields) "external"
      (alist-get 'workspace fields) workspace
      (alist-get 'git fields) nil)
-    (setq omnigent--create-draft draft)
+    (setq
+     omnigent--create-draft draft
+     omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
     (omnigent--create-pick-location
      draft
      (lambda (target)
@@ -679,7 +709,11 @@ When MENU is non-nil, restore the draft after a failed request."
 (defun omnigent--create-agent ()
   "Choose a registered agent for this draft."
   (interactive)
-  (let ((draft omnigent--create-draft))
+  (let* ((draft omnigent--create-draft)
+         (overrides
+          (if (eq draft (car omnigent--create-draft-agent-overrides))
+              (cdr omnigent--create-draft-agent-overrides)
+            omnigent-session-agent-overrides)))
     (omnigent-sessions--read-agent
      (car draft)
      (lambda (agent)
@@ -693,8 +727,7 @@ When MENU is non-nil, restore the draft after a failed request."
                           reasoning_effort terminal_launch_args))
                  (setf (alist-get field (cdr draft)) nil)))
              (dolist (field
-                      (alist-get name omnigent-session-agent-overrides
-                                 nil nil #'equal))
+                      (alist-get name overrides nil nil #'equal))
                (setf (alist-get (car field) (cdr draft)) (cdr field)))
              (setf
               (alist-get 'agent_id (cdr draft)) id
@@ -1405,11 +1438,19 @@ Close this conversation buffer after the session becomes archived."
                   (eq (alist-get 'archived body) t))
          (kill-buffer buffer))))))
 
+(defvar-local omnigent-conversation--directory-pending nil
+  "Non-nil when the session workspace is not yet available.")
+
+(defvar omnigent--conversation-opening-directory-pending nil
+  "Non-nil while opening a conversation without workspace metadata.")
+
 (defvar omnigent--conversation-opening-side-chat nil
   "Non-nil while initializing a side chat buffer.")
 
 (define-derived-mode
- omnigent-conversation-mode text-mode "Omnigent"
+ omnigent-conversation-mode
+ text-mode
+ "Omnigent"
  "Major mode for a conversation transcript and composer.
 Use `omnigent-conversation-open' to create a conversation buffer."
  (unless omnigent-conversation--session-id
@@ -1417,6 +1458,7 @@ Use `omnigent-conversation-open' to create a conversation buffer."
  (setq
   omnigent-conversation-session-id omnigent-conversation--session-id
   omnigent--conversation-side-chat-p omnigent--conversation-opening-side-chat
+  omnigent-conversation--directory-pending omnigent--conversation-opening-directory-pending
   omnigent-conversation--sandbox-status omnigent-conversation--initial-sandbox-status
   omnigent-conversation--managed (and omnigent-conversation--initial-sandbox-status t)
   omnigent-conversation--items (make-hash-table :test 'equal)
@@ -1435,10 +1477,16 @@ Use `omnigent-conversation-open' to create a conversation buffer."
  (setq-local omnigent--file-completion-cache
              (make-hash-table :test 'equal))
  (add-hook 'completion-at-point-functions #'omnigent--file-capf nil t)
- (when (eq omnigent-completion-frontend 'corfu)
-   (require 'omnigent-corfu)
-   (omnigent-corfu-setup))
+ (unless omnigent-conversation--directory-pending
+   (hack-dir-local-variables-non-file-buffer))
+ (omnigent-conversation--setup-completion)
  (omnigent--conversation-connect))
+
+(defun omnigent-conversation--setup-completion ()
+  "Enable the configured completion frontend."
+  (when (eq omnigent-completion-frontend 'corfu)
+    (require 'omnigent-corfu)
+    (omnigent-corfu-setup)))
 
 (defvar-local omnigent--file-completion-cache nil)
 
@@ -1865,8 +1913,17 @@ Otherwise, fall back to the current project root or directory."
               (project-root project)
             default-directory))))))
 
-(defvar-local omnigent-conversation--directory-pending nil
-  "Non-nil when the session workspace is not yet available.")
+(defun omnigent-conversation--set-workspace-directory (directory)
+  "Set DIRECTORY and load its local settings for a pending conversation."
+  (setq default-directory directory)
+  (when omnigent-conversation--directory-pending
+    (setq omnigent-conversation--directory-pending nil)
+    (let ((previous omnigent-completion-frontend))
+      (hack-dir-local-variables-non-file-buffer)
+      (unless (eq previous omnigent-completion-frontend)
+        (if (eq previous 'corfu)
+            (corfu-mode -1)
+          (omnigent-conversation--setup-completion))))))
 
 (defun omnigent-conversation--update-directories ()
   "Set pending conversation directories when session metadata arrives."
@@ -1886,10 +1943,9 @@ Otherwise, fall back to the current project root or directory."
                        (not (string-empty-p workspace))
                        (stringp host)
                        (not (string-empty-p host)))
-              (setq
-               default-directory
-               (omnigent-conversation--default-directory (car entry))
-               omnigent-conversation--directory-pending nil))))))))
+              (omnigent-conversation--set-workspace-directory
+               (omnigent-conversation--default-directory (car entry)
+                                                         t)))))))))
 
 (add-hook
  'omnigent-sessions-change-hook
@@ -1902,8 +1958,20 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
          (buffer (omnigent-sessions-buffer id))
          (session (omnigent-sessions-row id))
          (workspace (alist-get 'workspace session))
-         (host (alist-get 'host_id session)))
-    (unless buffer
+         (host (alist-get 'host_id session))
+         (pending
+          (not
+           (and (stringp workspace)
+                (not (string-empty-p workspace))
+                (stringp host)
+                (not (string-empty-p host))))))
+    (if buffer
+        (with-current-buffer buffer
+          (if pending
+              (setq default-directory
+                    (file-name-as-directory directory))
+            (omnigent-conversation--set-workspace-directory
+             directory)))
       (setq buffer
             (generate-new-buffer
              (format "*omnigent: %s [%s]*"
@@ -1917,22 +1985,15 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
               (setq default-directory directory)
               (let ((omnigent-conversation--session-id id)
                     (omnigent--conversation-opening-side-chat
-                     side-chat))
+                     side-chat)
+                    (omnigent--conversation-opening-directory-pending
+                     pending))
                 (omnigent-conversation-mode)))
             (omnigent-sessions-register-buffer id buffer)
             (omnigent-sessions-refresh-children id))
         (error
          (kill-buffer buffer)
          (signal (car err) (cdr err)))))
-    (with-current-buffer buffer
-      (setq
-       default-directory (file-name-as-directory directory)
-       omnigent-conversation--directory-pending
-       (not
-        (and (stringp workspace)
-             (not (string-empty-p workspace))
-             (stringp host)
-             (not (string-empty-p host))))))
     buffer))
 
 ;;;###autoload
@@ -3356,18 +3417,26 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
 (defun omnigent-workspace-diff ()
   "Show changes for the current session using the configured function."
   (interactive)
-  (omnigent-workspace--display-diff
-   (omnigent-workspace--session-at-point)
-   omnigent-workspace-diff-function))
+  (let* ((id (omnigent-workspace--session-at-point))
+         (settings
+          (omnigent--call-with-row-workspace-settings
+           id
+           (lambda ()
+             (cons
+              omnigent-workspace-diff-function
+              omnigent-workspace-diff-mode)))))
+    (omnigent-workspace--display-diff id (car settings)
+                                      (cdr settings))))
 
 (defun omnigent-workspace-show-diff (id)
   "Fetch the workspace diff for session ID and display it in a buffer."
   (interactive (list (omnigent-workspace--session-at-point)))
   (omnigent-workspace--display-diff id nil))
 
-(defun omnigent-workspace--display-diff (id display)
-  "Fetch the workspace diff for ID and pass the patch to DISPLAY."
-  (let ((generation omnigent-transport--generation)
+(defun omnigent-workspace--display-diff (id display &optional mode)
+  "Fetch the workspace diff for ID and pass the patch to DISPLAY using MODE."
+  (let ((mode (or mode omnigent-workspace-diff-mode))
+        (generation omnigent-transport--generation)
         (buffer (current-buffer)))
     (omnigent-workspace--fetch-diff
      id
@@ -3393,14 +3462,15 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
              (with-current-buffer diff-buffer
                (setq default-directory directory)
                (unwind-protect
-                   (funcall (or display
-                                (eval
-                                 (car
-                                  (get
-                                   'omnigent-workspace-diff-function
-                                   'standard-value))
-                                 t))
-                            result)
+                   (let ((omnigent-workspace-diff-mode mode))
+                     (funcall (or display
+                                  (eval
+                                   (car
+                                    (get
+                                     'omnigent-workspace-diff-function
+                                     'standard-value))
+                                   t))
+                              result))
                  (when (buffer-live-p diff-buffer)
                    (with-current-buffer diff-buffer
                      (setq omnigent--workspace-id id)))))))))))))
