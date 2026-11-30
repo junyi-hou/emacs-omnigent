@@ -291,6 +291,31 @@ Header values can be strings or functions. A header function receives a session
 ID, or `nil` for a request without one. Authentication headers take precedence.
 See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
 
+## TRAMP performance
+
+When a session uses a remote runner, setting the conversation buffer's
+`default-directory` to the workspace's TRAMP path can make routine Emacs
+operations contact the runner. For example, Emacs can look for
+`.dir-locals.el` when it opens the conversation. Emacs can become
+unresponsive while it waits for the runner to respond.
+
+To keep unnecessary TRAMP calls from blocking Emacs, Omnigent uses your
+local home directory as `default-directory` in the session list,
+conversations, and diff buffers. These buffers skip directory-local
+settings. Omnigent requests workspace changes through its server and
+displays the patch in Emacs.
+
+When you click a file reference in a conversation, Omnigent asks the server
+for the workspace root. For a mapped remote runner, it combines the runner's
+TRAMP prefix, the workspace root, and the relative file path. Emacs then
+visits that path through TRAMP.
+
+When you run `omnigent-attach-file-to-session` from a remote file buffer,
+Omnigent checks whether the visited file path starts with a session's mapped
+workspace directory, including its TRAMP prefix. It adds the path relative
+to that workspace to the composer. This check uses only the path text and
+does not resolve remote symlinks.
+
 ## Alternatives
 
 For other ways to use AI agents in Emacs, see
