@@ -457,6 +457,33 @@
      "session.status" '((status . "idle")))
     (should-not omnigent-conversation--busy-timer)))
 
+(ert-deftest omnigent-conversation-refreshes-session-list-after-turn
+    ()
+  "Force one session list refresh when the busy indicator becomes idle."
+  (let ((sidebar (get-buffer-create "*omnigent-sessions*"))
+        (refreshes 0))
+    (unwind-protect
+        (omnigent-conversation-test--buffer
+          (cl-letf (((symbol-function 'omnigent-session-refresh)
+                     (lambda () (cl-incf refreshes))))
+            (omnigent-conversation--event
+             "session.status" '((status . "running")))
+            (omnigent-conversation--event
+             "response.created" '((response . ((id . "follow-up")))))
+            (omnigent-conversation--event
+             "response.completed"
+             '((response . ((id . "follow-up")))))
+            (omnigent-conversation--event
+             "session.status" '((status . "waiting")))
+            (should (= refreshes 0))
+            (omnigent-conversation--event
+             "session.status" '((status . "idle")))
+            (should (= refreshes 1))
+            (omnigent-conversation--event
+             "session.status" '((status . "idle")))
+            (should (= refreshes 1))))
+      (kill-buffer sidebar))))
+
 (ert-deftest
     omnigent-conversation-busy-indicator-recovers-session-status
     ()
