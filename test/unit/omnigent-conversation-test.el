@@ -1640,6 +1640,46 @@
       (should (string-prefix-p "[Attached file: src/b.el]\n\n" sent))
       (should (equal draft (buffer-string))))))
 
+(ert-deftest omnigent-conversation-follows-workspace-file-links ()
+  "Open rendered links in the workspace and ask before opening remote files."
+  (dolist (scenario
+           '(("src/a.el:3" "/workspace/" nil "/workspace/src/a.el")
+             ("/workspace/src/a.el:3"
+              "/ssh:runner:/workspace/"
+              t
+              "/ssh:runner:/workspace/src/a.el")
+             ("src/a.el:3" "/ssh:runner:/workspace/" nil nil)))
+    (pcase-let ((`(,target ,workspace ,answer ,expected) scenario))
+      (with-temp-buffer
+        (let ((default-directory "/tmp/")
+              opened
+              prompts)
+          (insert (format "[Source](%s)" target))
+          (omnigent-conversation--markdown-apply
+           (point-min) (point-max) t)
+          (goto-char (+ (point-min) 2))
+          (cl-letf (((symbol-function
+                      'omnigent-workspace-default-directory)
+                     (lambda () workspace))
+                    ((symbol-function 'y-or-n-p)
+                     (lambda (_prompt)
+                       (push 'prompt prompts)
+                       answer))
+                    ((symbol-function 'find-file)
+                     (lambda (path)
+                       (setq opened (expand-file-name path))
+                       (erase-buffer)
+                       (insert "one\ntwo\nthree\n"))))
+            (call-interactively (key-binding (kbd "RET"))))
+          (should (equal opened expected))
+          (should
+           (equal
+            prompts
+            (when (file-remote-p workspace)
+              '(prompt))))
+          (when expected
+            (should (= (line-number-at-pos) 3))))))))
+
 (ert-deftest omnigent-attachment-button-opens-session-file ()
   "Keep attachment buttons active after Markdown fontification."
   (with-temp-buffer
