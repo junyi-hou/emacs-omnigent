@@ -19,6 +19,7 @@
 (require 'omnigent-workspace)
 (require 'omnigent-conversation)
 (require 'diff-mode)
+(require 'url-parse)
 
 (defvar omnigent--idle-timer nil)
 
@@ -200,7 +201,36 @@
                   last-command-event)))
   (when event
     (mouse-set-point event))
-  (markdown-follow-thing-at-point nil))
+  (let* ((url (markdown-link-url))
+         (line
+          (when (and url (string-match ":\\([0-9]+\\)\\'" url))
+            (string-to-number (match-string 1 url))))
+         (target
+          (if line
+              (substring url 0 (match-beginning 0))
+            url))
+         (parsed (and target (url-generic-parse-url target)))
+         (path (and parsed (car (url-path-and-query parsed)))))
+    (if (and path
+             (not (string-empty-p path))
+             (not (or (url-type parsed) (url-fullness parsed))))
+        (let* ((directory (omnigent-workspace-default-directory))
+               (path
+                (funcall markdown-translate-filename-function path))
+               (path-remote (file-remote-p path))
+               (remote (or path-remote (file-remote-p directory))))
+          (when (or (not remote)
+                    (y-or-n-p (format "Open file on %s? " remote)))
+            (find-file
+             (if path-remote
+                 path
+               (concat
+                remote
+                (expand-file-name path (file-local-name directory)))))
+            (when line
+              (goto-char (point-min))
+              (forward-line (1- line)))))
+      (markdown-follow-thing-at-point nil))))
 
 ;;;###autoload
 (defun omnigent-conversation-open-block ()
