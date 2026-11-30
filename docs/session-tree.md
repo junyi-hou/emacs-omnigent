@@ -63,8 +63,11 @@ default. Quick creation has no draft edits and prompts only for required
 values that it cannot resolve. The server requires an agent ID for
 ordinary creation. Fetch the agent list to resolve a configured agent
 name or ID, or use completion if the draft has neither. Show agent names
-in completion and add IDs when names are shared. An omitted title lets
-the server derive one.
+in completion and add IDs when names are shared. Apply fields from
+`omnigent-session-agent-overrides` when creation resolves an agent. Keep
+fields already set in the draft, including fields cleared in the menu.
+Choosing an agent in the menu applies its overrides immediately. An
+omitted title lets the server derive one.
 
 #### Execution host and workspace
 
@@ -72,7 +75,8 @@ When the draft omits `host_type`, the server uses `"external"`.  Creating
 from a session row with a host ID and workspace starts a new runner on that
 host in the same workspace. This also applies to an existing managed
 sandbox. If the row lacks the host or workspace, fetch the current session
-details. The creation menu lets the user change the location.
+details. Quick creation from a row or file uses that workspace in place.
+The creation menu lets the user request a worktree.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point
@@ -108,12 +112,18 @@ the session. Open the conversation as soon as the server returns its ID.
 Apply the same provisioning status rules to creation and forks. See
 [frontend.md](frontend.md#managed-sandbox-provisioning).
 
-For example, configure quick creation with a registered agent and the
-server's default sandbox provider.
+Set `omnigent-session-default-sandbox` to an alist of sandbox defaults.
+Omit entries to use the server defaults or the profile picker. This
+example sets all four entries.
 
 ```elisp
 (setq omnigent-session-default-host-type "managed"
-      omnigent-session-default-agent "codex-native-ui")
+      omnigent-session-default-agent "codex-native-ui"
+      omnigent-session-default-sandbox
+      '((sandbox_provider . "my-provider")
+        (sandbox_profile_id . "my-profile")
+        (sandbox_profile_revision . "my-revision")
+        (workspaces "https://example.com/repo.git#main")))
 ```
 
 #### Requests and results

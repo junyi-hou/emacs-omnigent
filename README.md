@@ -155,20 +155,24 @@ menu. These defaults belong to the `omnigent-session-creation` Customize group.
 | `omnigent-session-default-host` | Select an external execution host by ID. |
 | `omnigent-session-default-workspace` | Set an absolute path on the external host. |
 | `omnigent-session-default-agent` | Select an agent by registered name or ID. |
-| `omnigent-session-agent-overrides` | Apply agent-specific fields in the creation menu. |
-| `omnigent-session-default-model` | Override the agent's model. |
-| `omnigent-session-default-reasoning-effort` | Override the agent's reasoning effort. |
-| `omnigent-session-default-title` | Set the initial title. |
-| `omnigent-session-default-launch-arguments` | Supply native launch arguments as strings. |
-| `omnigent-session-default-sandbox-provider` | Select a managed sandbox provider. |
-| `omnigent-session-default-sandbox-profile` | Select a sandbox profile by ID. |
-| `omnigent-session-default-sandbox-profile-revision` | Require a revision of that profile. |
-| `omnigent-session-default-sandbox-repositories` | Supply repository URLs; a URL can include `#branch`. |
-| `omnigent-session-default-worktree-branch` | Create an external worktree branch. |
-| `omnigent-session-default-worktree-base-branch` | Select its base ref; otherwise use `HEAD`. |
+| `omnigent-session-agent-overrides` | Apply fields for the configured or selected agent. |
+| `omnigent-session-default-sandbox` | Set defaults for managed sandboxes. |
 
 These options default to `nil`. With no agent default, creation prompts for an
-agent. With no worktree branch, external sessions use the workspace in place.
+agent. Move model, effort, title, launch arguments, and worktree settings to
+`omnigent-session-agent-overrides`. Use the registered agent name as the key.
+
+```elisp
+(setq omnigent-session-agent-overrides
+      '(("Codex" . ((model_override . "my-model")
+                    (reasoning_effort . "high")
+                    (title . "My session")
+                    (terminal_launch_args . ["--flag" "value"])
+                    (git (branch_name . "feature")
+                         (base_branch . "main"))))))
+```
+
+With no worktree branch, external sessions use the workspace in place.
 See [session creation](docs/session-tree.md#session-creation) for more details.
 
 | Display option | Default | Description |

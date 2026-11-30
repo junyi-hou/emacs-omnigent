@@ -1178,15 +1178,13 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
     (cond
      (reference
       (let* ((matches (gethash reference names))
-             (id
-              (or (and (seq-find
-                        (lambda (agent)
-                          (equal (alist-get 'id agent) reference))
-                        agents)
-                       reference)
-                  (and (= (length matches) 1)
-                       (alist-get 'id (car matches))))))
-        (unless id
+             (agent
+              (or (seq-find
+                   (lambda (agent)
+                     (equal (alist-get 'id agent) reference))
+                   agents)
+                  (and (= (length matches) 1) (car matches)))))
+        (unless agent
           (omnigent-sessions--error
            "Create session" nil
            (if matches
@@ -1195,7 +1193,10 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
                 reference)
              (format "No agent matches the configured default %S."
                      reference))))
-        (funcall callback id)))
+        (funcall callback
+                 (if return-row
+                     agent
+                   (alist-get 'id agent)))))
      ((and (not inherit) (not agents))
       (omnigent-sessions--error
        "Create session" "No agents available"))

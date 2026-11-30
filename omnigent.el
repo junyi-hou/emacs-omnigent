@@ -417,39 +417,21 @@ Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
 
 (defun omnigent--create-default-fields ()
   "Return a fresh draft from the session creation user options."
-  `((host_type . ,omnigent-session-default-host-type)
-    (host_id . ,omnigent-session-default-host)
-    (workspace . ,omnigent-session-default-workspace)
-    (agent_reference . ,omnigent-session-default-agent)
-    (model_override . ,omnigent-session-default-model)
-    (reasoning_effort . ,omnigent-session-default-reasoning-effort)
-    (title . ,omnigent-session-default-title)
-    (terminal_launch_args
-     .
-     ,(and omnigent-session-default-launch-arguments
-           (vconcat omnigent-session-default-launch-arguments)))
-    (sandbox_provider . ,omnigent-session-default-sandbox-provider)
-    (sandbox_profile_id . ,omnigent-session-default-sandbox-profile)
-    (sandbox_profile_revision
-     .
-     ,(and omnigent-session-default-sandbox-profile
-           omnigent-session-default-sandbox-profile-revision))
-    (workspaces
-     .
-     ,(and omnigent-session-default-sandbox-repositories
-           (vconcat omnigent-session-default-sandbox-repositories)))
-    (git
-     .
-     ,(when omnigent-session-default-worktree-branch
-        `((branch_name . ,omnigent-session-default-worktree-branch)
-          ,@
-          (when omnigent-session-default-worktree-base-branch
-            `((base_branch
-               .
-               ,omnigent-session-default-worktree-base-branch))))))))
+  (let* ((sandbox omnigent-session-default-sandbox)
+         (profile (alist-get 'sandbox_profile_id sandbox))
+         (workspaces (alist-get 'workspaces sandbox)))
+    `((host_type . ,omnigent-session-default-host-type)
+      (host_id . ,omnigent-session-default-host)
+      (workspace . ,omnigent-session-default-workspace)
+      (agent_reference . ,omnigent-session-default-agent)
+      (sandbox_provider . ,(alist-get 'sandbox_provider sandbox))
+      (sandbox_profile_id . ,profile)
+      (sandbox_profile_revision
+       . ,(and profile (alist-get 'sandbox_profile_revision sandbox)))
+      (workspaces . ,(and workspaces (vconcat workspaces))))))
 
-(defun omnigent--create-use-row-location (fields session)
-  "Set creation FIELDS from SESSION when its host and workspace are known."
+(defun omnigent--create-use-row-location (draft session)
+  "Set DRAFT location from SESSION when its host and workspace are known."
   (let ((host (alist-get 'host_id session))
         (workspace (alist-get 'workspace session)))
     (when (and (stringp host)
@@ -458,10 +440,10 @@ Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
                (not (string-empty-p workspace)))
       ;; The server starts a runner on the existing host, including a sandbox.
       (setf
-       (alist-get 'host_type fields) "external"
-       (alist-get 'host_id fields) host
-       (alist-get 'workspace fields) workspace
-       (alist-get 'git fields) nil)
+       (alist-get 'host_type (cdr draft)) "external"
+       (alist-get 'host_id (cdr draft)) host
+       (alist-get 'workspace (cdr draft)) workspace
+       (alist-get 'git (cdr draft)) nil)
       t)))
 
 ;;;###autoload
@@ -521,7 +503,7 @@ With a prefix argument EDIT, open the session creation menu."
        omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
       (if (and row-id
                (not
-                (omnigent--create-use-row-location fields session)))
+                (omnigent--create-use-row-location draft session)))
           (omnigent-transport-get-session
            row-id
            (lambda (status body)
@@ -530,7 +512,7 @@ With a prefix argument EDIT, open the session creation menu."
                            omnigent-transport--generation))
                (if (omnigent-transport-success-p status)
                    (progn
-                     (omnigent--create-use-row-location fields body)
+                     (omnigent--create-use-row-location draft body)
                      (funcall finish))
                  (message "%s"
                           (omnigent-transport-error-message
@@ -562,7 +544,7 @@ Use the project root or buffer directory on the matching execution host."
     (setf
      (alist-get 'host_type fields) "external"
      (alist-get 'workspace fields) (file-local-name workspace)
-     (alist-get 'git fields) nil)
+     (alist-get 'git (cdr draft)) nil)
     (setq
      omnigent--create-draft draft
      omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
@@ -612,6 +594,25 @@ When KEEP is non-nil, retain any location settings already in DRAFT."
      (t
       (omnigent-sessions--read-workspace selected)))))
 
+(defun omnigent--create-apply-agent (draft agent &optional keep)
+  "Apply AGENT and its overrides to DRAFT.
+When KEEP is non-nil, retain fields already set in the draft."
+  (let ((overrides
+         (if (eq draft (car omnigent--create-draft-agent-overrides))
+             (cdr omnigent--create-draft-agent-overrides)
+           omnigent-session-agent-overrides)))
+    (dolist (field
+             (alist-get (alist-get 'name agent) overrides
+                        nil
+                        nil
+                        #'equal))
+      (unless (and keep (assq (car field) (cdr draft)))
+        (setf (alist-get (car field) (cdr draft))
+              (copy-tree (cdr field) t))))
+    (setf
+     (alist-get 'agent_id (cdr draft)) (alist-get 'id agent)
+     (alist-get 'agent_reference (cdr draft)) nil)))
+
 (defun omnigent--create-resolve (draft &optional session menu)
   "Resolve DRAFT using SESSION context and submit.
 When MENU is non-nil, restore the draft after a failed request."
@@ -640,13 +641,11 @@ When MENU is non-nil, restore the draft after a failed request."
          (when (eq draft omnigent--create-draft)
            (cond
             (agent
-             (setf
-              (alist-get 'agent_id (cdr draft)) agent
-              (alist-get 'agent_reference (cdr draft)) nil)
+             (omnigent--create-apply-agent draft agent t)
              (omnigent--create-resolve draft nil menu))
             (menu
              (omnigent--create-menu)))))
-       nil (alist-get 'agent_reference fields)))
+       nil (alist-get 'agent_reference fields) t))
      ((and (omnigent--create-managed-p)
            (not (alist-get 'sandbox_profile_id fields)))
       (omnigent--create-read-profile draft
@@ -724,29 +723,20 @@ When MENU is non-nil, restore the draft after a failed request."
 (defun omnigent--create-agent ()
   "Choose a registered agent for this draft."
   (interactive)
-  (let* ((draft omnigent--create-draft)
-         (overrides
-          (if (eq draft (car omnigent--create-draft-agent-overrides))
-              (cdr omnigent--create-draft-agent-overrides)
-            omnigent-session-agent-overrides)))
+  (let ((draft omnigent--create-draft))
     (omnigent-sessions--read-agent
      (car draft)
      (lambda (agent)
        (when (eq draft omnigent--create-draft)
          (when agent
-           (let ((id (alist-get 'id agent))
-                 (name (alist-get 'name agent)))
-             (unless (equal id (alist-get 'agent_id (cdr draft)))
-               (dolist (field
-                        '(model_override
-                          reasoning_effort terminal_launch_args))
-                 (setf (alist-get field (cdr draft)) nil)))
+           (unless (equal
+                    (alist-get 'id agent)
+                    (alist-get 'agent_id (cdr draft)))
              (dolist (field
-                      (alist-get name overrides nil nil #'equal))
-               (setf (alist-get (car field) (cdr draft)) (cdr field)))
-             (setf
-              (alist-get 'agent_id (cdr draft)) id
-              (alist-get 'agent_reference (cdr draft)) nil)))
+                      '(model_override
+                        reasoning_effort terminal_launch_args))
+               (setf (alist-get field (cdr draft)) nil)))
+           (omnigent--create-apply-agent draft agent))
          (omnigent--create-menu)))
      nil nil t)))
 
@@ -777,9 +767,8 @@ When MENU is non-nil, restore the draft after a failed request."
                   (if parse
                       (funcall parse input)
                     input))))
+          (setf (alist-get field (cdr omnigent--create-draft)) value)
           (unless (equal current value)
-            (setf (alist-get field (cdr omnigent--create-draft))
-                  value)
             (when (eq field 'model_override)
               (setf (alist-get
                      'reasoning_effort (cdr omnigent--create-draft))

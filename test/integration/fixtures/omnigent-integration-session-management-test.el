@@ -304,9 +304,10 @@
                          (alist-get 'host_id session))
                         (omnigent-session-default-agent
                          (alist-get 'agent_id session))
-                        (omnigent-session-default-model "mock-model")
-                        (omnigent-session-default-title
-                         "Session from file")
+                        (omnigent-session-agent-overrides
+                         '(("codex-native-ui" .
+                            ((model_override . "mock-model")
+                             (title . "Session from file")))))
                         created)
                    (with-temp-file file
                      (insert "Session workspace\n"))
