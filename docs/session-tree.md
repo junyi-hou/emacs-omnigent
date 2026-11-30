@@ -84,10 +84,11 @@ or the current conversation to fill missing location fields. Use the context
 workspace only when its host matches the chosen host.
 
 If the draft needs a host, fetch `GET /v1/hosts`. Select the sole online
-host automatically. When several are online, prompt with their names and
-IDs. Report an error when none are online. When the host is known and
-the draft still needs a workspace, browse that host's filesystem through
-the server. The Emacs project root does not supply a remote path.
+host automatically. When several are online, prompt with their names.
+Show duplicate names as `NAME [ID]`. Report an error when none are
+online. When the host is known and the draft still needs a workspace,
+browse that host's filesystem through the server. The Emacs project root
+does not supply a remote path.
 
 Offer directories only. Fetch all listing pages and cache them during
 the prompt. Validate the chosen directory with a fresh request, including

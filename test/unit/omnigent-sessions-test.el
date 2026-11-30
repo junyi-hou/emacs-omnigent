@@ -1371,9 +1371,7 @@
             (ert-fail "Must not inspect Emacs's filesystem")))
          ((symbol-function 'completing-read)
           (lambda (prompt table &rest options)
-            (should
-             (string-match-p
-              "Workspace on Devbox \\[host-b\\]" prompt))
+            (should (string-match-p "Workspace on Devbox:" prompt))
             (should-not (nth 2 options)) ; No initial directory.
             (should-not (nth 4 options)) ; No default selection.
             (should
@@ -1420,6 +1418,9 @@
                                   ((host_id . "two")
                                    (name . "Box")
                                    (status . "online"))
+                                  ((host_id . "three")
+                                   (name . "Build server")
+                                   (status . "online"))
                                   ((host_id . "off")
                                    (name . "Box")
                                    (status . "offline"))]))
@@ -1441,7 +1442,8 @@
                         (equal
                          choices
                          '(("Box [one]" . "one")
-                           ("Box [two]" . "two"))))
+                           ("Box [two]" . "two")
+                           ("Build server" . "three"))))
                        "Box [two]")
                    "repo"))))
       (omnigent-sessions--read-workspace

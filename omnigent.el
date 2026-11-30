@@ -1004,9 +1004,14 @@ Call CANCEL when required selection does not complete."
   ("h" omnigent--create-host
    :description
    (lambda ()
-     (format "Host ID (%s)"
-             (or (alist-get 'host_id (cdr omnigent--create-draft))
-                 "Choose host")))
+     (let* ((id (alist-get 'host_id (cdr omnigent--create-draft)))
+            (hosts omnigent-workspace--host-records)
+            (label
+             (when (eql (car hosts) omnigent-transport--generation)
+               (car
+                (rassoc
+                 id (omnigent-sessions--host-choices (cdr hosts)))))))
+       (format "Execution host (%s)" (or label id "Choose host"))))
    :if-not omnigent--create-managed-p)
   ("w" omnigent--create-workspace
    :description
