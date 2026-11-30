@@ -150,6 +150,15 @@
                         omnigent-sessions-open-hook)))
                  (should (stringp host))
                  (should (stringp workspace))
+                 ;; Provisioning can finish before the host answers filesystem
+                 ;; requests.  Wait before submitting another session.
+                 (let ((path
+                        (omnigent-sessions--filesystem-path
+                         host workspace)))
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (ignore-errors
+                        (omnigent-integration--get-json path)))))
                  (omnigent-session-list)
                  (with-current-buffer "*omnigent-sessions*"
                    (goto-char
