@@ -1562,8 +1562,11 @@ The caller must obtain confirmation first."
 
 ;;; Session list presentation
 
-(defvar omnigent-session--selected-session nil
-  "ID of the most recently selected conversation for the session list.")
+(defvar omnigent-session--visiting nil
+  "ID of the conversation selected in a visible window.")
+
+(defvar omnigent-session--last-visits (make-hash-table :test 'equal)
+  "Map session IDs to the end times of their last visits.")
 
 (defface omnigent-session-running '((t :inherit warning))
   "Face for running sessions."
@@ -1607,6 +1610,22 @@ The caller must obtain confirmation first."
     'omnigent-session-failed)
    (t
     'omnigent-session-idle)))
+
+(defun omnigent-session--updated-since-visit-p (session)
+  "Return non-nil if SESSION has an update after its last visit."
+  (let* ((id (alist-get 'id session))
+         (visit (gethash id omnigent-session--last-visits))
+         (updated-at (alist-get 'updated_at session)))
+    (and (not (equal id omnigent-session--visiting))
+         visit updated-at
+         (condition-case nil
+             (time-less-p
+              visit
+              (if (numberp updated-at)
+                  updated-at
+                (date-to-time updated-at)))
+           (error
+            nil)))))
 
 (defun omnigent-session--session-id-at-point ()
   "Return the session ID for the session or linked PR at point."
@@ -1847,8 +1866,15 @@ Use FACE for the full button label."
                  2
                0)))
          (title (alist-get 'title session))
+         (face (omnigent-session--session-face session))
+         (age (omnigent--session-age (alist-get 'updated_at session)))
          (updated-at
-          (omnigent--session-age (alist-get 'updated_at session)))
+          (if (and age
+                   (eq face 'omnigent-session-idle)
+                   (not (eq (alist-get 'busy session) t))
+                   (omnigent-session--updated-since-visit-p session))
+              (concat "• " age)
+            age))
          (title
           (if (and (stringp title) (not (string-empty-p title)))
               (replace-regexp-in-string "[\n\r]" " " title)
@@ -1885,15 +1911,11 @@ Use FACE for the full button label."
      start (point)
      (list
       'omnigent-session-id
-      (alist-get 'id session)
+      id
       'omnigent-session-project-id
       project
       'face
-      (omnigent-session--session-face session)))
-    (when (equal
-           (alist-get 'id session) omnigent-session--selected-session)
-      (add-face-text-property
-       (+ start prefix-width) (1- (point)) 'bold))
+      face))
     (when pending
       (put-text-property
        (+ start prefix-width -2)

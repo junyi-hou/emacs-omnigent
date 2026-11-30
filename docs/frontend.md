@@ -82,8 +82,11 @@ fails, keep the project. The server has no project archive action.
 
 Use the session state face on the whole line, with a separate attention face on
 `!`. Provide faces for running, waiting, idle, failed, and archived sessions. Use
-the archived face for archived sessions regardless of their reported status. Make
-the current session's title bold without replacing its state face.
+the archived face for archived sessions regardless of their reported
+status. Show a dot before the age of an idle session when its server update
+time is later than the end of its last visit. A visit lasts while the
+conversation is selected in a visible window. Clear the dot when a visit
+starts.
 Show failed actions with the action, session title, and available status and
 diagnostics. Follow the [API callback
 design](api-callbacks.md#validation-and-error-presentation) for one-shot

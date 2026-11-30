@@ -50,7 +50,8 @@
     (cancel-timer omnigent--idle-timer))
   (setq
    omnigent--idle-timer nil
-   omnigent-session--selected-session nil)
+   omnigent-session--visiting nil)
+  (clrhash omnigent-session--last-visits)
   (omnigent-session--stop-resource-timer)
   (clrhash omnigent-session--pull-requests)
   (clrhash omnigent-session--pull-requests-pending)
@@ -79,17 +80,22 @@
                     (alist-get 'title session))))
 
 (defun omnigent--selection (&rest _ignored)
-  "Track the most recently selected conversation, ignoring other buffers."
-  (when (and (not omnigent--changing-windows)
-             (buffer-live-p (window-buffer (selected-window))))
-    (with-current-buffer (window-buffer (selected-window))
-      (when (and (derived-mode-p 'omnigent-conversation-mode)
-                 (not
-                  (equal
-                   omnigent-conversation-session-id
-                   omnigent-session--selected-session)))
-        (setq omnigent-session--selected-session
-              omnigent-conversation-session-id)
+  "Record when the user leaves a selected, visible conversation."
+  (unless omnigent--changing-windows
+    (let* ((window (selected-window))
+           (buffer (window-buffer window))
+           (id
+            (when (eq (frame-visible-p (window-frame window)) t)
+              (with-current-buffer buffer
+                (when (derived-mode-p 'omnigent-conversation-mode)
+                  omnigent-conversation-session-id)))))
+      (unless (equal id omnigent-session--visiting)
+        (when omnigent-session--visiting
+          (puthash
+           omnigent-session--visiting
+           (current-time)
+           omnigent-session--last-visits))
+        (setq omnigent-session--visiting id)
         (omnigent-session-render)))))
 
 (defun omnigent--action-target ()
@@ -191,6 +197,8 @@
 (add-hook 'window-selection-change-functions #'omnigent--selection)
 (add-hook 'window-buffer-change-functions #'omnigent--selection)
 (add-hook 'window-configuration-change-hook #'omnigent--selection)
+(add-function
+ :after after-focus-change-function #'omnigent--selection)
 
 (add-hook 'omnigent-sessions-open-hook #'omnigent--created)
 
