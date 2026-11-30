@@ -912,6 +912,28 @@ Report discovery failures through `omnigent-sessions-error-hook'."
         generation callback nil status body
         nil nil t)))))
 
+(defun omnigent-sessions--host-choices (hosts)
+  "Return completion labels and IDs for HOSTS.
+Show the ID for unnamed hosts and qualify duplicate names with IDs."
+  (let ((counts (make-hash-table :test #'equal)))
+    (dolist (host hosts)
+      (let ((name (alist-get 'name host)))
+        (puthash name (1+ (gethash name counts 0)) counts)))
+    (mapcar
+     (lambda (host)
+       (let ((name (alist-get 'name host))
+             (id (alist-get 'host_id host)))
+         (cons
+          (cond
+           ((or (null name) (string-empty-p name))
+            id)
+           ((> (gethash name counts) 1)
+            (format "%s [%s]" name id))
+           (t
+            name))
+          id)))
+     hosts)))
+
 (defun omnigent-sessions--select-host
     (generation
      callback
@@ -934,7 +956,10 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
    (t
     (omnigent-workspace--remember-hosts
      generation (alist-get 'hosts body))
-    (let* ((hosts
+    (let* ((labels
+            (omnigent-sessions--host-choices
+             (append (alist-get 'hosts body) nil)))
+           (hosts
             (cl-remove-if-not
              (lambda (host)
                (and (equal
@@ -946,11 +971,7 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
            (choices
             (mapcar
              (lambda (host)
-               (cons
-                (format "%s [%s]"
-                        (or (alist-get 'name host) "Host")
-                        (alist-get 'host_id host))
-                (alist-get 'host_id host)))
+               (rassoc (alist-get 'host_id host) labels))
              hosts)))
       (if (null choices)
           (omnigent-sessions--error
