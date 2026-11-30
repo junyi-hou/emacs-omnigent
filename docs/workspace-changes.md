@@ -14,12 +14,30 @@ Its directory response includes an absolute `base` path. The session snapshot
 from `GET /v1/sessions/{id}` also has a `workspace` field. That field can be
 null or contain a path that differs from the environment root.
 
-A root path is meaningful on the runner's filesystem. The user configures
-`omnigent-host-address-function` to map each `host_id` to its address. The default
-returns the host in `omnigent-server-url`. A return value of `localhost` also means
-the server host. The client uses local filenames for a local address and SSH TRAMP
-filenames for a remote address.
-The user must provide the correct mapping when a runner is on another host.
+The workspace picker uses the host filesystem API to validate paths. For a
+home-relative path, it gets the absolute directory from a child entry or
+finds the directory in its parent's listing. If neither lookup gives an
+absolute path, enter one explicitly.
+
+The resolver in `omnigent-host-address-function` takes one alist. It contains
+`host_id` and the available session fields. When Emacs has a host listing
+from the current connection, the `host` key contains the matching record.
+The host record's `name` is a display name.
+
+Update custom resolvers to read the host ID with `(alist-get 'host_id
+context)`. The default resolver returns the host in `omnigent-server-url`. A
+return value of `localhost` also selects the server host. Use the loopback
+address `127.0.0.1` to select the local filesystem explicitly.
+
+To run a command in the current conversation's workspace, bind the directory:
+
+```elisp
+(let ((default-directory (omnigent-workspace-default-directory)))
+  (project-current))
+```
+
+You can also pass a session row explicitly. The helper constructs the path
+in Emacs. Commands that access a remote path can start an SSH connection.
 
 During runner startup, a host-only filesystem listing can omit the root.
 The client retries that response every half second for up to five seconds.

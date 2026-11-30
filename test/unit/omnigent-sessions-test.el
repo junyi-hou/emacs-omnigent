@@ -530,6 +530,43 @@
         (setq root nil)
         (omnigent-sessions-create-from-file)))))
 
+(ert-deftest omnigent-sessions-create-from-remote-file-reuses-prefix
+    ()
+  "Find the project under the file's TRAMP prefix and submit its native path."
+  (with-temp-buffer
+    (setq buffer-file-name "/ssh:dev@runner:/repo/subdir/file")
+    (let ((omnigent-session-default-host nil)
+          (omnigent-host-address-function (lambda (_) "dev@runner"))
+          (project-root-path "/ssh:dev@runner:/repo/")
+          submitted)
+      (cl-letf (((symbol-function 'project-current)
+                 (lambda (&rest _)
+                   (should
+                    (equal
+                     default-directory
+                     "/ssh:dev@runner:/repo/subdir/"))
+                   (and project-root-path
+                        (cons 'transient project-root-path))))
+                ((symbol-function 'omnigent-sessions--read-workspace)
+                 (lambda (callback _session _host workspace)
+                   (funcall callback (cons "runner-id" workspace))))
+                ((symbol-function 'omnigent--create-resolve)
+                 (lambda (draft &rest _)
+                   (setq submitted
+                         (alist-get 'workspace (cdr draft))))))
+        (omnigent-sessions-create-from-file)
+        (should (equal submitted "/repo/"))
+        (setq project-root-path nil)
+        (omnigent-sessions-create-from-file)
+        (should (equal submitted "/repo/subdir/"))
+        (let ((omnigent-host-address-function
+               (lambda (_) "other-runner")))
+          (setq submitted nil)
+          (should-error
+           (omnigent-sessions-create-from-file)
+           :type 'user-error)
+          (should-not submitted))))))
+
 (ert-deftest omnigent-sessions-create-prefix-uses-same-defaults ()
   "Use the same draft for quick creation and the menu."
   (let ((omnigent-session-default-agent "configured")
@@ -1356,7 +1393,15 @@
                                   ((host_id . "off")
                                    (name . "Box")
                                    (status . "offline"))]))
-                            '((data . []))))))
+                            (if (string-suffix-p
+                                 "/~/repo?limit=1000" path)
+                                '((data
+                                   .
+                                   [((name . "README")
+                                     (path
+                                      . "/home/runner/repo/README")
+                                     (type . "file"))]))
+                              '((data . [])))))))
               ((symbol-function 'completing-read)
                (lambda (prompt choices &rest _)
                  (push prompt prompts)
@@ -1371,15 +1416,12 @@
                    "repo"))))
       (omnigent-sessions--read-workspace
        (lambda (target) (setq result target)))
-      (should (equal result (cons "two" (expand-file-name "~/repo"))))
+      (should (equal result (cons "two" "/home/runner/repo")))
       (should (= (length prompts) 2))
       (should
        (equal
         (car requests)
-        (concat
-         "/v1/hosts/two/filesystem"
-         (expand-file-name "~/repo")
-         "?limit=1000"))))))
+        "/v1/hosts/two/filesystem/~/repo?limit=1000")))))
 
 (ert-deftest omnigent-sessions-workspace-requires-an-online-host ()
   "Report failed discovery or no online hosts without prompting."
@@ -1491,11 +1533,14 @@
       (should
        (equal
         (cadar requests)
-        (concat
-         "/v1/hosts/host/filesystem"
-         (expand-file-name "~/repo")
-         "?limit=1000")))
-      (funcall callback 200 '((data . [])))
+        "/v1/hosts/host/filesystem/~/repo?limit=1000"))
+      (funcall callback
+               200
+               '((data
+                  .
+                  [((name . "README")
+                    (path . "/home/runner/repo/README")
+                    (type . "file"))])))
       (should (equal (cadar requests) "/v1/agents"))
       (should (= prompts 1))
       (funcall callback
@@ -1506,7 +1551,7 @@
       (should
        (equal
         (cdr (assoc "workspace" (caddar requests)))
-        (expand-file-name "~/repo")))
+        "/home/runner/repo"))
       (should-not opened)
       (should (= refreshes 0))
       (funcall callback 201 '((id . "new")))
@@ -1596,6 +1641,66 @@
                    (ert-fail
                     "A closed prompt must ignore late results"))))
         (funcall late-callback 200 '(((name . "late"))))))))
+
+(ert-deftest
+    omnigent-sessions-workspace-resolves-empty-directory-via-parent
+    ()
+  "Resolve an empty workspace through the parent, including later pages."
+  (let ((omnigent-host-address-function
+         (lambda (_) (ert-fail "Unexpected host address lookup")))
+        paths
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (_method path callback)
+                 (push path paths)
+                 (funcall callback
+                          200
+                          (pcase (length paths)
+                            (1 '((data . [])))
+                            (2 '((has_more . t)
+                                 (data
+                                  .
+                                  [((name . "a")
+                                    (type . "file")
+                                    (path
+                                     . "/home/runner/repo/a"))])))
+                            (3 '((data
+                                  .
+                                  [((name . "empty")
+                                    (type . "directory")
+                                    (path
+                                     . "/home/runner/repo/empty"))])))
+                            (_
+                             (ert-fail
+                              "Unexpected listing request")))))))
+      (omnigent-sessions--check-workspace
+       "host" "~/repo/empty/" (lambda (target) (setq result target))))
+    (should (equal result '("host" . "/home/runner/repo/empty")))
+    (should
+     (equal
+      (nreverse paths)
+      '("/v1/hosts/host/filesystem/~/repo/empty/?limit=1000"
+        "/v1/hosts/host/filesystem/~/repo/?limit=1000"
+        "/v1/hosts/host/filesystem/~/repo/?limit=1000&after=%2Fhome%2Frunner%2Frepo%2Fa")))))
+
+(ert-deftest omnigent-sessions-workspace-reports-unresolved-home-path
+    ()
+  "Ask for an absolute path when the API cannot resolve an empty home."
+  (let ((omnigent-host-address-function
+         (lambda (_) (ert-fail "Unexpected host address lookup")))
+        message)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (_method path callback)
+                 (should
+                  (equal
+                   path "/v1/hosts/host/filesystem/~/?limit=1000"))
+                 (funcall callback 200 '((data . [])))))
+              ((symbol-function 'omnigent-sessions--error)
+               (lambda (_operation _status details)
+                 (setq message details))))
+      (omnigent-sessions--check-workspace
+       "host" "~/" (lambda (_) (ert-fail "Unexpected workspace"))))
+    (should (equal message "Enter an absolute workspace path"))))
 
 (ert-deftest omnigent-sessions-workspace-filesystem-url-encoding ()
   "Keep home distinct from root and encode path segments and cursors."
@@ -1893,6 +1998,45 @@
          (equal
           omnigent-sessions
           '(((id . "watched") (title . "Keep")))))))))
+
+(ert-deftest omnigent-sessions-host-list-supplies-resolver-metadata ()
+  "Pass the session row and current connection's host record to the resolver."
+  (let* ((omnigent-workspace--host-records nil)
+         (omnigent-transport--generation 1)
+         (session
+          '((id . "session")
+            (host_id . "runner")
+            (workspace . "/repo")
+            (title . "Review")))
+         (host
+          '((host_id . "runner")
+            (name . "runner.example")
+            (sandbox_provider . "modal")
+            (status . "online")))
+         received
+         (omnigent-host-address-function
+          (lambda (context)
+            (setq received context)
+            (if (alist-get 'host context)
+                "runner.example"
+              "127.0.0.1"))))
+    (omnigent-sessions--select-host
+     1 #'ignore nil 200 `((hosts . [,host])) nil nil t)
+    (should
+     (equal
+      (omnigent-workspace-default-directory session)
+      "/ssh:runner.example:/repo/"))
+    (should (equal received (cons (cons 'host host) session)))
+    (with-temp-buffer
+      (setq-local omnigent-conversation--workspace-context session)
+      (let ((default-directory
+             (omnigent-workspace-default-directory)))
+        (should
+         (equal default-directory "/ssh:runner.example:/repo/"))))
+    (cl-incf omnigent-transport--generation)
+    (should
+     (equal (omnigent-workspace-default-directory session) "/repo/"))
+    (should (equal received session))))
 
 (provide 'omnigent-sessions-test)
 ;;; omnigent-sessions-test.el ends here

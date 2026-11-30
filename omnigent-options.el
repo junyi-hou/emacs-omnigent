@@ -193,10 +193,13 @@ Nil leaves the conversation buffer undisplayed."
   :group 'omnigent)
 
 (defcustom omnigent-host-address-function
-  (lambda (_host-id)
+  (lambda (_context)
     (url-host (url-generic-parse-url omnigent-server-url)))
-  "Function that returns the address for an Omnigent host ID.
-The function takes one host ID string and returns an address string.
+  "Function that returns an address string for an Omnigent host.
+It takes one alist with symbol keys and a `host_id' string.
+The alist contains available session fields.  Its `host' field contains
+the host record when a host listing is available on this connection.
+The host record's `name' field is a display name.
 The address `localhost' means the host in `omnigent-server-url'.
 The default returns the host in `omnigent-server-url'.
 Configure this function when a runner is on a different host."

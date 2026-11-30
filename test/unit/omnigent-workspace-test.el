@@ -8,17 +8,22 @@
   "Map host IDs to local or SSH workspace access."
   (let ((omnigent-server-url "http://localhost:6767")
         (omnigent-host-address-function (lambda (_id) "localhost")))
-    (should (eq (omnigent-workspace-host-mapping "host") 'local))
+    (should
+     (eq
+      (omnigent-workspace-host-mapping '((host_id . "host"))) 'local))
     (let ((omnigent-server-url "http://server.example:6767"))
       (should
        (equal
-        (omnigent-workspace-host-mapping "host")
+        (omnigent-workspace-host-mapping
+         '((host_id . "host")))
         "/ssh:server.example:")))
     (let ((omnigent-host-address-function
-           (lambda (id) (concat id ".example"))))
+           (lambda (context)
+             (concat (alist-get 'host_id context) ".example"))))
       (should
        (equal
-        (omnigent-workspace-host-mapping "runner")
+        (omnigent-workspace-host-mapping
+         '((host_id . "runner")))
         "/ssh:runner.example:")))
     (should-error (omnigent-workspace-host-mapping nil))))
 
@@ -27,11 +32,16 @@
   (let ((omnigent-host-address-function
          (default-value 'omnigent-host-address-function)))
     (let ((omnigent-server-url "http://localhost:6767"))
-      (should (eq (omnigent-workspace-host-mapping "host") 'local)))
+      (should
+       (eq
+        (omnigent-workspace-host-mapping
+         '((host_id . "host")))
+        'local)))
     (let ((omnigent-server-url "http://server.example:6767"))
       (should
        (equal
-        (omnigent-workspace-host-mapping "host")
+        (omnigent-workspace-host-mapping
+         '((host_id . "host")))
         "/ssh:server.example:")))))
 
 (ert-deftest omnigent-workspace-local-filename-access ()

@@ -20,6 +20,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Session ID associated with the current conversation buffer.")
 (defvar-local omnigent-conversation-host-id nil
   "Host ID from the latest successful session snapshot.")
+(defvar-local omnigent-conversation--workspace-context nil
+  "Session metadata from the latest successful snapshot.")
 (defvar-local omnigent-conversation-agent-name nil
   "Agent display name from the latest successful session snapshot.")
 (defvar-local omnigent-conversation-header-data nil
@@ -672,6 +674,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                  (t
                   omnigent-conversation--sandbox-status))))
         (setq
+         omnigent-conversation--workspace-context
+         (assq-delete-all 'items (copy-sequence body))
          omnigent-conversation-host-id (alist-get 'host_id body)
          omnigent-conversation-agent-name (alist-get 'agent_name body)
          omnigent-conversation-header-data
