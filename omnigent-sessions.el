@@ -795,34 +795,94 @@ AFTER and DIRECTORIES carry the cursor and entries across listing pages."
                 cursor directories))
            (funcall callback status (nreverse directories)))))))))
 
-(defun omnigent-sessions--native-workspace (input &optional host-id)
-  "Interpret INPUT on the execution host, never relative to Emacs's directory.
-When HOST-ID is non-nil, expand the path through its configured mapping."
+(defun omnigent-sessions--native-workspace (input)
+  "Interpret INPUT as a native path on the execution host."
   (when (or (string-empty-p input)
             (file-remote-p input)
             (string-match-p "\0" input))
     (user-error
      "Choose a directory path on the execution host, not a TRAMP path"))
-  (if (and host-id
-           (not (string-prefix-p "\\\\" input))
-           (not (string-match-p "\\`[[:alpha:]]:[/\\\\]" input)))
-      (if (string-prefix-p "/" input)
-          (expand-file-name input "/")
-        (let* ((mapping (omnigent-workspace-host-mapping host-id))
-               (prefix
-                (if (eq mapping 'local)
-                    ""
-                  mapping)))
-          (file-local-name
-           (expand-file-name (concat prefix input)
-                             (expand-file-name
-                              (concat prefix "~/"))))))
-    (if (or (string-prefix-p "/" input)
-            (string-prefix-p "~" input)
-            (string-prefix-p "\\\\" input)
-            (string-match-p "\\`[[:alpha:]]:[/\\\\]" input))
-        input
-      (concat "~/" input))))
+  (if (or (omnigent-sessions--absolute-workspace-p input)
+          (string-prefix-p "~" input))
+      input
+    (concat "~/" input)))
+
+(defun omnigent-sessions--absolute-workspace-p (path)
+  "Return non-nil if PATH is an absolute native workspace path."
+  (and (stringp path)
+       (or (string-prefix-p "/" path)
+           (string-prefix-p "\\\\" path)
+           (string-match-p "\\`[[:alpha:]]:[/\\\\]" path))
+       (not (file-remote-p path))))
+
+(defun omnigent-sessions--check-workspace (host-id workspace callback)
+  "Validate WORKSPACE on HOST-ID and return its absolute path via CALLBACK."
+  (message "Checking workspace %s..." workspace)
+  (omnigent-transport-request
+   "GET" (omnigent-sessions--filesystem-path host-id workspace)
+   (lambda (status body)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (omnigent-sessions--error "Check workspace" status body))
+      ((not (omnigent-sessions--rows-p body 'data 'name 'path 'type))
+       (omnigent-sessions--error
+        "Check workspace" nil
+        "Invalid filesystem listing response"))
+      ((omnigent-sessions--absolute-workspace-p workspace)
+       (funcall callback (cons host-id workspace)))
+      (t
+       (let* ((entry
+               (cl-find-if
+                #'omnigent-sessions--absolute-workspace-p
+                (alist-get 'data body)
+                :key
+                (lambda (row) (alist-get 'path row))))
+              (path (alist-get 'path entry)))
+         (if path
+             (let* ((native
+                     (if (string-prefix-p "/" path)
+                         path
+                       (subst-char-in-string ?\\ ?/ path)))
+                    (directory (file-name-directory native))
+                    (trimmed (directory-file-name directory)))
+               (funcall callback
+                        (cons
+                         host-id
+                         (if (omnigent-sessions--absolute-workspace-p
+                              trimmed)
+                             trimmed
+                           directory))))
+           (omnigent-sessions--resolve-empty-workspace
+            host-id workspace callback))))))))
+
+(defun omnigent-sessions--resolve-empty-workspace
+    (host-id workspace callback)
+  "Find WORKSPACE in the parent listing on HOST-ID and call CALLBACK."
+  (let* ((trimmed (directory-file-name workspace))
+         (name (file-name-nondirectory trimmed))
+         (parent (file-name-directory trimmed))
+         (finish
+          (lambda (path)
+            (if (omnigent-sessions--absolute-workspace-p path)
+                (funcall callback (cons host-id path))
+              (omnigent-sessions--error
+               "Resolve workspace" nil
+               "Enter an absolute workspace path")))))
+    (if (and parent (not (member name '("." ".." ""))))
+        (omnigent-sessions--workspace-directories
+         host-id parent
+         (lambda (status entries)
+           (funcall finish
+                    (when (omnigent-transport-success-p status)
+                      (alist-get
+                       'path
+                       (cl-find
+                        name
+                        entries
+                        :test #'equal
+                        :key
+                        (lambda (row) (alist-get 'name row))))))))
+      (funcall finish nil))))
 
 (defun omnigent-sessions--read-workspace
     (callback &optional session fixed-host fixed-workspace)
@@ -872,6 +932,8 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
     (omnigent-sessions--error "List hosts" nil
                               "Invalid execution host response"))
    (t
+    (omnigent-workspace--remember-hosts
+     generation (alist-get 'hosts body))
     (let* ((hosts
             (cl-remove-if-not
              (lambda (host)
@@ -924,12 +986,12 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
                 #'omnigent-sessions--select-workspace
                 generation host-id choice callback
                 (and (equal host-id (alist-get 'host_id session))
-                     (alist-get 'workspace session)))))))))))))
+                     session))))))))))))
 
 (defun omnigent-sessions--select-workspace
-    (generation host-id choice callback default status directories)
+    (generation host-id choice callback session status directories)
   "Prompt with DIRECTORIES for HOST-ID and CHOICE after successful STATUS.
-Use DEFAULT as the workspace default.
+Use SESSION for the workspace default.
 Continue through CALLBACK after validating the path on GENERATION's server."
   (if (not (omnigent-transport-success-p status))
       (omnigent-sessions--error "List workspaces" status directories)
@@ -963,8 +1025,7 @@ Continue through CALLBACK after validating the path on GENERATION's server."
                      (cond
                       ((eq action 'metadata)
                        '(metadata (category . omnigent-workspace)))
-                      ((eq
-                        (car-safe action) 'boundaries)
+                      ((eq (car-safe action) 'boundaries)
                        `(boundaries
                          .
                          (,(length
@@ -1025,7 +1086,8 @@ Continue through CALLBACK after validating the path on GENERATION's server."
                                           (run-hooks
                                            'post-command-hook))
                                         (redisplay)))))))))
-                         (let ((entries (gethash parent cache)))
+                         (let ((entries
+                                (gethash parent cache)))
                            (complete-with-action
                             action
                             (cons
@@ -1046,9 +1108,8 @@ Continue through CALLBACK after validating the path on GENERATION's server."
                    nil
                    nil
                    nil
-                   default
-                   t))
-                host-id)
+                   (alist-get 'workspace session)
+                   t)))
              (quit
               nil)))
         (setq active nil))
@@ -1056,25 +1117,12 @@ Continue through CALLBACK after validating the path on GENERATION's server."
           (funcall callback nil)
         (unless (= generation omnigent-transport--generation)
           (user-error "Server changed during workspace selection"))
-        (message "Checking workspace %s..." workspace)
-        ;; A fresh listing validates typed paths, including empty directories.
-        (omnigent-transport-request
-         "GET" (omnigent-sessions--filesystem-path host-id workspace)
-         (lambda (check-status body)
-           (cond
-            ((not (omnigent-transport-success-p check-status))
-             (omnigent-sessions--error "Check workspace" check-status
-                                       body))
-            ((not
-              (omnigent-sessions--rows-p body 'data
-                                         'name
-                                         'path
-                                         'type))
-             (omnigent-sessions--error
-              "Check workspace" nil
-              "Invalid filesystem listing response"))
-            (t
-             (funcall callback (cons host-id workspace))))))))))
+        (omnigent-sessions--check-workspace
+         host-id
+         (if (string-prefix-p "/" workspace)
+             (expand-file-name workspace "/")
+           workspace)
+         callback)))))
 
 (defun omnigent-sessions--read-agent
     (generation

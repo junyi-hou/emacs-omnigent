@@ -540,23 +540,28 @@ With a prefix argument EDIT, open the session creation menu."
 ;;;###autoload
 (defun omnigent-sessions-create-from-file ()
   "Create an unassigned session from the current file buffer.
-Use the Emacs project root or, outside a project, `default-directory'
-as the workspace on a local execution host."
+Use the project root or buffer directory on the matching execution host."
   (interactive)
   (unless buffer-file-name
     (user-error "Current buffer does not visit a file"))
-  (let* ((project (project-current nil))
+  (let* ((remote (file-remote-p buffer-file-name))
+         (default-directory
+          (if remote
+              (file-name-directory buffer-file-name)
+            default-directory))
+         (project (project-current nil))
          (workspace
           (expand-file-name
-           (omnigent-sessions--native-workspace
-            (if project
-                (project-root project)
-              default-directory))))
+           (if project
+               (project-root project)
+             default-directory)))
          (fields (omnigent--create-default-fields))
          (draft (cons omnigent-transport--generation fields)))
+    (unless (equal remote (file-remote-p workspace))
+      (user-error "The project and file use different hosts"))
     (setf
      (alist-get 'host_type fields) "external"
-     (alist-get 'workspace fields) workspace
+     (alist-get 'workspace fields) (file-local-name workspace)
      (alist-get 'git fields) nil)
     (setq
      omnigent--create-draft draft
@@ -565,11 +570,11 @@ as the workspace on a local execution host."
      draft
      (lambda (target)
        (when target
-         (unless
-             (eq
-              (omnigent-workspace-host-mapping (car target)) 'local)
+         (unless (equal
+                  (or remote 'local)
+                  (omnigent-workspace-host-mapping fields))
            (user-error
-            "Select a local execution host for the file buffer"))
+            "Select an execution host that matches the file buffer"))
          (omnigent--create-submit)))
      nil
      t)))
@@ -1638,6 +1643,25 @@ AFTER is the cursor used for the current page."
           (setq pos end)))
       (nreverse paths))))
 
+(defun omnigent-workspace-default-directory (&optional session)
+  "Return a directory suitable for binding `default-directory'.
+SESSION is a session row.  With no argument, use the current conversation
+or the session at point.  Signal an error if the workspace is unavailable.
+Construct the path without checking it on the runner."
+  (let ((context
+         (or session
+             omnigent-conversation--workspace-context
+             (when-let* ((id
+                          (or
+                           omnigent-conversation-session-id
+                           (omnigent-session--session-id-at-point))))
+               (omnigent-sessions-row id)))))
+    (file-name-as-directory
+     (omnigent-workspace-local-filename
+      (alist-get 'workspace context)
+      ""
+      (omnigent-workspace-host-mapping context)))))
+
 (defun omnigent--attachment-open-result (buffer path status body)
   "Open PATH for BUFFER using workspace root STATUS and BODY."
   (when (buffer-live-p buffer)
@@ -1648,7 +1672,10 @@ AFTER is the cursor used for the current page."
              (omnigent-workspace-local-filename
               root path
               (omnigent-workspace-host-mapping
-               omnigent-conversation-host-id)))
+               (or omnigent-conversation--workspace-context
+                   (omnigent-sessions-row
+                    omnigent-conversation-session-id)
+                   `((host_id . ,omnigent-conversation-host-id))))))
           (message "%s"
                    (omnigent-transport-error-message
                     "Open attached file" status body)))))))
@@ -1930,9 +1957,14 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
 
 ;;;###autoload
 (defun omnigent-attach-file-to-session ()
-  "Attach the visited file or active region to a matching session composer."
+  "Attach the visited file or active region to a matching session composer.
+Match remote files by their TRAMP prefix and path."
   (interactive)
-  (let* ((file (expand-file-name buffer-file-name))
+  (let* ((file-remote (file-remote-p buffer-file-name))
+         (file
+          (if file-remote
+              buffer-file-name
+            (expand-file-name buffer-file-name)))
          (region-start
           (when (use-region-p)
             (region-beginning)))
@@ -1945,6 +1977,7 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
                     (line-number-at-pos region-start t)
                     (line-number-at-pos
                      (max region-start (1- region-end)) t))))
+         resolved-file
          matches)
     (dolist (session (omnigent-sessions-visible))
       (let* ((id (alist-get 'id session))
@@ -1954,21 +1987,19 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
           (let ((path
                  (condition-case nil
                      (let ((directory
-                            (file-name-as-directory
-                             (omnigent-workspace-local-filename
-                              root ""
-                              (omnigent-workspace-host-mapping
-                               host)))))
+                            (omnigent-workspace-default-directory
+                             session)))
                        (cond
                         ((string-prefix-p directory file)
                          (substring file (length directory)))
-                        ((equal
-                          (file-remote-p directory)
-                          (file-remote-p file))
+                        ((and (not file-remote)
+                              (not (file-remote-p directory)))
                          (let ((resolved-directory
                                 (file-name-as-directory
-                                 (file-truename directory)))
-                               (resolved-file (file-truename file)))
+                                 (file-truename directory))))
+                           (unless resolved-file
+                             (setq resolved-file
+                                   (file-truename file)))
                            (when (string-prefix-p
                                   resolved-directory resolved-file)
                              (substring resolved-file

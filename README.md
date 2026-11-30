@@ -141,8 +141,9 @@ Run `omnigent-session-list` to show or hide the session list.
 
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
-Run `omnigent-sessions-create-from-file` from a file buffer to create a local
-session in its project root or current directory.
+Run `omnigent-sessions-create-from-file` from a file buffer to create a session
+in its project root or current directory. For a remote file, select a runner
+whose address resolves to the file's TRAMP prefix.
 
 Session creation uses the defaults below and prompts for missing required
 settings. Use `C-u M-x omnigent-sessions-create` to review settings in a Transient
@@ -194,7 +195,7 @@ session workspace.
 
 | Option | Default | Description |
 |---|---|---|
-| `omnigent-host-address-function` | Server hostname lookup. | Resolve an execution host ID to an address for file access. |
+| `omnigent-host-address-function` | Server hostname lookup. | Resolve a runner address from a session or host alist for file access. |
 
 See [workspace changes](docs/workspace-changes.md) for details on Git baselines
 and remote workspaces.
@@ -222,8 +223,10 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `TAB`, `S-TAB` | `widget-forward`, `widget-backward` | Move between form fields and actions. |
 
 Run `omnigent-conversation-open` to open a conversation by session ID.
-Run `omnigent-attach-file-to-session` from a file buffer to add a reference to
-the file or active region to a matching session's composer.
+Run `omnigent-attach-file-to-session` from a file buffer to add a reference
+to the file or active region to a matching session's composer. For a remote
+file, open it under the workspace path with the runner's TRAMP prefix. Emacs
+matches those paths without resolving remote symlinks.
 
 Side chats use the current history and require a connected runner. Run
 `omnigent-conversation-side-chat` to open one from the current conversation.

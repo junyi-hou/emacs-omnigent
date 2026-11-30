@@ -1792,6 +1792,41 @@
                   (omnigent--attachment-set nil))))))
       (delete-directory directory t))))
 
+(ert-deftest
+    omnigent-attach-remote-file-matches-without-filesystem-access
+    ()
+  "Match remote files by prefix and path without resolving symlinks."
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((target (current-buffer))
+            (omnigent-host-address-function
+             (lambda (_) "dev@runner")))
+        (setq-local omnigent-conversation--prompt-start
+                    (copy-marker (point-min)))
+        (switch-to-buffer target)
+        (cl-letf (((symbol-function 'omnigent-sessions-visible)
+                   (lambda ()
+                     '(((id . "session")
+                        (host_id . "runner")
+                        (workspace . "/repo")))))
+                  ((symbol-function 'omnigent--conversation-buffer)
+                   (lambda (&rest _) target))
+                  ((symbol-function 'completing-read)
+                   (lambda (_prompt table &rest _)
+                     (car (all-completions "" table))))
+                  ((symbol-function 'file-truename)
+                   (lambda (&rest _)
+                     (ert-fail "Unexpected filesystem lookup"))))
+          (with-temp-buffer
+            (setq buffer-file-name "/ssh:dev@runner:/repo/src/a.el")
+            (omnigent-attach-file-to-session)
+            (setq buffer-file-name "/ssh:dev@runner:/elsewhere/a.el")
+            (should-error
+             (omnigent-attach-file-to-session)
+             :type 'user-error))
+          (should
+           (equal (omnigent--attachment-paths) '("src/a.el"))))))))
+
 (provide 'omnigent-conversation-test)
 ;;; omnigent-conversation-test.el ends here
 (ert-deftest

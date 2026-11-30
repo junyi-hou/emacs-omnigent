@@ -10,19 +10,43 @@
 (require 'url-parse)
 (require 'omnigent-transport)
 
-(defun omnigent-workspace-host-mapping (host-id)
-  "Return the local marker or SSH prefix for HOST-ID."
-  (unless (stringp host-id)
-    (error "Workspace host ID is unavailable"))
-  (let ((address (funcall omnigent-host-address-function host-id)))
-    (unless (and (stringp address) (not (string-empty-p address)))
-      (error "Invalid workspace host address"))
-    (when (equal address "localhost")
-      (setq address
-            (url-host (url-generic-parse-url omnigent-server-url))))
-    (if (member address '("localhost" "127.0.0.1" "::1" "[::1]"))
-        'local
-      (format "/ssh:%s:" address))))
+(defvar omnigent-workspace--host-records nil
+  "Connection generation and host records from the latest host list.")
+
+(defun omnigent-workspace--remember-hosts (generation hosts)
+  "Store HOSTS if GENERATION is still the current connection."
+  (when (= generation omnigent-transport--generation)
+    (setq omnigent-workspace--host-records
+          (cons generation (append hosts nil)))))
+
+(defun omnigent-workspace-host-mapping (context)
+  "Return the local marker or SSH prefix for host CONTEXT.
+CONTEXT is a session or host alist with a host_id."
+  (let* ((host-id (alist-get 'host_id context))
+         (host
+          (when (eql
+                 (car omnigent-workspace--host-records)
+                 omnigent-transport--generation)
+            (cl-find
+             host-id
+             (cdr omnigent-workspace--host-records)
+             :key (lambda (row) (alist-get 'host_id row))
+             :test #'equal))))
+    (unless (stringp host-id)
+      (error "Workspace host ID is unavailable"))
+    (let ((address
+           (funcall omnigent-host-address-function
+                    (if host
+                        (cons (cons 'host host) context)
+                      context))))
+      (unless (and (stringp address) (not (string-empty-p address)))
+        (error "Invalid workspace host address"))
+      (when (equal address "localhost")
+        (setq address
+              (url-host (url-generic-parse-url omnigent-server-url))))
+      (if (member address '("localhost" "127.0.0.1" "::1" "[::1]"))
+          'local
+        (format "/ssh:%s:" address)))))
 
 (defun omnigent-workspace--path (session-id suffix)
   "Return the environment resource path for SESSION-ID and SUFFIX."
