@@ -13,6 +13,8 @@
 (require 'omnigent-options)
 (require 'omnigent-sessions)
 
+(declare-function omnigent-session-refresh "omnigent")
+
 (defvar omnigent-conversation--session-id nil
   "Major mode initialization clears buffer-local variables.
 Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
@@ -2016,6 +2018,8 @@ Signal an error if point is not in a foldable block."
 (defvar-local omnigent-conversation--busy-overlay nil)
 (defvar-local omnigent-conversation--sandbox-overlay nil
   "Overlay for the sandbox status block before the composer.")
+(defvar-local omnigent-conversation--was-busy nil
+  "Non-nil if the conversation was busy at the last indicator update.")
 (defvar-local omnigent-conversation--busy-timer nil)
 (defvar-local omnigent-conversation--busy-frame 0)
 (defvar-local omnigent-conversation--transcript-timer nil)
@@ -2094,29 +2098,39 @@ Signal an error if point is not in a foldable block."
         (omnigent-conversation--sandbox-render frame)))))
 
 (defun omnigent-conversation--busy-update ()
-  "Update the transcript and prompt busy indicators."
-  (cond
-   ((and (not omnigent-conversation--invalid)
-         (or (omnigent-conversation--busy-p)
-             (omnigent-conversation--sandbox-animating-p)))
-    (if omnigent-conversation--busy-timer
-        (progn
-          (unless (omnigent-conversation--busy-p)
-            (overlay-put
-             omnigent-conversation--busy-overlay 'before-string " "))
-          (omnigent-conversation--sandbox-render
-           (aref
-            ["|" "/" "-" "\\"]
-            (mod (1- omnigent-conversation--busy-frame) 4))))
-      (omnigent-conversation--busy-tick (current-buffer))
-      (setq omnigent-conversation--busy-timer
-            (run-at-time 0.15 0.15 #'omnigent-conversation--busy-tick
-                         (current-buffer)))))
-   (t
-    (when omnigent-conversation--busy-timer
-      (cancel-timer omnigent-conversation--busy-timer)
-      (setq omnigent-conversation--busy-timer nil))
-    (omnigent-conversation--busy-tick (current-buffer)))))
+  "Update the busy indicators and refresh the session list at turn end."
+  (let ((busy (omnigent-conversation--busy-p))
+        (was-busy omnigent-conversation--was-busy))
+    (setq omnigent-conversation--was-busy busy)
+    (cond
+     ((and (not omnigent-conversation--invalid)
+           (or busy (omnigent-conversation--sandbox-animating-p)))
+      (if omnigent-conversation--busy-timer
+          (progn
+            (unless busy
+              (overlay-put
+               omnigent-conversation--busy-overlay
+               'before-string
+               " "))
+            (omnigent-conversation--sandbox-render
+             (aref
+              ["|" "/" "-" "\\"]
+              (mod (1- omnigent-conversation--busy-frame) 4))))
+        (omnigent-conversation--busy-tick (current-buffer))
+        (setq omnigent-conversation--busy-timer
+              (run-at-time
+               0.15 0.15 #'omnigent-conversation--busy-tick
+               (current-buffer)))))
+     (t
+      (when omnigent-conversation--busy-timer
+        (cancel-timer omnigent-conversation--busy-timer)
+        (setq omnigent-conversation--busy-timer nil))
+      (omnigent-conversation--busy-tick (current-buffer))))
+    (when (and was-busy
+               (not busy)
+               (not omnigent-conversation--invalid)
+               (get-buffer "*omnigent-sessions*"))
+      (omnigent-session-refresh))))
 
 (defun omnigent-conversation--busy-stop ()
   "Stop the prompt animation when the conversation closes."
