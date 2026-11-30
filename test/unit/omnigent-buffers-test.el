@@ -44,6 +44,46 @@
         "4w+"))
       (should (equal (omnigent--session-age "invalid") "n/a")))))
 
+(ert-deftest omnigent-session-update-tracks-visible-revisits ()
+  "Keep updates until the conversation is selected in a visible window."
+  (let ((omnigent-session--visiting nil)
+        (omnigent-session--last-visits (make-hash-table :test 'equal))
+        (session
+         (list '(id . "a") (cons 'updated_at "2026-01-01T00:00:01Z")))
+        (now (date-to-time "2026-01-01T00:00:00Z"))
+        (visibility t))
+    (save-window-excursion
+      (with-temp-buffer
+        (setq-local major-mode 'omnigent-conversation-mode)
+        (setq-local omnigent-conversation-session-id "a")
+        (set-window-buffer (selected-window) (current-buffer))
+        (cl-letf (((symbol-function 'frame-visible-p)
+                   (lambda (&optional _) visibility))
+                  ((symbol-function 'current-time) (lambda () now))
+                  ((symbol-function 'omnigent-session-render)
+                   #'ignore))
+          (should-not
+           (omnigent-session--updated-since-visit-p session))
+          (omnigent--selection)
+          (should-not
+           (omnigent-session--updated-since-visit-p session))
+          (setq now (date-to-time "2026-01-01T00:00:02Z"))
+          (omnigent--selection)
+          (should-not
+           (omnigent-session--updated-since-visit-p session))
+          (setq visibility 'icon)
+          (omnigent--selection)
+          (should-not
+           (omnigent-session--updated-since-visit-p session))
+          (setf (alist-get 'updated_at session)
+                "2026-01-01T00:00:03Z")
+          (omnigent--selection)
+          (should (omnigent-session--updated-since-visit-p session))
+          (setq visibility t)
+          (omnigent--selection)
+          (should-not
+           (omnigent-session--updated-since-visit-p session)))))))
+
 (ert-deftest omnigent-session-render-truncates-title-to-window-width
     ()
   "Keep a long session title on one line before its age label."
@@ -196,18 +236,17 @@
 (defmacro omnigent-conversation-test--buffer (&rest body)
   "Run BODY in an isolated conversation with no network or process activity."
   (declare (indent 0) (debug t))
-  `(let ((omnigent-session--selected-session nil))
-     (cl-letf (((symbol-function
-                 'omnigent-transport-start-session-stream)
-                (lambda (&rest _) nil)))
-       (with-temp-buffer
-         (let ((omnigent-conversation--session-id "conv_test"))
-           (omnigent-conversation-mode))
-         (setq
-          omnigent-conversation--loading nil
-          omnigent-conversation--connected t
-          buffer-read-only nil)
-         ,@body))))
+  `(cl-letf (((symbol-function
+               'omnigent-transport-start-session-stream)
+              (lambda (&rest _) nil)))
+     (with-temp-buffer
+       (let ((omnigent-conversation--session-id "conv_test"))
+         (omnigent-conversation-mode))
+       (setq
+        omnigent-conversation--loading nil
+        omnigent-conversation--connected t
+        buffer-read-only nil)
+       ,@body)))
 
 (ert-deftest omnigent-conversation-btw-opens-side-chat ()
   "Open a side chat for /btw and send its question when supplied."
@@ -1476,24 +1515,37 @@
       (should (eq canceled 'timer))
       (should-not omnigent--idle-timer))))
 
-(ert-deftest omnigent-session-selected-title-keeps-state-face ()
-  "Add bold to the selected title without losing its archived state face."
-  (let ((omnigent-sessions
-         '(((id . "selected")
-            (title . "Title")
-            (archived . t)
-            (status . "running"))))
-        (omnigent-session--selected-session "selected")
+(ert-deftest omnigent-session-updated-age-has-dot-only-when-idle ()
+  "Place a dot before the age of an updated idle session."
+  (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
         (omnigent-sessions-truncated nil))
     (unwind-protect
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
-          (omnigent-session-render)
-          (should
-           (equal
-            (get-text-property
-             (1- (search-forward "Title")) 'face)
-            '(bold omnigent-session-archived))))
+          (puthash "updated" 1 omnigent-session--last-visits)
+          (cl-letf (((symbol-function 'omnigent--session-age)
+                     (lambda (_) "1hr")))
+            (dolist (state
+                     '(nil
+                       ((busy . t))
+                       ((status . "running"))
+                       ((status . "idle") (busy . t))
+                       ((archived . t))))
+              (let ((omnigent-sessions
+                     (list
+                      (append
+                       '((id . "updated")
+                         (title . "Title")
+                         (updated_at . 2))
+                       state))))
+                (omnigent-session-render)
+                (goto-char (point-min))
+                (search-forward "Title ")
+                (should
+                 (looking-at
+                  (if state
+                      "1hr$"
+                    "• 1hr$")))))))
       (kill-buffer "*omnigent-sessions*"))))
 
 (ert-deftest omnigent-session-side-window-size ()
@@ -1515,7 +1567,6 @@
     (let ((omnigent-sessions
            '(((id . "side-test") (title . "Side test"))))
           (omnigent-sessions--buffers nil)
-          (omnigent-session--selected-session nil)
           buffer)
       (cl-letf (((symbol-function
                   'omnigent-transport-start-session-stream)
