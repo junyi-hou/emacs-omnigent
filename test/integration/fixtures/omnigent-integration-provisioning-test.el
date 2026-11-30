@@ -45,7 +45,8 @@
            (omnigent-auth-method 'none)
            (omnigent-open-session-list-on-connect nil)
            (omnigent-session-default-host-type "managed")
-           (omnigent-session-default-sandbox-provider "modal")
+           (omnigent-session-default-sandbox
+            '((sandbox_provider . "modal")))
            (omnigent-session-default-agent "codex-native-ui")
            (omnigent--create-draft nil)
            (prompt "Managed session queued prompt")

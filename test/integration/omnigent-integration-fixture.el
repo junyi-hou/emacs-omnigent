@@ -588,8 +588,10 @@ AGENT-NAME defaults to codex-native-ui.  WORKSPACE defaults to the run root."
          (default-directory (omnigent-integration-run-root run))
          (omnigent-session-default-workspace
           (or workspace default-directory))
-         (omnigent-session-default-model "mock-model")
-         (omnigent-session-default-title title)
+         (omnigent-session-agent-overrides
+          `((,(or agent-name "codex-native-ui")
+             .
+             ((model_override . "mock-model") (title . ,title)))))
          (omnigent-session-default-agent
           (alist-get
            'id

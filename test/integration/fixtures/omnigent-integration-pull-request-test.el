@@ -85,7 +85,6 @@
          (omnigent-session-default-host-type "external")
          (omnigent-session-default-host nil)
          (omnigent-session-default-workspace nil)
-         (omnigent-session-default-worktree-branch nil)
          (omnigent--create-draft nil)
          created)
      (save-window-excursion
@@ -101,8 +100,10 @@
                       (omnigent-transport--session-path source)))
                     (omnigent-session-default-agent
                      (alist-get 'agent_id session))
-                    (omnigent-session-default-model "mock-model")
-                    (omnigent-session-default-title "Same workspace")
+                    (omnigent-session-agent-overrides
+                     '(("codex-native-ui" .
+                        ((model_override . "mock-model")
+                         (title . "Same workspace")))))
                     (omnigent-sessions-open-hook
                      (list
                       (lambda (row)

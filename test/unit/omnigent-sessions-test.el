@@ -345,7 +345,7 @@
                    (funcall callback 201 '((id . "new"))))))
               ((symbol-function 'completing-read)
                (lambda (_prompt choices &rest _)
-                 (should (equal choices '(("Agent" . "agent"))))
+                 (should (equal (mapcar #'car choices) '("Agent")))
                  "Agent"))
               ((symbol-function 'read-string) (lambda (&rest _) "")))
       (setq omnigent-sessions-open-hook
@@ -458,7 +458,8 @@
      omnigent-session--pull-requests)
     (cl-letf (((symbol-function 'omnigent-sessions--read-agent)
                (lambda (_generation callback &rest _)
-                 (funcall callback "agent")))
+                 (funcall callback
+                          '((id . "agent") (name . "Agent")))))
               ((symbol-function 'omnigent-sessions--created) #'ignore)
               ((symbol-function 'omnigent-transport--request)
                (lambda (id method path callback &optional data)
@@ -497,7 +498,6 @@
   (let ((omnigent-session-default-host-type "managed")
         (omnigent-session-default-host nil)
         (omnigent-session-default-workspace "/configured")
-        (omnigent-session-default-worktree-branch "new-branch")
         root)
     (cl-letf (((symbol-function 'project-current)
                (lambda (&rest _) (and root (cons 'transient root))))
@@ -595,18 +595,17 @@
 
 (ert-deftest omnigent-sessions-create-applies-selected-agent-overrides
     ()
-  "Send global defaults on quick creation and overrides after agent selection."
+  "Send agent overrides on quick creation and after agent selection."
   (let ((omnigent-session-default-host "host")
         (omnigent-session-default-workspace "/repo")
         (omnigent-session-default-agent "a")
-        (omnigent-session-default-model "default")
-        (omnigent-session-default-reasoning-effort "low")
-        (omnigent-session-default-title "Default title")
         (omnigent-session-agent-overrides
          '(("Codex" .
             ((model_override . "override")
              (reasoning_effort . "high")
-             (title . nil)
+             (title . "Agent title")
+             (terminal_launch_args . ["--flag" "value"])
+             (git (branch_name . "feature") (base_branch . "main"))
              (agent_id . "wrong")))))
         omnigent--create-draft
         payload)
@@ -629,14 +628,23 @@
                    (setq payload data)))))
       (omnigent-sessions-create)
       (should (equal (cdr (assoc "agent_id" payload)) "a"))
-      (should (equal (cdr (assoc "reasoning_effort" payload)) "low"))
+      (should (equal (cdr (assoc "reasoning_effort" payload)) "high"))
+      (should
+       (equal (cdr (assoc "model_override" payload)) "override"))
       (should
        (equal
-        (alist-get "model_override" payload
-                   nil
-                   nil
-                   #'equal)
-        "default"))
+        (cdr (assoc "terminal_launch_args" payload))
+        ["--flag" "value"]))
+      (should
+       (equal
+        (cdr (assoc "git" payload))
+        '((branch_name . "feature") (base_branch . "main"))))
+      (omnigent-sessions-create '(4))
+      (cl-letf (((symbol-function 'read-string)
+                 (lambda (&rest _) "")))
+        (omnigent--create-title))
+      (omnigent--create-submit)
+      (should-not (assoc "title" payload))
       (omnigent-sessions-create '(4))
       (omnigent--create-agent)
       (should
@@ -649,14 +657,16 @@
       (should
        (equal (cdr (assoc "model_override" payload)) "override"))
       (should (equal (cdr (assoc "reasoning_effort" payload)) "high"))
-      (should-not (assoc "title" payload)))))
+      (should (equal (cdr (assoc "title" payload)) "Agent title")))))
 
 (ert-deftest omnigent-sessions-create-managed-uses-configured-defaults
     ()
   "Create a managed session without prompting for a connected host."
   (let ((omnigent-session-default-host-type "managed")
         (omnigent-session-default-agent "agent")
-        (omnigent-session-default-model "model")
+        (omnigent-session-agent-overrides
+         '(("Agent" . ((model_override . "model")))))
+        (omnigent-session-default-sandbox nil)
         request)
     (cl-letf (((symbol-function 'omnigent-transport-request)
                (lambda (method path callback &optional payload)
@@ -684,7 +694,26 @@
       (should
        (equal (cdr (assoc "model_override" (caddr request))) "model"))
       (should-not (assoc "sandbox_provider" (caddr request)))
-      (should-not (assoc "host_id" (caddr request))))))
+      (should-not (assoc "host_id" (caddr request)))
+      (let ((omnigent-session-default-sandbox
+             '((sandbox_provider . "custom")
+               (sandbox_profile_id . "profile")
+               (sandbox_profile_revision . "rev")
+               (workspaces "https://example.com/repo.git#main"))))
+        (omnigent-sessions-create)
+        (let ((payload (caddr request)))
+          (should
+           (equal (cdr (assoc "sandbox_provider" payload)) "custom"))
+          (should
+           (equal
+            (cdr (assoc "sandbox_profile_id" payload)) "profile"))
+          (should
+           (equal
+            (cdr (assoc "sandbox_profile_revision" payload)) "rev"))
+          (should
+           (equal
+            (cdr (assoc "workspaces" payload))
+            ["https://example.com/repo.git#main"])))))))
 
 (ert-deftest omnigent-sessions-create-picks-required-sandbox-profile
     ()
@@ -885,7 +914,8 @@
     ()
   "Send the selected agent and title; refresh on success and failure."
   (dolist (status '(201 500))
-    (let ((omnigent-session-default-title "My session")
+    (let ((omnigent-session-agent-overrides
+           '(("Agent" . ((title . "My session")))))
           (omnigent-sessions-open-hook nil)
           (omnigent-sessions-error-hook nil)
           (refreshes 0)
@@ -2151,10 +2181,11 @@
         (omnigent-session-default-host-type "managed")
         (omnigent-session-default-host "configured-host")
         (omnigent-session-default-workspace "/configured")
-        (omnigent-session-default-sandbox-profile
-         "configured-profile")
-        (omnigent-session-default-worktree-branch "new-branch")
+        (omnigent-session-default-sandbox
+         '((sandbox_profile_id . "configured-profile")))
         (omnigent-session-default-agent "Agent")
+        (omnigent-session-agent-overrides
+         '(("Agent" . ((git (branch_name . "new-branch"))))))
         (omnigent--create-draft nil)
         (omnigent--create-draft-agent-overrides nil)
         payload)

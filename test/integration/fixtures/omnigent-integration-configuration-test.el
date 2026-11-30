@@ -41,8 +41,6 @@
          (omnigent-auth-method 'none)
          (omnigent-session-default-workspace
           (omnigent-integration-run-root run))
-         (omnigent-session-default-model "mock-model")
-         (omnigent-session-default-reasoning-effort "low")
          (omnigent--create-draft nil)
          (agents
           (alist-get
@@ -61,7 +59,11 @@
           (alist-get 'id default-agent))
          (selected-name (alist-get 'name selected-agent))
          (omnigent-session-agent-overrides
-          `((,selected-name
+          `((,(alist-get 'name default-agent)
+             .
+             ((model_override . "mock-model")
+              (reasoning_effort . "low")))
+            (,selected-name
              .
              ((model_override . "mock-model-alt")
               (reasoning_effort . "high")))))
