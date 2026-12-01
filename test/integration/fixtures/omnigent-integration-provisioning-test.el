@@ -52,6 +52,7 @@
            (prompt "Managed session queued prompt")
            (draft "Managed session draft")
            id
+           requested-host
            buffer)
        (save-window-excursion
          (unwind-protect
@@ -114,6 +115,12 @@
                      (alist-get
                       'stage (alist-get 'sandbox_status session))
                      "provisioning"))
+                   (setq requested-host
+                         (alist-get
+                          'omnigent.sandbox.requested_host_id
+                          (alist-get 'labels session)))
+                   (should (stringp requested-host))
+                   (should (eq (alist-get 'host_id session) :null))
                    (should
                     (equal
                      (mapcar
@@ -148,7 +155,7 @@
                         (lambda (row)
                           (setq created (alist-get 'id row)))
                         omnigent-sessions-open-hook)))
-                 (should (stringp host))
+                 (should (equal host requested-host))
                  (should (stringp workspace))
                  ;; Provisioning can finish before the host answers filesystem
                  ;; requests.  Wait before submitting another session.

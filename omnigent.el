@@ -2183,6 +2183,10 @@ in the echo area."
           `((state . submitting)
             (content . ,text)
             (draft . ,omnigent--conversation-submitted-draft)
+            (initial_message
+             .
+             ,(cdr
+               (assoc "initial_message" (cdr (assoc "data" event)))))
             (pending_id . nil)
             (consumed-pending-ids . nil))))
         (buffer (current-buffer)))
@@ -2205,7 +2209,12 @@ in the echo area."
 (defun omnigent--conversation-message (text)
   "Submit TEXT as a user message."
   (omnigent--conversation-submit
-   text (omnigent-transport--user-message-event text)))
+   text
+   (omnigent-transport--user-message-event
+    text
+    (and omnigent-conversation--managed
+         (not omnigent--conversation-side-chat-p)
+         (not omnigent-conversation--has-user-input)))))
 
 (defun omnigent--conversation-skills-result
     (buffer text name args status body)

@@ -540,6 +540,41 @@
             (should-not omnigent-conversation--sending)
             (should (= requests 1))))))))
 
+(ert-deftest omnigent-conversation-managed-first-message ()
+  "Flag the first managed message again after rejection, until accepted."
+  (with-temp-buffer
+    (setq
+     omnigent-conversation-session-id "session"
+     omnigent-conversation--managed t
+     omnigent-conversation--prompt-start (copy-marker (point-min)))
+    (let (event
+          callback)
+      (cl-letf (((symbol-function
+                  'omnigent-transport-post-session-event)
+                 (lambda (_id data cb)
+                   (setq
+                    event data
+                    callback cb))))
+        (insert "first")
+        (omnigent-conversation-send)
+        (should
+         (eq
+          (cdr
+           (assoc "initial_message" (cdr (assoc "data" event))))
+          t))
+        (funcall callback 400 nil)
+        (omnigent-conversation-send)
+        (should
+         (eq
+          (cdr
+           (assoc "initial_message" (cdr (assoc "data" event))))
+          t))
+        (funcall callback 202 '((queued . t)))
+        (insert "second")
+        (omnigent-conversation-send)
+        (should-not
+         (assoc "initial_message" (cdr (assoc "data" event))))))))
+
 (ert-deftest
     omnigent-conversation-send-recovers-from-synchronous-error
     ()
