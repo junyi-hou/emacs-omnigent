@@ -1182,6 +1182,72 @@
             :test #'equal)
            :from))))))
 
+(ert-deftest omnigent-conversation-forwarded-approval-options ()
+  "Offer server-provided persistence choices and resolve against the child."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.elicitation_request"
+     '((elicitation_id . "forwarded")
+       (params
+        .
+        ((target_session_id . "conv_child")
+         (policy_name . "codex_native_mcp_elicitation")
+         (_meta
+          .
+          ((codex_approval_kind . "mcp_tool_call")
+           (persist . ["session" "always"])))))))
+    (let ((buttons
+           (mapcar #'widget-value omnigent-conversation--widgets))
+          payload)
+      (should (member "Approve for this session" buttons))
+      (should (member "Always allow" buttons))
+      (cl-letf
+          (((symbol-function 'omnigent-transport--request)
+            (lambda (session _method path _callback data)
+              (should (equal session "conv_child"))
+              (should
+               (equal
+                path
+                "/v1/sessions/conv_child/elicitations/forwarded/resolve"))
+              (setq payload data))))
+        (widget-apply
+         (cl-find
+          "Always allow"
+          omnigent-conversation--widgets
+          :key #'widget-value
+          :test #'equal)
+         :action))
+      (should
+       (equal
+        (json-parse-string (json-encode payload) :object-type 'alist)
+        '((_meta . ((persist . "always"))) (action . "accept")))))))
+
+(ert-deftest omnigent-conversation-legacy-question-uses-question-text
+    ()
+  "Render legacy questions and send answers under their question text."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.elicitation_request"
+     '((elicitation_id . "legacy")
+       (params
+        .
+        ((policy_name . "claude_native_ask_user_question")
+         (content_preview
+          .
+          "AskUserQuestion({\"questions\":[{\"question\":\"Pick one\",\"options\":[{\"label\":\"One\"}]}]})")))))
+    (let ((field
+           (cl-find
+            "Pick one"
+            omnigent-conversation--widgets
+            :key
+            (lambda (widget) (widget-get widget :field-name))
+            :test #'equal)))
+      (should field)
+      (widget-value-set field "One")
+      (omnigent-conversation--field-notify field)
+      (should-not
+       (omnigent-conversation-elicitation-validate "legacy")))))
+
 (ert-deftest omnigent-conversation-questions-other-and-multiple-values
     ()
   "Use question IDs and transmit editable Other answers and multiple choices."

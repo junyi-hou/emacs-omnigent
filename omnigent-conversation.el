@@ -886,14 +886,31 @@ unanswered.  The frontend must use the setter to change this table."
 
 (defun omnigent-conversation-elicitation-questions (id)
   "Return structured questions for elicitation ID."
-  (append
-   (alist-get
-    'questions
-    (alist-get
-     'ask_user_question
-     (alist-get
-      'params (gethash id omnigent-conversation--elicitations))))
-   nil))
+  (let* ((params
+          (alist-get
+           'params (gethash id omnigent-conversation--elicitations)))
+         (preview (alist-get 'content_preview params)))
+    (append
+     (or (alist-get 'questions (alist-get 'ask_user_question params))
+         (when (and (stringp preview)
+                    (string-prefix-p "AskUserQuestion(" preview)
+                    (string-suffix-p ")" preview))
+           (let ((payload
+                  (ignore-errors
+                    (json-parse-string (substring preview
+                                                  (length
+                                                   "AskUserQuestion(")
+                                                  -1)
+                                       :object-type 'alist
+                                       :false-object
+                                       :json-false))))
+             (when (listp payload)
+               (alist-get 'questions payload)))))
+     nil)))
+
+(defun omnigent-conversation--question-key (question)
+  "Return the response key for QUESTION."
+  (or (alist-get 'id question) (alist-get 'question question)))
 
 (defun omnigent-conversation-elicitation-validate (id)
   "Return (FIELD . ERROR) pairs for ID's schema or structured questions."
@@ -901,11 +918,9 @@ unanswered.  The frontend must use the setter to change this table."
     (if (not questions)
         (omnigent-conversation--validate-schema id)
       (let ((draft (omnigent-conversation-elicitation-draft id))
-            errors
-            (index 0))
+            errors)
         (dolist (question questions)
-          (let* ((key
-                  (format "%s" (or (alist-get 'id question) index)))
+          (let* ((key (omnigent-conversation--question-key question))
                  (value (gethash key draft))
                  (options
                   (mapcar
@@ -915,21 +930,87 @@ unanswered.  The frontend must use the setter to change this table."
                   (if (eq (alist-get 'multiSelect question) t)
                       (and (vectorp value) (append value nil))
                     (list value))))
-            (unless (and values
-                         (cl-every
-                          (lambda (answer)
-                            (and (stringp answer)
-                                 (not (string-empty-p answer))
-                                 (or (member answer options)
-                                     (not
-                                      (eq
-                                       (alist-get 'isOther question)
-                                       :json-false)))))
-                          values))
+            (unless (if (alist-get 'textInput question)
+                        (stringp value)
+                      (and values
+                           (cl-every
+                            (lambda (answer)
+                              (and (stringp answer)
+                                   (not (string-empty-p answer))
+                                   (or (member answer options)
+                                       (not
+                                        (eq
+                                         (alist-get 'isOther question)
+                                         :json-false)))))
+                            values)))
               (push (cons key "Choose an option or enter an answer")
-                    errors)))
-          (cl-incf index))
+                    errors))))
         (nreverse errors)))))
+
+(defun omnigent-conversation--approval-choices (params)
+  "Return the additional approval choices and verdict fields offered by PARAMS."
+  (let* ((meta (alist-get '_meta params))
+         (persist (alist-get 'persist meta))
+         (modes
+          (cond
+           ((equal (alist-get 'phase params) "agy_permission")
+            (when (alist-get 'always_allow_pattern params)
+              '("session" "always")))
+           ((equal
+             (alist-get 'codex_approval_kind meta) "mcp_tool_call")
+            (if (sequencep persist)
+                (if (stringp persist)
+                    (list persist)
+                  (append persist nil))
+              nil))))
+         (pattern (alist-get 'always_allow_pattern params))
+         (prefix (alist-get 'execpolicy_amendment params))
+         (fingerprint
+          (alist-get 'approval_request_fingerprint params))
+         (scope (alist-get 'remember_scope params))
+         (scope-label
+          (or (alist-get 'host scope) (alist-get 'tool scope)))
+         (plan (alist-get 'plan (alist-get 'exit_plan_mode params))))
+    (delq
+     nil
+     (list
+      (when (member "session" modes)
+        (list
+         (if pattern
+             (format
+              "Allow commands starting with %s for this session"
+              pattern)
+           "Approve for this session")
+         '("_meta" . ((persist . "session")))))
+      (when (member "always" modes)
+        (list
+         (if pattern
+             (format "Always allow commands starting with %s" pattern)
+           "Always allow")
+         '("_meta" . ((persist . "always")))))
+      (when (and (> (length prefix) 0) fingerprint)
+        (list
+         (format "Approve and remember commands starting with %s"
+                 (json-encode prefix))
+         `("content" .
+           ((remember . t) (request_fingerprint . ,fingerprint)))))
+      (when (> (length (alist-get 'permission_directories params)) 0)
+        '("Approve and allow directories for this session"
+          ("content" . ((allow_directories . t)))))
+      (when (eq (alist-get 'allow_auto_mode params) t)
+        '("Approve and switch to auto mode"
+          ("content" . ((allow_auto_mode . t)))))
+      (when (or (eq (alist-get 'allow_all_edits params) t) plan)
+        (list
+         (if plan
+             "Approve plan and use auto mode"
+           "Approve and allow all edits")
+         '("content" . ((allow_all_edits . t)))))
+      (when scope-label
+        (list
+         (format "Approve and don't ask again for %s this session"
+                 scope-label)
+         '("content" . ((remember . t)))))))))
 
 (defun omnigent-conversation-elicitation-submitting-p (id)
   "Return non-nil when a response for ID is in flight."
@@ -937,14 +1018,7 @@ unanswered.  The frontend must use the setter to change this table."
 
 (defun omnigent-conversation--elicitation-put (request)
   "Store a local elicitation REQUEST and initialize its draft."
-  (when-let* ((id (alist-get 'elicitation_id request))
-              ((let ((target
-                      (alist-get
-                       'target_session_id
-                       (alist-get 'params request))))
-                 (or (not target)
-                     (equal
-                      target omnigent-conversation-session-id)))))
+  (when-let* ((id (alist-get 'elicitation_id request)))
     (unless (gethash id omnigent-conversation--elicitations)
       (setq omnigent-conversation--elicitation-order
             (append
@@ -964,16 +1038,13 @@ unanswered.  The frontend must use the setter to change this table."
                (if (null value)
                    :null value))
              draft)))
-        (let ((index 0))
-          (dolist (question
-                   (omnigent-conversation-elicitation-questions id))
-            (when-let* ((input (alist-get 'textInput question))
-                        ((assq 'default input)))
-              (puthash
-               (format "%s"
-                       (or (alist-get 'id question) index))
-               (alist-get 'default input) draft))
-            (cl-incf index)))
+        (dolist (question
+                 (omnigent-conversation-elicitation-questions id))
+          (when-let* ((input (alist-get 'textInput question)))
+            (puthash
+             (omnigent-conversation--question-key question)
+             (or (alist-get 'default input) "")
+             draft)))
         (puthash
          id draft omnigent-conversation--elicitation-drafts)))))
 
@@ -1118,11 +1189,12 @@ are required, enum, minimum, maximum, minLength and maxLength."
                  (problem name "Too long"))))))))
     (nreverse errors)))
 
-(defun omnigent-conversation-elicitation-submit (id action callback)
+(defun omnigent-conversation-elicitation-submit
+    (id action callback &optional choice)
   "Submit ID with ACTION and call CALLBACK with STATUS and BODY.
 ACTION is `accept', `decline', or `cancel'.  Accept validates the draft;
 validation errors signal `user-error'.  External URL requests cannot be
-submitted here.  The change hook reports state changes to the frontend."
+submitted here.  CHOICE names an additional approval option offered by the server."
   (when buffer-read-only
     (user-error "This session is read-only"))
   (let* ((request
@@ -1130,6 +1202,9 @@ submitted here.  The change hook reports state changes to the frontend."
               (user-error "Unknown elicitation: %s" id)))
          (params (alist-get 'params request))
          (url (alist-get 'url params))
+         (target
+          (or (alist-get 'target_session_id params)
+              omnigent-conversation-session-id))
          (buffer (current-buffer))
          (payload `(("action" . ,(symbol-name action)))))
     (unless (memq action '(accept decline cancel))
@@ -1139,12 +1214,20 @@ submitted here.  The change hook reports state changes to the frontend."
        "External URL requests must be answered in the browser"))
     (when (gethash id omnigent-conversation--elicitation-submitting)
       (user-error "A response is being submitted"))
-    (when (eq action 'accept)
+    (when choice
+      (let ((fields
+             (assoc-string
+              choice
+              (omnigent-conversation--approval-choices params))))
+        (unless (and fields (eq action 'accept))
+          (user-error "Invalid approval choice"))
+        (setq payload (append (cdr fields) payload))))
+    (when (and (eq action 'accept) (not choice))
       (let ((errors (omnigent-conversation-elicitation-validate id)))
         (when errors
           (user-error "Invalid elicitation draft: %S" errors)))
       (when (or (alist-get 'requestedSchema params)
-                (alist-get 'ask_user_question params))
+                (omnigent-conversation-elicitation-questions id))
         (let ((content (omnigent-conversation-elicitation-draft id)))
           (maphash
            (lambda (key value)
@@ -1157,9 +1240,9 @@ submitted here.  The change hook reports state changes to the frontend."
         (progn
           (omnigent-conversation--notify-submission-change)
           (omnigent-transport--request
-           omnigent-conversation-session-id "POST"
+           target "POST"
            (omnigent-transport--session-path
-            omnigent-conversation-session-id
+            target
             (concat
              "/elicitations/" (url-hexify-string id) "/resolve"))
            (apply-partially
@@ -2377,11 +2460,11 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
 
 (defun omnigent-conversation--question-fields (id)
   "Insert structured question widgets for elicitation ID."
-  (let ((draft (omnigent-conversation-elicitation-draft id))
-        (index 0))
+  (let ((draft (omnigent-conversation-elicitation-draft id)))
     (dolist (question
              (omnigent-conversation-elicitation-questions id))
-      (let* ((key (format "%s" (or (alist-get 'id question) index)))
+      (let* ((key (omnigent-conversation--question-key question))
+             (input (alist-get 'textInput question))
              (multi (eq (alist-get 'multiSelect question) t))
              (options
               (mapcar
@@ -2391,10 +2474,11 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                    ,(alist-get 'label option)
                    ,(alist-get 'label option)))
                (append (alist-get 'options question) nil))))
-        (unless (eq (alist-get 'isOther question) :json-false)
+        (unless (or input
+                    (eq (alist-get 'isOther question) :json-false))
           (setq options
                 (append options '((editable-field :tag "Other" "")))))
-        (unless multi
+        (unless (or input multi)
           (push '(const :tag "Unanswered" :unanswered) options))
         (omnigent-conversation--field
          id key (or (alist-get 'question question) key)
@@ -2405,15 +2489,18 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                   (if multi
                       []
                     :unanswered))
-         options t (eq (alist-get 'isSecret question) t)))
-      (cl-incf index))))
+         (unless input
+           options)
+         t (eq (alist-get 'isSecret question) t))))))
 
 (defun omnigent-conversation--submit-widget (widget &rest _ignored)
   "Validate and submit the response selected by WIDGET."
   (let* ((id (widget-get widget :request-id))
          (action (widget-get widget :response-action))
+         (choice (widget-get widget :approval-choice))
          (errors
           (and (eq action 'accept)
+               (not choice)
                (omnigent-conversation-elicitation-validate id))))
     (puthash id errors omnigent-conversation--field-errors)
     (if errors
@@ -2435,7 +2522,8 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
       (omnigent-conversation-elicitation-submit
        id
        action
-       (apply-partially #'omnigent--action-result "Answer" id)))))
+       (apply-partially #'omnigent--action-result "Answer" id)
+       choice))))
 
 (defun omnigent-conversation--request (request)
   "Insert one temporary REQUEST and its response widgets."
@@ -2449,6 +2537,11 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                (not questions)
                (not (alist-get 'requestedSchema params))
                (or url (alist-get 'policy_name params))))
+         (choices
+          (and approval
+               (omnigent-conversation--approval-choices params)))
+         (target (alist-get 'target_session_id params))
+         (plan (alist-get 'plan (alist-get 'exit_plan_mode params)))
          (command (and approval (alist-get 'command params)))
          (cwd (and approval (alist-get 'cwd params)))
          (reason
@@ -2461,6 +2554,9 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
      (if approval
          "# Approval required\n\n"
        "# Question\n\n"))
+    (when (and target
+               (not (equal target omnigent-conversation-session-id)))
+      (insert "Subagent: " target "\n\n"))
     (when (and (stringp reason) (not (string-empty-p reason)))
       (insert
        "> " (replace-regexp-in-string "\n" "\n> " reason) "\n\n"))
@@ -2475,6 +2571,8 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
         (insert fence "\n" command "\n" fence "\n\n")))
     (when (and (stringp cwd) (not (string-empty-p cwd)))
       (insert "> cwd: `" cwd "`\n\n"))
+    (when (stringp plan)
+      (insert plan "\n\n"))
     (omnigent-conversation--markdown-apply start (point) t)
     (if external
         (push (widget-create 'url-link :value url url)
@@ -2492,18 +2590,29 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                          'omnigent-conversation-error))))
         (when (> (point) fields-start)
           (insert "\n")))
-      (dolist (action '(accept decline))
-        (let ((widget
-               (widget-create
-                'push-button
-                :request-id id
-                :response-action action
-                :notify #'omnigent-conversation--submit-widget
-                (if (eq action 'accept)
-                    (if approval
-                        "Approve"
-                      "Submit")
-                  "Decline"))))
+      (dolist (entry
+               (append
+                (list
+                 (list
+                  'accept
+                  (if approval
+                      "Approve"
+                    "Submit")))
+                (mapcar
+                 (lambda (choice)
+                   (list 'accept (car choice) t))
+                 choices)
+                '((decline "Decline"))))
+        (let* ((label (nth 1 entry))
+               (widget
+                (widget-create
+                 'push-button
+                 :request-id id
+                 :response-action (car entry)
+                 :approval-choice (and (nth 2 entry) label)
+                 :notify
+                 #'omnigent-conversation--submit-widget
+                 label)))
           (push widget omnigent-conversation--widgets)
           (when pending
             (widget-apply widget :deactivate)))
