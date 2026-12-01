@@ -1,9 +1,9 @@
 # Elicitation Handling Design
 
-**Status:** Proposed. Not implemented. This document owns request state,
-validation, and response handling. Use [transport.md](transport.md) APIs for
-server input and output. [frontend.md](frontend.md) owns presentation. An
-elicitation is a temporary server request, not a conversation item.
+This document describes request state, validation, and response
+handling. Use [transport.md](transport.md) APIs for server input and
+output. [frontend.md](frontend.md) owns presentation. An elicitation
+is a temporary server request, not a conversation item.
 
 ## Public APIs
 
@@ -12,8 +12,9 @@ elicitation is a temporary server request, not a conversation item.
 - The session SSE stream sends `response.elicitation_request` and
   `response.elicitation_resolved` events.
 - `POST /v1/sessions/{id}/elicitations/{elicitation_id}/resolve` accepts an
-  `action` of `accept`, `decline`, or `cancel`, and optional form `content`.
-  Add a transport helper for this route.
+  `action` of `accept`, `decline`, or `cancel`. An approval option can
+  include `content` or `_meta`, according to the fields advertised by the
+  server. A form answer uses `content`.
 
 One-shot resolve requests follow the [API callback design](api-callbacks.md) for
 result delivery, exception handling, and notification ordering. This document
@@ -28,7 +29,8 @@ resolved events. Reconcile the snapshot with events as described in
 [conversation-buffer.md](conversation-buffer.md). A request resolved by
 another client disappears on its resolved event or the next snapshot.
 
-Build form content with schema property names or question IDs as keys. Initialize
+Build form content with schema property names or question IDs as keys. Use the
+question text as the key when the request omits the question ID. Initialize
 drafts from schema defaults, but require an explicit submission. Omit unanswered
 optional fields. Send `null` only when the schema permits it and the user chooses
 it. Validate against `requestedSchema`; reject constraints the client cannot
@@ -52,11 +54,12 @@ requests are held in server memory and can be lost on server restart; a request
 can also resolve while the buffer is closed. Do not promise recovery in those
 cases.
 
-When the user opens a child conversation, load its pending requests from its
-snapshot. The session tree shows pending requests as attention markers. See
-[the session list design](frontend.md#session-list). Answering a forwarded
-child request from the parent conversation remains deferred. That flow uses
-`params.target_session_id` to route the resolve request to the child.
+Show a child request in the child conversation and in each ancestor conversation
+where the server mirrors it. Use `params.target_session_id` to send the answer
+to the child from an ancestor buffer. The server sends a resolution event to
+each conversation so each buffer can clear the request. The session tree shows
+pending requests as attention markers. See [the session list
+design](frontend.md#session-list).
 
 ## Checks
 

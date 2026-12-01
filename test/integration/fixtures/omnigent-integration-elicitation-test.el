@@ -8,27 +8,16 @@
 (require 'wid-edit)
 
 (defun omnigent-integration--answer-request
-    (session-id request-id title action &optional answer)
-  "Answer REQUEST-ID for SESSION-ID from its displayed widgets.
-TITLE is the prompt text.  Send ACTION and, for a question, ANSWER."
+    (session-id
+     request-id title params label expected &optional fill mirror)
+  "Answer REQUEST-ID owned by SESSION-ID in the current buffer.
+TITLE and PARAMS describe the request.  Click LABEL and compare the
+verdict with EXPECTED.  Call FILL to enter answers, if supplied.
+Check that MIRROR also receives and clears the request, if supplied."
   (let*
       ((path (format "/v1/sessions/%s" session-id))
        (request-path (concat path "/elicitations/" request-id))
-       (params
-        (append
-         `((mode . "form") (message . ,title))
-         (if answer
-             '((requestedSchema
-                .
-                ((type . "object")
-                 (required . ["branch"])
-                 (properties
-                  .
-                  ((branch
-                    .
-                    ((type . "string")
-                     (title . "Release branch"))))))))
-           '((policy_name . "integration_approval")))))
+       (params (append `((mode . "form") (message . ,title)) params))
        (draft-offset (- (point-max) (point)))
        result
        ;; This hook holds the request open and returns the actual verdict.
@@ -58,14 +47,12 @@ TITLE is the prompt text.  Send ACTION and, for a question, ANSWER."
            nil t t))))
     (unwind-protect
         (progn
-          (omnigent-integration--wait
-           (lambda ()
-             (omnigent-integration--message-position
-              (concat
-               (if answer
-                   "# Question"
-                 "# Approval required")
-               "\n\n> " title))))
+          (dolist (buffer (delq nil (list (current-buffer) mirror)))
+            (with-current-buffer buffer
+              (omnigent-integration--wait
+               (lambda ()
+                 (omnigent-integration--message-position
+                  (concat "> " title))))))
           (should (= (- (point-max) (point)) draft-offset))
           (should
            (string-suffix-p "> Unsent release draft" (buffer-string)))
@@ -74,47 +61,26 @@ TITLE is the prompt text.  Send ACTION and, for a question, ANSWER."
             "pending"
             (alist-get
              'status (omnigent-integration--get-json request-path))))
-          (when answer
-            (let ((field
-                   (seq-find
-                    (lambda (widget)
-                      (equal
-                       (widget-get widget :field-name) "branch"))
-                    omnigent-conversation--widgets)))
-              (should field)
-              (should
-               (omnigent-integration--message-position
-                "Release branch"))
-              (save-excursion
-                (goto-char (widget-field-start field))
-                (insert answer))))
+          (when fill
+            (funcall fill))
           (let ((button
                  (seq-find
                   (lambda (widget)
-                    (eq (widget-get widget :response-action) action))
+                    (and (widget-get widget :response-action)
+                         (equal (widget-value widget) label)))
                   omnigent-conversation--widgets)))
             (should button)
-            (should
-             (equal
-              (widget-value button)
-              (cond
-               (answer
-                "Submit")
-               ((eq action 'accept)
-                "Approve")
-               (t
-                "Decline"))))
             (widget-apply button :action))
           (omnigent-integration--wait (lambda () result))
-          (should
-           (equal (alist-get 'action result) (symbol-name action)))
-          (when answer
+          (dolist (entry expected)
             (should
-             (equal
-              (alist-get 'content result) `((branch . ,answer)))))
-          (omnigent-integration--wait
-           (lambda ()
-             (not (omnigent-integration--message-position title))))
+             (equal (alist-get (car entry) result) (cdr entry))))
+          (dolist (buffer (delq nil (list (current-buffer) mirror)))
+            (with-current-buffer buffer
+              (omnigent-integration--wait
+               (lambda ()
+                 (not
+                  (omnigent-integration--message-position title))))))
           (should
            (equal
             "resolved"
@@ -127,8 +93,18 @@ TITLE is the prompt text.  Send ACTION and, for a question, ANSWER."
       (when (buffer-live-p response)
         (kill-buffer response)))))
 
+(defun omnigent-integration--elicitation-field (name)
+  "Return the request field widget named NAME."
+  (let ((field
+         (seq-find
+          (lambda (widget)
+            (equal (widget-get widget :field-name) name))
+          omnigent-conversation--widgets)))
+    (should field)
+    field))
+
 (ert-deftest omnigent-integration-elicitation ()
-  "Approve, decline, and answer a question through the live conversation UI."
+  "Answer live approvals and questions, including requests mirrored from a child."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -139,36 +115,162 @@ TITLE is the prompt text.  Send ACTION and, for a question, ANSWER."
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
-             (let ((id
-                    (omnigent-integration--mock-session
-                     run "Elicitation journey")))
-               (with-current-buffer
-                   (omnigent-integration--open-session-row id)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Elicitation journey"))
+                    (parent
+                     (omnigent-integration--open-session-row id))
+                    (approval
+                     '((policy_name . "integration_approval")))
+                    child-id
+                    child)
+               (omnigent-transport-request
+                "POST" "/v1/sessions"
+                (lambda (status body)
+                  (should (omnigent-transport-success-p status))
+                  (setq child-id (alist-get 'id body)))
+                `((agent_id
+                   .
+                   ,(alist-get
+                     'id
+                     (seq-find
+                      (lambda (agent)
+                        (equal
+                         (alist-get 'name agent) "codex-native-ui"))
+                      (alist-get
+                       'data
+                       (omnigent-integration--get-json
+                        "/v1/agents")))))
+                  (parent_session_id . ,id)
+                  (title . "Elicitation child")))
+               (omnigent-integration--wait (lambda () child-id))
+               (omnigent-conversation-open child-id)
+               (setq child (omnigent-sessions-buffer child-id))
+               (with-current-buffer child
+                 (omnigent-integration--wait
+                  #'omnigent-conversation-ready-p)
+                 (goto-char (point-max))
+                 (insert "Unsent release draft"))
+               (with-current-buffer parent
                  (goto-char (point-max))
                  (insert "Unsent release draft")
                  (backward-char 5)
                  (ert-info
-                  ("Accept a yes/no request")
+                  ("Accept and decline standard requests")
                   (omnigent-integration--answer-request
                    id
                    "elicit_integration_accept"
                    "Prepare the release?"
-                   'accept))
-                 (ert-info
-                  ("Decline a yes/no request")
+                   approval
+                   "Approve"
+                   '((action . "accept")))
                   (omnigent-integration--answer-request
                    id
                    "elicit_integration_decline"
                    "Publish the draft?"
-                   'decline))
+                   approval
+                   "Decline"
+                   '((action . "decline"))))
                  (ert-info
-                  ("Submit a typed answer")
+                  ("Submit a schema answer")
                   (omnigent-integration--answer-request
                    id
-                   "elicit_integration_question"
+                   "elicit_integration_schema"
                    "Which branch should I use?"
-                   'accept
-                   "release/2.4")))))
+                   '((requestedSchema
+                      .
+                      ((type . "object")
+                       (required . ["branch"])
+                       (properties
+                        .
+                        ((branch
+                          .
+                          ((type . "string")
+                           (title . "Release branch"))))))))
+                   "Submit"
+                   '((action . "accept")
+                     (content . ((branch . "release/2.4"))))
+                   (lambda ()
+                     (save-excursion
+                       (goto-char
+                        (widget-field-start
+                         (omnigent-integration--elicitation-field
+                          "branch")))
+                       (insert "release/2.4")))))
+                 (ert-info
+                  ("Choose a persistence scope from the parent")
+                  (omnigent-integration--answer-request
+                   child-id
+                   "elicit_integration_persist"
+                   "Allow the release tool?"
+                   '((policy_name . "codex_native_mcp_elicitation")
+                     (_meta
+                      .
+                      ((codex_approval_kind . "mcp_tool_call")
+                       (persist . ["session" "always"]))))
+                   "Always allow"
+                   '((action . "accept")
+                     (_meta . ((persist . "always"))))
+                   (lambda ()
+                     (should
+                      (member
+                       "Approve for this session"
+                       (mapcar
+                        #'widget-value
+                        omnigent-conversation--widgets))))
+                   child)))
+               (with-current-buffer child
+                 (ert-info
+                  ("Select an option and enter a custom answer from the child")
+                  (omnigent-integration--answer-request
+                   child-id
+                   "elicit_integration_question"
+                   "Plan the release"
+                   '((policy_name . "codex_native_request_user_input")
+                     (ask_user_question
+                      .
+                      ((questions
+                        .
+                        [((id . "branch")
+                          (question . "Pick a branch")
+                          (isOther . :json-false)
+                          (options
+                           .
+                           [((label . "main")) ((label . "stable"))]))
+                         ((id . "notes")
+                          (question . "Which notes?") (isOther . t)
+                          (options
+                           . [((label . "Default notes"))]))]))))
+                   "Submit"
+                   '((action . "accept")
+                     (content
+                      .
+                      ((branch . "stable") (notes . "Custom notes"))))
+                   (lambda ()
+                     (let ((branch
+                            (omnigent-integration--elicitation-field
+                             "branch"))
+                           (notes
+                            (omnigent-integration--elicitation-field
+                             "notes")))
+                       (cl-letf
+                           (((symbol-function 'widget-choose)
+                             (lambda
+                               (&rest _)
+                               (nth 2 (widget-get branch :args)))))
+                         (widget-apply branch :action))
+                       (cl-letf
+                           (((symbol-function 'widget-choose)
+                             (lambda (&rest _)
+                               (car
+                                (last (widget-get notes :args))))))
+                         (widget-apply notes :action))
+                       (save-excursion
+                         (goto-char
+                          (widget-field-start
+                           (car (widget-get notes :children))))
+                         (insert "Custom notes"))))
+                   parent)))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-elicitation-test.el ends here
