@@ -2171,7 +2171,7 @@
           (kill-buffer child))))))
 
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
-  "Start a new runner at the selected row location, including on a sandbox."
+  "Reuse the row for quick creation and honor the managed default in the menu."
   (let ((omnigent-sessions
          '(((id . "external")
             (host_id . "remote-host")
@@ -2191,7 +2191,9 @@
         (omnigent--create-draft nil)
         (omnigent--create-draft-agent-overrides nil)
         payload)
-    (cl-letf (((symbol-function 'omnigent-sessions--read-workspace)
+    (cl-letf (((symbol-function 'omnigent--create-menu)
+               (lambda () (should (omnigent--create-managed-p))))
+              ((symbol-function 'omnigent-sessions--read-workspace)
                (lambda (&rest _)
                  (ert-fail "Unexpected workspace picker")))
               ((symbol-function
@@ -2242,4 +2244,15 @@
               (alist-get 'workspace location)))
             (should-not (assoc "runner_id" payload))
             (should-not (assoc "git" payload))
-            (should-not (assoc "sandbox_profile_id" payload))))))))
+            (should-not (assoc "sandbox_profile_id" payload))
+            (setq payload nil)
+            (omnigent-sessions-create '(4))
+            (omnigent--create-submit)
+            (should
+             (equal (cdr (assoc "host_type" payload)) "managed"))
+            (should
+             (equal
+              (cdr (assoc "sandbox_profile_id" payload))
+              "configured-profile"))
+            (should-not (assoc "host_id" payload))
+            (should-not (assoc "workspace" payload))))))))
