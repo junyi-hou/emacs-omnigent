@@ -81,7 +81,7 @@
           "The session is ready."))))))
 
 (ert-deftest omnigent-integration-change-conversation-settings ()
-  "Change model and effort with Emacs commands and exercise built-in slash commands."
+  "Change session settings with Emacs commands and exercise slash commands."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -165,6 +165,28 @@
                   alternate-model
                   (format " | %s | " alternate-model))
                  (should (string-suffix-p "> " (buffer-string)))
+                 (let ((mode
+                        (if (equal
+                             (alist-get
+                              'approval_mode
+                              omnigent-conversation-header-data)
+                             "ask-for-approval")
+                            "approve-for-me"
+                          "ask-for-approval")))
+                   (omnigent-conversation-set-permission mode)
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (and
+                       (string-search
+                        (format " | %s | " mode) header-line-format)
+                       (equal
+                        (alist-get
+                         'omnigent.codex_native.approval_mode
+                         (alist-get
+                          'labels
+                          (omnigent-integration--get-json
+                           (omnigent-transport--session-path id))))
+                        mode)))))
                  (omnigent-integration--check-other-slash-commands
                   id))))
          (omnigent-disconnect))))))

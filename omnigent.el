@@ -2649,6 +2649,61 @@ When EFFORT is nil, prompt with the current model's supported levels."
                                 fetch-status
                                 session))))))))))))))))))
 
+;; TODO: Get available permission and approval modes from the server
+(defconst omnigent--conversation-permission-modes
+  '(("claude-native"
+     "permission_mode"
+     "default"
+     "acceptEdits"
+     "plan"
+     "auto")
+    ("codex-native"
+     "approval_mode"
+     "ask-for-approval"
+     "approve-for-me"
+     "full-access"
+     "read-only")
+    ("devin-native"
+     "permission_mode"
+     "normal"
+     "accept-edits"
+     "smart"
+     "dangerous"))
+  "Session update field and live permission modes for each supported harness.")
+
+(defun omnigent-conversation-set-permission (&optional mode)
+  "Change the current session's permission MODE asynchronously.
+When MODE is nil, prompt with the modes for the current agent."
+  (interactive)
+  (unless (derived-mode-p 'omnigent-conversation-mode)
+    (user-error "This is not an Omnigent conversation"))
+  (when buffer-read-only
+    (user-error "This session is read-only"))
+  (let* ((harness
+          (alist-get 'harness omnigent-conversation-header-data))
+         (entry
+          (assoc harness omnigent--conversation-permission-modes))
+         (field (cadr entry))
+         (choices (cddr entry))
+         (generation omnigent-transport--generation))
+    (unless choices
+      (user-error
+       "This agent does not support permission mode changes"))
+    (unless mode
+      (setq mode (completing-read "Permission mode: " choices nil t)))
+    (unless (member mode choices)
+      (user-error "Unsupported permission mode: %s" mode))
+    (unless (= generation omnigent-transport--generation)
+      (user-error "Server changed during selection"))
+    (omnigent-transport-set-session-permission
+     omnigent-conversation-session-id field mode
+     (lambda (status body)
+       (if (omnigent-transport-success-p status)
+           (message "Permission change requested: %s" mode)
+         (message "%s"
+                  (omnigent-transport-error-message
+                   "Change permission mode" status body)))))))
+
 (defun omnigent-conversation-interrupt ()
   "Interrupt the current session asynchronously."
   (interactive)
