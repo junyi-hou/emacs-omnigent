@@ -37,7 +37,7 @@
       (alist-get 'data page)))))
 
 (ert-deftest omnigent-integration-stream-drop ()
-  "Recover committed history exactly after losing the live reply stream."
+  "Recover committed history without an error after curl times out."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -64,7 +64,7 @@
          [((text . ,first-reply))
           ((text . ,second-reply)
            (stream . t)
-           (chunk_delay . 0.22))])))
+           (chunk_delay . 0.65))])))
      (save-window-excursion
        (unwind-protect
            (progn
@@ -84,6 +84,12 @@
                          (eq
                           (omnigent-integration--session-row-face id)
                           'omnigent-session-idle))))
+                 ;; Start a fresh timeout after warmup.  Only this
+                 ;; request uses the shorter limit.
+                 (let ((omnigent-transport--stream-max-age 10))
+                   (omnigent-conversation-reconnect))
+                 (omnigent-integration--wait
+                  (lambda () (not buffer-read-only)))
                  (goto-char (point-max))
                  (insert second-prompt)
                  (funcall #'omnigent-conversation-send)
@@ -102,10 +108,17 @@
                         (attempt (omnigent-stream-attempt stream))
                         (schedule-timer
                          (symbol-function 'run-at-time))
+                        (on-error
+                         (omnigent-stream-error-callback stream))
+                        stream-errors
                         reconnect
                         committed)
+                   (setf (omnigent-stream-error-callback stream)
+                         (lambda (err)
+                           (push err stream-errors)
+                           (funcall on-error err)))
                    (ert-info
-                    ("Drop only the live SSE subprocess")
+                    ("Wait for curl to time out during the reply")
                     (should (process-live-p process))
                     ;; Hold this stream's retry until the server commits.
                     (cl-letf
@@ -130,9 +143,11 @@
                                      repeat
                                      function
                                      args)))))
-                      (delete-process process)
                       (omnigent-integration--wait
                        (lambda () (and reconnect buffer-read-only))))
+                    (should (eq (process-status process) 'exit))
+                    (should (= (process-exit-status process) 28))
+                    (should-not stream-errors)
                     (should-not (omnigent-stream-process stream)))
                    (ert-info
                     ("Read the committed transcript before Emacs reconnects")
