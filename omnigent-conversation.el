@@ -34,6 +34,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Current sandbox launch status, or nil after launch succeeds.")
 (defvar-local omnigent-conversation--managed nil
   "Non-nil once this buffer identifies a managed sandbox session.")
+(defvar-local omnigent-conversation--has-user-input nil
+  "Non-nil once this conversation has accepted user input.")
 (defvar-local omnigent-conversation--permission-read-only nil)
 (defvar-local omnigent-conversation--elicitations nil)
 (defvar-local omnigent-conversation--elicitation-drafts nil)
@@ -141,6 +143,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
         (if (string-empty-p (or (alist-get 'arguments item) ""))
             ""
           (concat " " (alist-get 'arguments item))))))
+    (when (equal (alist-get 'role item) "user")
+      (setq omnigent-conversation--has-user-input t))
     (when id
       (unless (gethash id omnigent-conversation--items)
         (when (>= (hash-table-count omnigent-conversation--items)
@@ -717,6 +721,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                (lambda (input)
                  (copy-tree (cons '(state . queued) input) t))
                (append (alist-get 'pending_inputs body) nil)))
+        (when omnigent-conversation--pending-inputs
+          (setq omnigent-conversation--has-user-input t))
         (setq
          omnigent-conversation--response-id
          (alist-get 'active_response_id body)
@@ -777,6 +783,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                   (omnigent-conversation--text entry))))
         (if accepted
             (progn
+              (when (alist-get 'initial_message entry)
+                (setq omnigent-conversation--has-user-input t))
               (let ((draft
                      (buffer-substring-no-properties
                       omnigent-conversation--prompt-start

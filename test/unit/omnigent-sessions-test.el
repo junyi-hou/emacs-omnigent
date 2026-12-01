@@ -667,6 +667,7 @@
         (omnigent-session-agent-overrides
          '(("Agent" . ((model_override . "model")))))
         (omnigent-session-default-sandbox nil)
+        supports-host-id
         request)
     (cl-letf (((symbol-function 'omnigent-transport-request)
                (lambda (method path callback &optional payload)
@@ -680,7 +681,9 @@
                   ((equal path "/v1/info")
                    (funcall callback
                             200
-                            '((sandbox_provider . "provider"))))
+                            `((sandbox_provider . "provider")
+                              (request_managed_sandbox_host_id
+                               . ,supports-host-id))))
                   ((equal
                     path "/v1/sandbox-profiles?provider=provider")
                    (funcall callback 200 '((managed_providers . []))))
@@ -695,6 +698,7 @@
        (equal (cdr (assoc "model_override" (caddr request))) "model"))
       (should-not (assoc "sandbox_provider" (caddr request)))
       (should-not (assoc "host_id" (caddr request)))
+      (setq supports-host-id t)
       (let ((omnigent-session-default-sandbox
              '((sandbox_provider . "custom")
                (sandbox_profile_id . "profile")
@@ -702,6 +706,17 @@
                (workspaces "https://example.com/repo.git#main"))))
         (omnigent-sessions-create)
         (let ((payload (caddr request)))
+          (should
+           (string-match-p
+            (rx
+             string-start
+             (= 12 hex-digit)
+             "4"
+             (= 3 hex-digit)
+             (any "89ab")
+             (= 15 hex-digit)
+             string-end)
+            (cdr (assoc "host_id" payload))))
           (should
            (equal (cdr (assoc "sandbox_provider" payload)) "custom"))
           (should
@@ -2214,6 +2229,7 @@
                                 .
                                 [((id . "agent")
                                   (name . "Agent"))]))))
+                   ('("GET" "/v1/info") (funcall callback 200 nil))
                    ('("POST" "/v1/sessions") (setq payload data))
                    (_ (ert-fail (list method path)))))))
       (dolist (row omnigent-sessions)

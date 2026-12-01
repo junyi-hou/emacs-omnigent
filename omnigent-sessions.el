@@ -1257,6 +1257,34 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
   "Create a session with FIELDS on GENERATION and notify CALLBACK."
   (unless (= generation omnigent-transport--generation)
     (user-error "Server changed during session creation"))
+  (if (equal (alist-get 'host_type fields) "managed")
+      (omnigent-transport-request
+       "GET" "/v1/info"
+       (lambda (status body)
+         (omnigent-sessions--post-create
+          fields callback
+          (when
+              (and
+               (omnigent-transport-success-p status)
+               (listp body)
+               (eq
+                (alist-get 'request_managed_sandbox_host_id body) t))
+            (omnigent-sessions--managed-host-id)))))
+    (omnigent-sessions--post-create fields callback)))
+
+(defun omnigent-sessions--managed-host-id ()
+  "Generate a UUID v4 in the server's 32-digit host ID format."
+  (let ((bytes (make-vector 16 0)))
+    (dotimes (index (length bytes))
+      (aset bytes index (random 256)))
+    (aset bytes 6 (logior #x40(logand (aref bytes 6) #x0f)))
+    (aset bytes 8 (logior #x80(logand (aref bytes 8) #x3f)))
+    (mapconcat (lambda (byte) (format "%02x" byte)) bytes "")))
+
+(defun omnigent-sessions--post-create
+    (fields callback &optional host-id)
+  "Post creation FIELDS and notify CALLBACK.
+HOST-ID is the requested ID of a new managed sandbox host."
   (let ((managed (equal (alist-get 'host_type fields) "managed"))
         payload)
     (dolist (field fields)
@@ -1273,6 +1301,8 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
                        workspaces
                        initial_input)))))
         (push (cons (symbol-name (car field)) (cdr field)) payload)))
+    (when host-id
+      (push (cons "host_id" host-id) payload))
     (omnigent-transport-request
      "POST" "/v1/sessions"
      (lambda (status body)

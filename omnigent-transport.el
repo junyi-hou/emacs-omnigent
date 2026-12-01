@@ -329,12 +329,15 @@ while the sandbox is unavailable."
        (not restricted)
        (not sandbox-status)))
 
-(defun omnigent-transport--user-message-event (text)
-  "Build a session event that submits TEXT as a user message."
+(defun omnigent-transport--user-message-event (text &optional initial)
+  "Build a user message event for TEXT.
+When INITIAL is non-nil, mark it as the first message."
   `(("type" . "message")
     ("data" .
      (("role" . "user")
-      ("content" . [(("type" . "input_text") ("text" . ,text))])))))
+      ("content" . [(("type" . "input_text") ("text" . ,text))]) ,@
+      (when initial
+        '(("initial_message" . t)))))))
 
 (defun omnigent-transport--output-item (item)
   "Return ITEM with its event data fields at the top level."
