@@ -31,7 +31,7 @@
      omnigent-conversation--sandbox-overlay 'before-string)))
 
 (ert-deftest omnigent-integration-managed-provisioning ()
-  "Queue a message during provisioning and create a session on the same host."
+  "Get a reply to the first managed message and reuse the provisioned host."
   (let ((omnigent-integration--server-command
          #'omnigent-integration--managed-server-command)
         (omnigent-integration--server-environment
@@ -48,12 +48,22 @@
            (omnigent-session-default-sandbox
             '((sandbox_provider . "modal")))
            (omnigent-session-default-agent "codex-native-ui")
+           (omnigent-session-agent-overrides
+            '(("codex-native-ui"
+               .
+               ((model_override . "mock-model")))))
            (omnigent--create-draft nil)
            (prompt "Managed session queued prompt")
+           (reply "The managed sandbox received its first prompt.")
            (draft "Managed session draft")
            id
            requested-host
            buffer)
+       (omnigent-integration--post-json
+        (concat
+         (omnigent-integration-run-mock-url run) "/mock/configure")
+        `((match . ,prompt)
+          (responses . [((text . ,reply) (stream . t))])))
        (save-window-excursion
          (unwind-protect
              (progn
@@ -141,6 +151,15 @@
                      (not buffer-read-only)
                      (not (omnigent-integration--sandbox-display))))
                   30)
+                 (ert-info
+                  ("Wait for the reply to the prompt sent during provisioning")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (omnigent-integration--message-position reply)
+                      (not
+                       (omnigent-integration--message-position
+                        (concat "[queued] > " prompt)))))))
                  (should
                   (string-suffix-p
                    (concat "> " draft) (buffer-string))))
