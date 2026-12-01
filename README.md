@@ -220,6 +220,7 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c C-t` | `omnigent-generate-session-title` | Generate a session title. |
 | `C-c C-m` | `omnigent-conversation-set-model` | Select a model. |
 | `C-c C-e` | `omnigent-conversation-set-effort` | Select reasoning effort. |
+| `C-c C-p` | `omnigent-conversation-set-permission` | Select a permission mode. |
 | `C-c C-a` | `omnigent-conversation-archive` | Archive the session. |
 | `C-c C-d` | `omnigent-delete` | Delete the session. |
 | `C-c @ C-c` | `omnigent-conversation-close-block` | Collapse the tool or reasoning block at point. |

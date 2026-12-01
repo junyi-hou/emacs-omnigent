@@ -268,6 +268,16 @@ only formats text; the caller decides how to present it."
    callback
    `(("reasoning_effort" . ,effort))))
 
+(defun omnigent-transport-set-session-permission
+    (session-id field mode callback)
+  "Set FIELD to MODE for SESSION-ID and call CALLBACK with status and body."
+  (omnigent-transport--request
+   session-id
+   "PATCH"
+   (omnigent-transport--session-path session-id)
+   callback
+   `((,field . ,mode))))
+
 (defun omnigent-transport-list-sessions
     (callback &optional project limit)
   "List sessions for CALLBACK, optionally scoped to PROJECT with LIMIT.

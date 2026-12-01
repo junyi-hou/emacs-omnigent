@@ -1935,3 +1935,66 @@
         (should-not (funcall annotate "/report")))
       (insert " ")
       (should-not (omnigent--conversation-command-capf)))))
+
+(ert-deftest omnigent-conversation-set-permission-uses-harness-modes
+    ()
+  "Prompt with the agent's modes and send the matching session field."
+  (dolist (entry
+           '(("claude-native" "plan" "permission_mode")
+             ("codex-native" "ask-for-approval" "approval_mode")
+             ("devin-native" "accept-edits" "permission_mode")))
+    (pcase-let ((`(,harness ,mode ,field) entry))
+      (with-temp-buffer
+        (setq
+         major-mode 'omnigent-conversation-mode
+         omnigent-conversation-session-id "session"
+         omnigent-conversation-header-data `((harness . ,harness)))
+        (let (request)
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (_prompt
+                              choices _predicate require-match)
+                       (should require-match)
+                       (should (member mode choices))
+                       (should-not
+                        (member "bypassPermissions" choices))
+                       mode))
+                    ((symbol-function 'omnigent-transport--request)
+                     (lambda (id method path callback data)
+                       (setq request (list id method path data))
+                       (funcall callback 200 nil))))
+            (call-interactively
+             #'omnigent-conversation-set-permission)
+            (should
+             (equal
+              request
+              `("session"
+                "PATCH"
+                "/v1/sessions/session"
+                ((,field . ,mode)))))))))))
+
+(ert-deftest
+    omnigent-conversation-set-permission-rejects-unsupported-modes
+    ()
+  "Report unsupported agents and invalid modes before sending a request."
+  (with-temp-buffer
+    (setq major-mode 'omnigent-conversation-mode)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (&rest _)
+                 (ert-fail "Unexpected permission change")))
+              ((symbol-function 'completing-read)
+               (lambda (&rest _)
+                 (ert-fail "Unexpected permission prompt"))))
+      (setq omnigent-conversation-header-data
+            '((harness . "claude-sdk")))
+      (should-error
+       (omnigent-conversation-set-permission)
+       :type 'user-error)
+      (setq omnigent-conversation-header-data
+            '((harness . "claude-native")))
+      (should-error
+       (omnigent-conversation-set-permission "bypassPermissions")
+       :type 'user-error)
+      (setq buffer-read-only t)
+      (should-error
+       (omnigent-conversation-set-permission "plan")
+       :type 'user-error))))

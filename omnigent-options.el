@@ -105,6 +105,8 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "C-c C-m") #'omnigent-conversation-set-model)
     (define-key
      map (kbd "C-c C-e") #'omnigent-conversation-set-effort)
+    (define-key
+     map (kbd "C-c C-p") #'omnigent-conversation-set-permission)
     (define-key map (kbd "TAB") #'widget-forward)
     (define-key map (kbd "<backtab>") #'widget-backward)
     (define-key map (kbd "C-c C-a") #'omnigent-conversation-archive)
