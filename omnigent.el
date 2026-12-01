@@ -488,7 +488,8 @@ Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
 (defun omnigent-sessions-create (&optional edit)
   "Create a session at the selected row location when it is available.
 Otherwise use configured and server defaults.
-With a prefix argument EDIT, open the session creation menu."
+With a prefix argument EDIT, open the session creation menu.
+If the configured host type is managed, start the menu with a managed draft."
   (interactive "P")
   (let* ((id (omnigent-session--session-id-at-point))
          (session (and id (omnigent-sessions-row id)))
@@ -540,6 +541,7 @@ With a prefix argument EDIT, open the session creation menu."
        omnigent--create-draft draft
        omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
       (if (and row-id
+               (not (and edit (omnigent--create-managed-p)))
                (not
                 (omnigent--create-use-row-location draft session)))
           (omnigent-transport-get-session
