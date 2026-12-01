@@ -44,6 +44,8 @@
 
 (defconst omnigent-transport--watchdog-interval 5
   "Seconds between connection liveness checks.")
+(defconst omnigent-transport--stream-max-age 270
+  "Maximum SSE request duration in seconds, below the gateway's five-minute cap.")
 (defconst omnigent-transport--reconnect-min-delay 1.0)
 (defconst omnigent-transport--reconnect-max-delay 15.0)
 
@@ -467,6 +469,8 @@ while the sandbox is unavailable."
            "--show-error"
            "--no-buffer"
            "--fail"
+           "--max-time"
+           (number-to-string omnigent-transport--stream-max-age)
            url)))
     (dolist (header auth-headers)
       (setq command
@@ -699,11 +703,13 @@ Ignore _EVENT."
   (when (memq (process-status process) '(exit signal))
     (let* ((stream (process-get process 'omnigent-stream))
            (stderr (process-get process 'omnigent-stderr))
-           (done (process-get process 'omnigent-done)))
+           (normal-close
+            (or (process-get process 'omnigent-done)
+                (zerop (process-exit-status process))
+                (and stream (omnigent-stream-ready stream)))))
       (when (buffer-live-p stderr)
-        (unless (or done
-                    (and stream (omnigent-stream-stopped stream))
-                    (zerop (process-exit-status process)))
+        (unless (or normal-close
+                    (and stream (omnigent-stream-stopped stream)))
           (omnigent-transport--notify-error
            stream
            (with-current-buffer stderr
@@ -720,7 +726,7 @@ Ignore _EVENT."
         (omnigent-transport--stream-state stream 'disconnected)
         (unless (omnigent-stream-stopped stream)
           (let ((failures
-                 (if (or done (zerop (process-exit-status process)))
+                 (if normal-close
                      0
                    (1+ (omnigent-stream-failures stream)))))
             (setf

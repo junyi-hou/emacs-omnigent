@@ -447,18 +447,30 @@ Call the user's token function separately for each request."
      #'omnigent-transport--reconnect-delay '(0 1 2 3 4 5 10))
     '(1.0 1.0 2.0 4.0 8.0 15.0 15.0))))
 
+(ert-deftest omnigent-transport-stream-command-limits-age ()
+  "Replace the SSE connection before the gateway's five-minute cutoff."
+  (let ((command (omnigent-transport--stream-command "session")))
+    (should (equal (cadr (member "--max-time" command)) "270"))))
+
 (ert-deftest omnigent-transport-stream-exit-schedules-reconnect ()
-  "Retry failed, clean, and DONE exits; do not retry a stopped stream."
+  "Retry stream exits and recover quietly after receiving stream data."
   (dolist (case
-           '((1 nil nil 3 4.0)
-             (0 nil nil 0 1.0)
-             (1 t nil 0 1.0)
-             (1 nil t 2 nil)))
-    (pcase-let* ((`(,exit-code ,done ,stopped ,failures ,delay) case)
+           '((1 nil nil nil 3 4.0 t)
+             (0 nil nil nil 0 1.0 nil)
+             (1 t nil nil 0 1.0 nil)
+             (28 nil t nil 0 1.0 nil)
+             (18 nil t nil 0 1.0 nil)
+             (56 nil t nil 0 1.0 nil)
+             (28 nil nil nil 3 4.0 t)
+             (1 nil nil t 2 nil nil)))
+    (pcase-let* ((`(,exit-code
+                    ,done ,ready ,stopped ,failures ,delay ,report)
+                  case)
                  (errors nil)
                  (stream
                   (omnigent-transport--make-stream
                    :stopped stopped
+                   :ready ready
                    :failures 2
                    :process 'process
                    :error-callback
@@ -500,7 +512,7 @@ Call the user's token function separately for each request."
             (should
              (equal
               errors
-              (when (and (/= exit-code 0) (not done) (not stopped))
+              (when report
                 '("curl failed")))))
         (when (buffer-live-p stderr)
           (kill-buffer stderr))))))

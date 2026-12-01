@@ -77,6 +77,12 @@ curl handles chunked transfer, TLS, and proxies. Emacs code parses only complete
 frames. Set `omnigent-server-url` to the canonical server URL because curl does not
 follow redirects.
 
+Like the web UI, limit each SSE request to 270 seconds so it can reconnect
+before the gateway cuts the stream at about 300 seconds. After a live stream
+closes, reconnect after one second and reload the session snapshot. Suppress
+curl error messages for these closes. Report curl failures that occur before
+the stream receives traffic and apply the connection retry delay.
+
 The API document is ambiguous about `data: [DONE]`. One passage says the stream stays
 open until the client disconnects or the conversation closes. Another says the stream
 terminates with `[DONE]`, and the example stream shows `[DONE]` after a turn reaches
