@@ -179,16 +179,13 @@ list refresh; remove it then if it is absent from the fetched list. Reconcile on
 reconnect and manual refresh.
 
 During a root REST refresh, preserve WebSocket row changes and explicit
-removals. Apply the remaining REST rows. This behavior assumes one root
-REST refresh is in flight. A follow-up PR will handle overlapping root
-refresh requests.
+removals. If a refresh request arrives while the root list request is active,
+queue one follow-up refresh. Start it after the active request finishes.
 
-The server owns session state. Refresh the list once after Emacs becomes idle for
-10 seconds, in addition to live updates and manual refresh. Do not repeat the
-refresh during the same idle period. Keep the idle timer active while connected,
-even when the session side window is hidden; stop it on disconnect. The frontend
-owns the list's display and ordering. The conversation frontend owns user-facing
-actions.
+The server owns session state. Use a 60-second timer to refresh the list while
+connected, even when the session side window is hidden. Reset the timer on each
+refresh and stop it on disconnect. The frontend owns the list's display and
+ordering. The conversation frontend owns user-facing actions.
 
 ### Child session freshness
 

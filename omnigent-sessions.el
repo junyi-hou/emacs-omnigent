@@ -140,6 +140,8 @@
 (defvar omnigent-sessions-open-hook nil
   "Hook called with a newly created session alist so a frontend can open it.")
 (defvar omnigent-sessions--refresh-number 0)
+(defvar omnigent-sessions--refresh-state nil
+  "Active root request number paired with a pending refresh flag.")
 (defvar omnigent-sessions--buffers nil)
 (defvar omnigent-sessions--refresh-live-rows nil
   "WebSocket rows seen during the current root refresh, with nil for removals.")
@@ -966,7 +968,9 @@ Pass the status and response body to CALLBACK when supplied."
 (defun omnigent-sessions-reset ()
   "Forget state from the current server."
   (cl-incf omnigent-sessions--refresh-number)
-  (setq omnigent-sessions--refresh-live-rows nil)
+  (setq
+   omnigent-sessions--refresh-state nil
+   omnigent-sessions--refresh-live-rows nil)
   (clrhash omnigent-sessions--children)
   (clrhash omnigent-sessions--child-requests)
   (setq omnigent-sessions--watched-ids nil)
