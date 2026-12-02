@@ -178,6 +178,11 @@ report the deletion or infer it from a list refresh that omits the session. Afte
 list refresh; remove it then if it is absent from the fetched list. Reconcile on
 reconnect and manual refresh.
 
+During a root REST refresh, preserve WebSocket row changes and explicit
+removals. Apply the remaining REST rows. This behavior assumes one root
+REST refresh is in flight. A follow-up PR will handle overlapping root
+refresh requests.
+
 The server owns session state. Refresh the list once after Emacs becomes idle for
 10 seconds, in addition to live updates and manual refresh. Do not repeat the
 refresh during the same idle period. Keep the idle timer active while connected,

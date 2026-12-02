@@ -311,7 +311,6 @@
   (let ((omnigent-sessions nil)
         (omnigent-sessions-truncated nil)
         (omnigent-sessions--refresh-number 0)
-        (omnigent-sessions--revision 0)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-open-hook nil)
         created
@@ -825,7 +824,6 @@
   (let ((omnigent-sessions nil)
         (omnigent-sessions-truncated nil)
         (omnigent-sessions--refresh-number 0)
-        (omnigent-sessions--revision 0)
         (changes 0)
         errors
         callbacks
@@ -849,32 +847,54 @@
       (should (= changes 1))
       (should-not errors))))
 
-(ert-deftest omnigent-sessions-refresh-retries-after-update ()
-  "A frame during a pending list request invalidates that list response."
-  (let ((omnigent-sessions '(((id . "one") (title . "initial"))))
-        (omnigent-sessions-truncated nil)
+(ert-deftest omnigent-sessions-refresh-preserves-live-root-updates ()
+  "Apply unaffected REST rows and retain live changes and removals."
+  (let ((omnigent-sessions
+         '(((id . "changed")
+            (status . "running")
+            (updated_at . "2026-12-02T00:00:00Z"))
+           ((id . "removed"))))
         (omnigent-sessions--refresh-number 0)
-        (omnigent-sessions--revision 0)
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--cache-enabled nil)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
         callbacks)
     (cl-letf (((symbol-function 'omnigent-transport-list-sessions)
-               (lambda (callback) (push callback callbacks))))
+               (lambda (handler &rest _args)
+                 (push handler callbacks)))
+              ((symbol-function 'omnigent-sessions--watch) #'ignore)
+              ((symbol-function 'omnigent-sessions-refresh-projects)
+               #'ignore)
+              ((symbol-function
+                'omnigent-sessions--check-project-more)
+               #'ignore))
       (omnigent-sessions-refresh)
       (omnigent-sessions--frame
        '((type . "changed")
-         (items . [((id . "one") (title . "updated"))])))
+         (items
+          .
+          [((id . "changed")
+            (status . "idle")
+            (updated_at . "2026-12-02T00:00:00Z"))])))
+      (omnigent-sessions--frame
+       '((type . "removed") (ids . ["removed"])))
       (funcall (car callbacks)
                200
-               '((data . [((id . "one") (title . "stale"))])))
-      (should (= (length callbacks) 2))
+               '((data
+                  .
+                  [((id . "changed")
+                    (status . "running")
+                    (updated_at . "2026-12-02T00:00:00Z"))
+                   ((id . "removed")) ((id . "new"))])))
+      (should (= (length callbacks) 1))
       (should
-       (equal (alist-get 'title (car omnigent-sessions)) "updated"))
-      (funcall (car callbacks)
-               200
-               '((data . [((id . "one") (title . "fresh"))])))
-      (should
-       (equal (alist-get 'title (car omnigent-sessions)) "fresh")))))
+       (equal
+        omnigent-sessions
+        '(((id . "changed")
+           (status . "idle")
+           (updated_at . "2026-12-02T00:00:00Z"))
+          ((id . "new"))))))))
 
 (ert-deftest omnigent-sessions-create-reports-agent-list-failure ()
   "Do not prompt or create a session if agent lookup fails."
@@ -1891,7 +1911,6 @@
 (ert-deftest omnigent-sessions-errors-retain-server-details ()
   "Retain server details when list, agent, and creation handlers report errors."
   (let ((omnigent-sessions--refresh-number 0)
-        (omnigent-sessions--revision 0)
         (omnigent-sessions-error-hook nil)
         errors)
     (setq omnigent-sessions-error-hook
@@ -1903,7 +1922,7 @@
                           403
                           '((detail . "Access denied"))))))
       (omnigent-sessions--refreshed
-       0 0 403 '((detail . "Access denied")))
+       0 403 '((detail . "Access denied")))
       (omnigent-sessions--read-agent
        omnigent-transport--generation #'ignore)
       (omnigent-sessions--created 403 '((detail . "Access denied"))))
@@ -1928,7 +1947,6 @@
     (let ((omnigent-sessions '(((id . "keep"))))
           (omnigent-sessions-truncated t)
           (omnigent-sessions--refresh-number 0)
-          (omnigent-sessions--revision 0)
           (omnigent-sessions-change-hook nil)
           (omnigent-sessions-error-hook nil)
           errors
@@ -2022,14 +2040,13 @@
   "Merge watched server rows outside the fetched list and drop them after close."
   (let ((omnigent-sessions '(((id . "watched") (title . "Keep"))))
         (omnigent-sessions--refresh-number 1)
-        (omnigent-sessions--revision 0)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions--buffers nil))
     (with-temp-buffer
       (setq omnigent-sessions--buffers
             (list (cons "watched" (current-buffer))))
       (omnigent-sessions--refreshed
-       1 0 200 '((data . [((id . "fetched"))])))
+       1 200 '((data . [((id . "fetched"))])))
       (should
        (equal
         (mapcar
@@ -2037,7 +2054,7 @@
         '("watched" "fetched")))
       (setq omnigent-sessions--buffers nil)
       (omnigent-sessions--refreshed
-       1 0 200 '((data . [((id . "fetched"))])))
+       1 200 '((data . [((id . "fetched"))])))
       (should (equal omnigent-sessions '(((id . "fetched"))))))))
 
 (ert-deftest omnigent-sessions-watch-frame-adds-missing-root-row ()
@@ -2253,7 +2270,6 @@
         (omnigent-sessions-updates 'updates)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
-        (omnigent-sessions--revision 0)
         (parent (generate-new-buffer " *parent*"))
         (child (generate-new-buffer " *child*"))
         requests)
