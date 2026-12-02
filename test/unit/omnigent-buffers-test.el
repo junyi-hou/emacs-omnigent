@@ -617,7 +617,9 @@
     (let ((inhibit-read-only t))
       (insert (propertize "Parent\n" 'omnigent-session-id "parent")))
     (goto-char (point-min))
-    (let ((omnigent-sessions '(((id . "parent") (title . "Parent"))))
+    (let ((omnigent-sessions-projects
+           '(((id . "project") (name . "Project"))))
+          (omnigent-sessions '(((id . "parent") (title . "Parent"))))
           (states
            (copy-tree
             '(("parent" . :json-false)
@@ -1606,7 +1608,8 @@
 (ert-deftest omnigent-session-updated-age-has-dot-only-when-idle ()
   "Place a dot before the age of an updated idle session."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
-        (omnigent-sessions-truncated nil))
+        (omnigent-sessions-truncated nil)
+        (omnigent-fetch-archived-sessions t))
     (unwind-protect
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)

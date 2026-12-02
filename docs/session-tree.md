@@ -30,8 +30,10 @@ the WebSocket subscription has its own transport contract.
 | List updates | `WS /v1/sessions/updates` | `omnigent-transport-start-session-updates`, `omnigent-transport-set-session-updates-watch`, `omnigent-transport-stop-session-updates` |
 
 Use the session row's `project_id` to identify its project. Send an empty
-`project_id` string to remove the assignment. Refresh sessions after a move
-succeeds.
+`project_id` string to remove the assignment. After the server confirms a move,
+update the row and refresh loaded pages for the source and destination projects.
+Use the confirmed title after a rename. Update each row as its archive or delete
+request succeeds. Refresh loaded pages for affected projects after the writes.
 
 Toggle Archive reads the selected session’s current server state. It archives
 or unarchives that session and all its descendants. Both operations preserve
@@ -135,8 +137,9 @@ Fetch picker data asynchronously. Use cached directory results during
 completion and refresh them when another listing arrives. Abort
 submission if the server changes during selection.
 
-Pass a successful create response to `omnigent-sessions-open-hook` and
-refresh the session list after the write completes. See
+Add the confirmed session to the list and refresh its project if the client has
+loaded that project page. Pass the create response to
+`omnigent-sessions-open-hook`. See
 [frontend.md](frontend.md#session-creation) for menu and error behavior.
 
 ## List and updates

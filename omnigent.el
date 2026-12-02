@@ -3237,13 +3237,10 @@ When DIRECTION is undo or redo, move the entry between history lists."
   (pcase-let* ((`(,id . ,title) (omnigent--action-target))
                (new-title (read-string "Session title: " title)))
     (unless (equal title new-title)
-      (omnigent-transport--request
-       id "PATCH" (omnigent-transport--session-path id)
+      (omnigent-sessions-rename
+       id new-title
        (lambda (status body)
-         (if (omnigent-transport-success-p status)
-             (omnigent-sessions-refresh)
-           (omnigent--action-result "Rename" title status body)))
-       `(("title" . ,new-title))))))
+         (omnigent--action-result "Rename" title status body))))))
 
 (defun omnigent-generate-session-title ()
   "Generate a title for the current session or the session at point.
@@ -3274,17 +3271,14 @@ Use a private side chat on the source runner to read the conversation."
        nil
        "The side chat did not return a single-line title"))
      (t
-      (omnigent-transport--request
-       id "PATCH" (omnigent-transport--session-path id)
+      (omnigent-sessions-rename
+       id new-title
        (lambda (patch-status patch-body)
-         (if (omnigent-transport-success-p patch-status)
-             (progn
-               (when (equal (current-message) "Generating title...")
-                 (message nil))
-               (omnigent-sessions-refresh))
-           (omnigent--action-result
-            "Rename" title patch-status patch-body)))
-       `(("title" . ,new-title)))))))
+         (when (and (omnigent-transport-success-p patch-status)
+                    (equal (current-message) "Generating title..."))
+           (message nil))
+         (omnigent--action-result
+          "Rename" title patch-status patch-body)))))))
 
 (defun omnigent-side-chat-ask (id question callback &optional on-send)
   "Ask QUESTION in a private fork of ID without opening a buffer.

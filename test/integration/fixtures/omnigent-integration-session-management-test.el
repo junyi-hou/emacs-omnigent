@@ -154,7 +154,6 @@
                    (funcall #'omnigent-session-rename-at-point))
                  (omnigent-integration--session-fields
                   id `((title . ,renamed-title)))
-                 (funcall #'omnigent-session-refresh)
                  (omnigent-integration--wait
                   (lambda ()
                     (and
