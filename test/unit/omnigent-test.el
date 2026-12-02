@@ -6,6 +6,8 @@
 (ert-deftest omnigent-connect-sets-server-url ()
   "Reset transport and load frontend data without selecting a session."
   (let ((omnigent-server-url "http://old.example")
+        (omnigent-sessions--cache-enabled nil)
+        (omnigent-sessions--restored-cache-key nil)
         reset
         started)
     (cl-letf (((symbol-function 'omnigent--start)
@@ -24,6 +26,65 @@
     (should reset)
     (should started)
     (should (equal omnigent-server-url "http://example.test"))))
+
+(ert-deftest omnigent-connect-restores-last-session-list ()
+  "Restore the last REST list for the same server and credentials."
+  (let ((user-emacs-directory
+         (make-temp-file "omnigent-cache-test-" t))
+        (omnigent-server-url "http://old.example")
+        (omnigent-auth-method 'token)
+        (omnigent-extra-headers nil)
+        (omnigent-sessions nil)
+        (omnigent-sessions-updates nil)
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--cache-enabled nil)
+        (omnigent-sessions--restored-cache-key nil)
+        (omnigent-sessions--refresh-number 0)
+        (omnigent-sessions--revision 0)
+        (omnigent-sessions-change-hook nil)
+        (token "first-account")
+        response)
+    (let ((omnigent-auth-token-function (lambda () token)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'omnigent--start)
+                     #'omnigent-sessions-refresh)
+                    ((symbol-function 'omnigent-transport--request)
+                     (lambda (_id _method _path callback &rest _)
+                       (setq response callback)))
+                    ((symbol-function
+                      'omnigent-sessions-refresh-projects)
+                     #'ignore))
+            (omnigent-connect "https://server.example/")
+            (should-not omnigent-sessions)
+            (funcall response
+                     200
+                     '((data . [((id . "first") (title . "Saved"))])))
+            (let ((file
+                   (expand-file-name "var/omnigent-sessions.eld"
+                                     user-emacs-directory)))
+              (should (= (logand (file-modes file) #o077) 0))
+              (with-temp-buffer
+                (insert-file-contents file)
+                (should-not (search-forward token nil t))))
+            (omnigent-disconnect)
+            (omnigent-connect "https://server.example")
+            (should
+             (equal
+              (alist-get 'title (car omnigent-sessions)) "Saved"))
+            (omnigent-connect "https://other.example")
+            (should-not omnigent-sessions)
+            (setq token "second-account")
+            (omnigent-connect "https://server.example")
+            (should-not omnigent-sessions)
+            (setq token "first-account")
+            (omnigent-connect "https://server.example")
+            (should
+             (equal (alist-get 'id (car omnigent-sessions)) "first"))
+            (funcall response 200 '((data . [])))
+            (omnigent-disconnect)
+            (omnigent-connect "https://server.example")
+            (should-not omnigent-sessions))
+        (delete-directory user-emacs-directory t)))))
 
 (ert-deftest omnigent-list-sessions-requests-most-recent ()
   "Request the most recently updated sessions, including archived ones."

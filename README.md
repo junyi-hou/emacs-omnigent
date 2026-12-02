@@ -121,6 +121,11 @@ run commands by name with `M-x`. To change settings, open the
 
 Run `omnigent-session-list` to show or hide the session list.
 
+Omnigent saves the last successful session list in
+`var/omnigent-sessions.eld` under `user-emacs-directory`. On reconnect, it
+shows matching cached rows while it fetches a fresh list. The cache matches
+the server, request credentials, and list settings.
+
 | Key | Command | Action |
 |---|---|---|
 | `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |

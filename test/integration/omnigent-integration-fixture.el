@@ -696,7 +696,9 @@ Return the output buffer.  Its exit status is in
   (declare (indent 1) (debug (symbolp body)))
   `(let ((,variable (omnigent-integration-start)))
      (unwind-protect
-         (progn
+         (let ((user-emacs-directory
+                (file-name-as-directory
+                 (omnigent-integration-run-root ,variable))))
            ,@body)
        (omnigent-integration-stop ,variable))))
 
