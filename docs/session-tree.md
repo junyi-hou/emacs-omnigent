@@ -193,9 +193,10 @@ actions.
    its SSE stream reports `session.created` for a child. Combine nearby spawn
    events into one refresh. If an event arrives during a fetch, reconcile again
    after that fetch completes. Refresh on parent stream reconnect and manual
-   refresh to recover missed events. A WebSocket removal for a watched child
-   removes that row. Use event-driven refreshes without a per-turn request or
-   periodic child-list timer.
+   refresh to recover missed events. If a WebSocket change reports an unknown
+   child of an open parent, fetch that parent's child list. A WebSocket
+   removal for a watched child removes that row. Use event-driven refreshes
+   without a per-turn request or periodic child-list timer.
 2. **Child row state.** Add the known child IDs to the session-updates WebSocket
    watch set. Apply snapshot and change frames to the child rows. Open a child's
    SSE stream when the user opens its conversation.
