@@ -143,7 +143,7 @@
   "Map parent IDs to cached child rows.")
 (defvar omnigent-sessions--child-requests
   (make-hash-table :test 'equal)
-  "Map parent IDs to pending refresh state.")
+  "Map parent IDs to a follow-up function, owner buffer, and row patches.")
 (defvar omnigent-sessions--watched-ids nil
   "IDs submitted to the session-updates watch.")
 
@@ -180,15 +180,15 @@
   "Update child ID of PARENT with FIELDS, or remove it if FIELDS is nil."
   (when-let* ((request
                (gethash parent omnigent-sessions--child-requests)))
-    (let ((old (assoc id (cdr request))))
+    (let ((old (assoc id (cddr request))))
       (setcdr
-       request
+       (cdr request)
        (cons
         (cons
          id
          (and fields
               (omnigent-sessions--merge-child (cdr old) fields)))
-        (delq old (cdr request))))))
+        (delq old (cddr request))))))
   (when-let* ((rows (omnigent-sessions-children parent)))
     (puthash
      parent
@@ -202,8 +202,10 @@
        rows))
      omnigent-sessions--children)))
 
-(defun omnigent-sessions--child-page (id buffer request rows cursors)
-  "Fetch a page for ID and BUFFER, tracking ROWS and CURSORS for REQUEST."
+(defun omnigent-sessions--child-page
+    (id buffer request rows cursors on-success)
+  "Fetch child rows for ID on behalf of BUFFER.
+Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
   (condition-case err
       (omnigent-transport-list-child-sessions
        id
@@ -211,7 +213,7 @@
          (when (and (eq
                      request
                      (gethash id omnigent-sessions--child-requests))
-                    (eq buffer (omnigent-sessions-buffer id)))
+                    (buffer-live-p buffer))
            (let* ((valid
                    (and (omnigent-transport-success-p status)
                         (omnigent-sessions--rows-p body 'data 'id)))
@@ -226,7 +228,12 @@
                       (not (string-empty-p cursor))
                       (not (member cursor cursors)))
                  (omnigent-sessions--child-page
-                  id buffer request rows (cons cursor cursors))
+                  id
+                  buffer
+                  request
+                  rows
+                  (cons cursor cursors)
+                  on-success)
                (remhash id omnigent-sessions--child-requests)
                (cond
                 ((not (omnigent-transport-success-p status))
@@ -246,7 +253,8 @@
                     (lambda (row)
                       (if-let* ((patch
                                  (assoc
-                                  (alist-get 'id row) (cdr request))))
+                                  (alist-get 'id row)
+                                  (cddr request))))
                         (and (cdr patch)
                              (omnigent-sessions--merge-child
                               row (cdr patch)))
@@ -254,9 +262,14 @@
                     rows))
                   omnigent-sessions--children)
                  (omnigent-sessions--watch)
-                 (run-hooks 'omnigent-sessions-change-hook)))
+                 (if on-success
+                     (progn
+                       (omnigent-session-render)
+                       (funcall on-success
+                                (omnigent-sessions-children id)))
+                   (run-hooks 'omnigent-sessions-change-hook))))
                (when (car request)
-                 (omnigent-sessions-refresh-children id))))))
+                 (funcall (car request)))))))
        (car cursors))
     (error
      (when (eq request (gethash id omnigent-sessions--child-requests))
@@ -264,15 +277,28 @@
        (omnigent-sessions--error "List child sessions" nil
                                  (error-message-string err))))))
 
+(defun omnigent-sessions--refresh-children
+    (id buffer &optional on-success)
+  "Refresh children of ID for BUFFER and call ON-SUCCESS with the rows."
+  (when (buffer-live-p buffer)
+    (let ((request (gethash id omnigent-sessions--child-requests)))
+      (if (and request (buffer-live-p (nth 1 request)))
+          (when (or on-success (not (car request)))
+            (setcar
+             request
+             (lambda ()
+               (omnigent-sessions--refresh-children
+                id buffer
+                on-success))))
+        (let ((request (list nil buffer)))
+          (puthash id request omnigent-sessions--child-requests)
+          (omnigent-sessions--child-page
+           id buffer request nil nil on-success))))))
+
 (defun omnigent-sessions-refresh-children (id)
   "Refresh ID's child list while its conversation buffer is open."
-  (when-let* ((buffer (omnigent-sessions-buffer id)))
-    (if-let* ((request
-               (gethash id omnigent-sessions--child-requests)))
-      (setcar request t)
-      (let ((request (list nil)))
-        (puthash id request omnigent-sessions--child-requests)
-        (omnigent-sessions--child-page id buffer request nil nil)))))
+  (omnigent-sessions--refresh-children
+   id (omnigent-sessions-buffer id)))
 
 (defun omnigent-sessions--check-project-more (key name)
   "Check whether project KEY, queried as NAME, has more sessions."
@@ -2052,6 +2078,75 @@ Use FACE for the full button label."
           (omnigent-session--pull-request-page id token nil)
         (error
          (remhash id omnigent-session--pull-requests-pending))))))
+
+(defun omnigent-sessions--refresh-turn-tree (id buffer)
+  "Refresh linked PRs and descendants of ID for BUFFER."
+  (puthash id (float-time) omnigent-session--resource-checked)
+  (omnigent-session--refresh-pull-requests id)
+  (omnigent-sessions--refresh-children
+   id buffer
+   (lambda (rows)
+     (dolist (row rows)
+       (omnigent-sessions--refresh-turn-tree
+        (alist-get 'id row) buffer)))))
+
+(defun omnigent-sessions-refresh-after-turn (id)
+  "Refresh metadata, descendants, and linked PRs for session ID."
+  (when-let* ((buffer (omnigent-sessions-buffer id)))
+    (let ((row (omnigent-sessions-row id))
+          (root-row
+           (cl-find
+            id
+            omnigent-sessions
+            :key (lambda (entry) (alist-get 'id entry))
+            :test #'equal)))
+      (condition-case err
+          (omnigent-transport--request
+           id "GET"
+           (omnigent-transport--session-path
+            id "?include_items=false")
+           (lambda (status body)
+             (when (and (eq buffer (omnigent-sessions-buffer id))
+                        row (eq row (omnigent-sessions-row id))
+                        (or (not root-row)
+                            (memq root-row omnigent-sessions)))
+               (cond
+                ((not (omnigent-transport-success-p status))
+                 (omnigent-sessions--error "Refresh session" status
+                                           body))
+                ((and (listp body) (equal id (alist-get 'id body)))
+                 (let ((fields
+                        (seq-filter
+                         (lambda (field)
+                           (assq (car field) row))
+                         body)))
+                   (if-let* ((parent
+                              (alist-get 'parent_session_id row)))
+                     (when fields
+                       (omnigent-sessions--child-change
+                        parent id fields))
+                     (cl-flet
+                      ((update
+                        (rows)
+                        (mapcar
+                         (lambda (entry)
+                           (if (equal id (alist-get 'id entry))
+                               (omnigent-sessions--merge-child
+                                entry fields)
+                             entry))
+                         rows)))
+                      (setq omnigent-sessions
+                            (update omnigent-sessions))
+                      (maphash
+                       (lambda (_ entry)
+                         (when (listp (cadr entry))
+                           (setf (cadr entry) (update (cadr entry)))))
+                       omnigent-sessions--project-lists)))
+                   (omnigent-session-render)))))))
+        (error
+         (omnigent-sessions--error "Refresh session" nil
+                                   (error-message-string err)))))
+    (omnigent-sessions--refresh-turn-tree id buffer)))
 
 (defun omnigent-session--refresh-resources (&optional force)
   "Refresh resources for sessions in the open sidebar, immediately if FORCE."

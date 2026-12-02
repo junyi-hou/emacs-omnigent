@@ -496,15 +496,18 @@
      "session.status" '((status . "idle")))
     (should-not omnigent-conversation--busy-timer)))
 
-(ert-deftest omnigent-conversation-refreshes-session-list-after-turn
+(ert-deftest omnigent-conversation-refreshes-session-tree-after-turn
     ()
-  "Force one session list refresh when the busy indicator becomes idle."
+  "Refresh the current session tree once when the busy indicator becomes idle."
   (let ((sidebar (get-buffer-create "*omnigent-sessions*"))
         (refreshes 0))
     (unwind-protect
         (omnigent-conversation-test--buffer
-          (cl-letf (((symbol-function 'omnigent-session-refresh)
-                     (lambda () (cl-incf refreshes))))
+          (cl-letf (((symbol-function
+                      'omnigent-sessions-refresh-after-turn)
+                     (lambda (id)
+                       (should (equal id "conv_test"))
+                       (cl-incf refreshes))))
             (omnigent-conversation--event
              "session.status" '((status . "running")))
             (omnigent-conversation--event

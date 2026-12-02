@@ -13,8 +13,6 @@
 (require 'omnigent-options)
 (require 'omnigent-sessions)
 
-(declare-function omnigent-session-refresh "omnigent")
-
 (defvar omnigent-conversation--session-id nil
   "Major mode initialization clears buffer-local variables.
 Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
@@ -2329,7 +2327,7 @@ Signal an error if point is not in a foldable block."
         (omnigent-conversation--sandbox-render frame)))))
 
 (defun omnigent-conversation--busy-update ()
-  "Update the busy indicators and refresh the session list at turn end."
+  "Update busy indicators and refresh this session tree at turn end."
   (let ((busy (omnigent-conversation--busy-p))
         (was-busy omnigent-conversation--was-busy))
     (setq omnigent-conversation--was-busy busy)
@@ -2361,7 +2359,8 @@ Signal an error if point is not in a foldable block."
                (not busy)
                (not omnigent-conversation--invalid)
                (get-buffer "*omnigent-sessions*"))
-      (omnigent-session-refresh))))
+      (omnigent-sessions-refresh-after-turn
+       omnigent-conversation-session-id))))
 
 (defun omnigent-conversation--busy-stop ()
   "Stop the prompt animation when the conversation closes."
