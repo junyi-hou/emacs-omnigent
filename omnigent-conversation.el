@@ -1678,6 +1678,144 @@ Signal an error if point is not in a foldable block."
     map)
   "Keymap for Markdown links in rendered conversation text.")
 
+(defun omnigent-conversation--markdown-table-row ()
+  "Return cell bounds and pipe positions for the table row at point."
+  (save-excursion
+    (back-to-indentation)
+    (let ((limit (line-end-position))
+          cells
+          pipes)
+      (when (eq (char-after) ?|)
+        (push (point) pipes)
+        (forward-char 1)
+        (let ((start (point)))
+          (while (re-search-forward "\\\\.\\||" limit t)
+            (let ((pipe (1- (point))))
+              (when (= (match-beginning 0) pipe)
+                (push (cons start pipe) cells)
+                (push pipe pipes)
+                (setq start (point)))))
+          (when (and cells
+                     (string-blank-p
+                      (buffer-substring-no-properties start limit)))
+            (cons (nreverse cells) (nreverse pipes))))))))
+
+(defun omnigent-conversation--markdown-table-cell (bounds)
+  "Return the trimmed bounds and visible width of the cell at BOUNDS."
+  (save-excursion
+    (goto-char (car bounds))
+    (skip-chars-forward " \t" (cdr bounds))
+    (let ((start (point))
+          (width 0))
+      (goto-char (cdr bounds))
+      (skip-chars-backward " \t" start)
+      (let ((end (point)))
+        (goto-char start)
+        (while (< (point) end)
+          (let* ((display (get-text-property (point) 'display))
+                 (next (next-property-change (point) nil end)))
+            (unless (get-text-property (point) 'invisible)
+              (cl-incf width
+                       (string-width
+                        (if (stringp display)
+                            display
+                          (buffer-substring-no-properties
+                           (point) next)))))
+            (goto-char next)))
+        (list start end width)))))
+
+(defun omnigent-conversation--markdown-align-tables ()
+  "Align pipe-delimited Markdown tables using display properties."
+  (save-excursion
+    (goto-char (point-min))
+    (while (re-search-forward "^[ \t]*|" nil t)
+      (let ((header (omnigent-conversation--markdown-table-row)))
+        (forward-line 1)
+        (when
+            (and
+             header
+             (markdown-table-at-point-p)
+             (looking-at
+              "[ \t]*|[ \t]*:?-+:?[ \t]*|\\(?:[ \t]*:?-+:?[ \t]*|\\)*[ \t]*$"))
+          (let* ((rule-start
+                  (save-excursion
+                    (back-to-indentation)
+                    (point)))
+                 (rule-end (match-end 0))
+                 (alignments
+                  (markdown-table-colfmt
+                   (string-trim (match-string-no-properties 0)
+                                "[ \t]*|[ \t]*" "[ \t]*|[ \t]*")))
+                 (columns (length alignments))
+                 (widths (make-vector columns 0))
+                 (rows (list header)))
+            (when (= (length (car header)) columns)
+              (forward-line 1)
+              (let (row)
+                (while (and
+                        (looking-at-p "[ \t]*|")
+                        (setq
+                         row
+                         (omnigent-conversation--markdown-table-row))
+                        (= (length (car row)) columns))
+                  (push row rows)
+                  (forward-line 1)))
+              (dolist (row rows)
+                (setcar
+                 row
+                 (mapcar
+                  #'omnigent-conversation--markdown-table-cell
+                  (car row)))
+                (let ((column 0))
+                  (dolist (cell (car row))
+                    (aset
+                     widths
+                     column
+                     (max (aref widths column) (nth 2 cell)))
+                    (cl-incf column))))
+              (put-text-property
+               rule-start rule-end 'display
+               (concat
+                "+"
+                (mapconcat (lambda (width)
+                             (make-string (+ width 2) ?-))
+                           widths
+                           "+")
+                "+"))
+              (dolist (row rows)
+                (let ((pipes (cdr row))
+                      (column 0)
+                      padding)
+                  (dolist (cell (car row))
+                    (let* ((extra
+                            (- (aref widths column) (nth 2 cell)))
+                           (left
+                            (pcase (nth column alignments)
+                              ('r extra)
+                              ('c (/ extra 2))
+                              (_ 0))))
+                      (put-text-property
+                       (car pipes) (nth 0 cell) 'display
+                       (concat
+                        padding
+                        (if padding
+                            " | "
+                          "| ")
+                        (make-string left ?\s)))
+                      (setq padding (make-string (- extra left) ?\s))
+                      (put-text-property
+                       (nth 1 cell)
+                       (cadr pipes)
+                       'invisible
+                       'markdown-markup)
+                      (pop pipes)
+                      (cl-incf column)))
+                  (put-text-property
+                   (car pipes)
+                   (1+ (car pipes))
+                   'display
+                   (concat padding " |")))))))))))
+
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
   (let ((text (buffer-substring-no-properties begin end)))
@@ -1699,6 +1837,8 @@ Signal an error if point is not in a foldable block."
                  omnigent-conversation--markdown-link-map
                markdown-mode-mouse-map)))
         (font-lock-ensure))
+      (when hide
+        (omnigent-conversation--markdown-align-tables))
       (unless hide
         (remove-text-properties
          (point-min) (point-max) '(invisible nil)))

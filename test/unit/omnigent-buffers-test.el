@@ -2917,6 +2917,49 @@
          begin (point-max))
         "**draft** more")))))
 
+(ert-deftest omnigent-conversation-markdown-aligns-rendered-tables ()
+  "Align visible cell text while keeping the Markdown source and links."
+  (let ((source
+         (concat
+          "| **A** | N |\n"
+          "| --- | ---: |\n"
+          "| [Long](https://example.org) | 12 |\n"
+          "| x\\|y | 3 |\n\n"
+          "```text\n| A | B |\n| --- | --- |\n```\n")))
+    (dolist (hide '(nil t))
+      (with-temp-buffer
+        (insert source)
+        (omnigent-conversation--markdown-apply
+         (point-min) (point-max) hide)
+        (should
+         (equal
+          (buffer-substring-no-properties
+           (point-min) (point-max))
+          source))
+        (goto-char (point-min))
+        (should
+         (equal (get-text-property (point) 'display) (and hide "| ")))
+        (search-forward "| N")
+        (should
+         (equal
+          (get-text-property (- (point) 3) 'display)
+          (and hide "    |  ")))
+        (forward-line 1)
+        (should
+         (equal
+          (get-text-property (point) 'display)
+          (and hide "+------+----+")))
+        (search-forward "Long")
+        (when hide
+          (should
+           (eq
+            (get-text-property (1- (point)) 'keymap)
+            omnigent-conversation--markdown-link-map)))
+        (search-forward "x\\|y")
+        (should-not (get-text-property (- (point) 2) 'display))
+        (search-forward "```text\n")
+        (should-not (get-text-property (point) 'display))))))
+
 (ert-deftest
     omnigent-conversation-markdown-colon-prose-is-not-metadata
     ()
