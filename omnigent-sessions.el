@@ -137,7 +137,8 @@
   "Hook called with a newly created session alist so a frontend can open it.")
 (defvar omnigent-sessions--refresh-number 0)
 (defvar omnigent-sessions--buffers nil)
-(defvar omnigent-sessions--revision 0)
+(defvar omnigent-sessions--refresh-live-rows nil
+  "WebSocket rows seen during the current root refresh, with nil for removals.")
 
 (defvar omnigent-sessions--children (make-hash-table :test 'equal)
   "Map parent IDs to cached child rows.")
@@ -427,66 +428,79 @@ Replace the cache atomically so an interrupted write leaves the old data."
           (delete-file temporary))))))
 
 (defun omnigent-sessions--refreshed
-    (number revision status body &optional cache-key)
-  "Apply list BODY for refresh NUMBER and REVISION when STATUS succeeds.
+    (number status body &optional cache-key)
+  "Apply list BODY for refresh NUMBER when STATUS succeeds.
 Save the response under CACHE-KEY when supplied."
   (when (= number omnigent-sessions--refresh-number)
-    (cond
-     ((not (omnigent-transport-success-p status))
-      (when (and omnigent-sessions--restored-cache-key
-                 (memq status '(401 403)))
-        (setq
-         omnigent-sessions nil
-         omnigent-sessions-truncated nil
-         omnigent-sessions--restored-cache-key nil)
-        (omnigent-session-render))
-      (omnigent-sessions--error "List sessions" status body))
-     ((/= revision omnigent-sessions--revision)
-      (omnigent-sessions-refresh))
-     ((not (omnigent-sessions--rows-p body 'data 'id))
-      (omnigent-sessions--error "List sessions" nil
-                                "Invalid session list response"))
-     (t
-      (when cache-key
-        (omnigent-sessions--save-cache cache-key body))
-      (setq omnigent-sessions--restored-cache-key nil)
-      (let ((rows (append (alist-get 'data body) nil)))
-        (dolist (entry omnigent-sessions--buffers)
-          (when (and (buffer-live-p (cdr entry))
-                     (not
-                      (cl-find
-                       (car entry)
-                       rows
-                       :key (lambda (row) (alist-get 'id row))
-                       :test #'equal)))
-            (when-let* ((old
-                         (cl-find
-                          (car entry)
-                          omnigent-sessions
-                          :key
-                          (lambda (row) (alist-get 'id row))
-                          :test #'equal)))
-              (push old rows))))
-        (setq omnigent-sessions
-              (cl-remove-if
-               (lambda (row)
-                 (alist-get 'parent_session_id row))
-               rows)))
-      (setq omnigent-sessions-truncated
-            (eq (alist-get 'has_more body) t))
-      (setq omnigent-sessions--project-more
-            (make-hash-table :test 'equal))
-      (omnigent-sessions-refresh-projects)
-      (run-hooks 'omnigent-sessions-change-hook)
-      (omnigent-sessions--check-project-more 'unassigned "")
-      (dolist (project omnigent-sessions-projects)
-        (omnigent-sessions--check-project-more
-         (alist-get 'id project) (alist-get 'name project)))
-      (maphash
-       (lambda (key entry)
-         (when (> (car entry) 0)
-           (omnigent-sessions-fetch-project key (car entry))))
-       omnigent-sessions--project-lists)))))
+    (let ((live-rows omnigent-sessions--refresh-live-rows))
+      (setq omnigent-sessions--refresh-live-rows nil)
+      (cond
+       ((not (omnigent-transport-success-p status))
+        (when (and omnigent-sessions--restored-cache-key
+                   (memq status '(401 403)))
+          (setq
+           omnigent-sessions nil
+           omnigent-sessions-truncated nil
+           omnigent-sessions--restored-cache-key nil)
+          (omnigent-session-render))
+        (omnigent-sessions--error "List sessions" status body))
+       ((not (omnigent-sessions--rows-p body 'data 'id))
+        (omnigent-sessions--error "List sessions" nil
+                                  "Invalid session list response"))
+       (t
+        (setq omnigent-sessions--restored-cache-key nil)
+        (let ((rows (append (alist-get 'data body) nil)))
+          (when live-rows
+            (setq rows
+                  (delq
+                   nil
+                   (mapcar
+                    (lambda (row)
+                      (gethash (alist-get 'id row) live-rows row))
+                    rows))))
+          (when cache-key
+            (omnigent-sessions--save-cache
+             cache-key
+             (cons
+              (cons 'data (vconcat rows))
+              (assq-delete-all 'data (copy-sequence body)))))
+          (dolist (entry omnigent-sessions--buffers)
+            (when (and (buffer-live-p (cdr entry))
+                       (not
+                        (cl-find
+                         (car entry)
+                         rows
+                         :key
+                         (lambda (row) (alist-get 'id row))
+                         :test #'equal)))
+              (when-let* ((old
+                           (cl-find
+                            (car entry)
+                            omnigent-sessions
+                            :key
+                            (lambda (row) (alist-get 'id row))
+                            :test #'equal)))
+                (push old rows))))
+          (setq omnigent-sessions
+                (cl-remove-if
+                 (lambda (row)
+                   (alist-get 'parent_session_id row))
+                 rows)))
+        (setq omnigent-sessions-truncated
+              (eq (alist-get 'has_more body) t))
+        (setq omnigent-sessions--project-more
+              (make-hash-table :test 'equal))
+        (omnigent-sessions-refresh-projects)
+        (run-hooks 'omnigent-sessions-change-hook)
+        (omnigent-sessions--check-project-more 'unassigned "")
+        (dolist (project omnigent-sessions-projects)
+          (omnigent-sessions--check-project-more
+           (alist-get 'id project) (alist-get 'name project)))
+        (maphash
+         (lambda (key entry)
+           (when (> (car entry) 0)
+             (omnigent-sessions-fetch-project key (car entry))))
+         omnigent-sessions--project-lists))))))
 
 (defun omnigent-sessions--frame (frame)
   "Apply session update FRAME and notify the session hooks.
@@ -506,6 +520,8 @@ Refresh the list if FRAME contains a session that is not in the list."
                  :test #'equal)))
           (unless (alist-get
                    'omnigent.side_chat (alist-get 'labels item))
+            (when omnigent-sessions--refresh-live-rows
+              (puthash id item omnigent-sessions--refresh-live-rows))
             (cond
              (parent
               (when (or (omnigent-sessions-buffer parent)
@@ -526,6 +542,8 @@ Refresh the list if FRAME contains a session that is not in the list."
      ((equal type "removed")
       (let ((ids (append (alist-get 'ids frame) nil)))
         (dolist (id ids)
+          (when omnigent-sessions--refresh-live-rows
+            (puthash id nil omnigent-sessions--refresh-live-rows))
           (remhash id omnigent-sessions--child-requests)
           (remhash id omnigent-sessions--children))
         (maphash
@@ -541,8 +559,6 @@ Refresh the list if FRAME contains a session that is not in the list."
                (lambda (row)
                  (member (alist-get 'id row) ids))
                omnigent-sessions)))))
-    (when (member type '("snapshot" "changed" "removed"))
-      (cl-incf omnigent-sessions--revision))
     (run-hook-with-args 'omnigent-sessions-frame-hook frame)
     (unless (equal type "heartbeat")
       (run-hooks 'omnigent-sessions-change-hook))
@@ -818,6 +834,7 @@ Pass the status and response body to CALLBACK when supplied."
 (defun omnigent-sessions-reset ()
   "Forget state from the current server."
   (cl-incf omnigent-sessions--refresh-number)
+  (setq omnigent-sessions--refresh-live-rows nil)
   (clrhash omnigent-sessions--children)
   (clrhash omnigent-sessions--child-requests)
   (setq omnigent-sessions--watched-ids nil)

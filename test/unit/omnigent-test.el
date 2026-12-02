@@ -40,7 +40,6 @@
         (omnigent-sessions--cache-enabled nil)
         (omnigent-sessions--restored-cache-key nil)
         (omnigent-sessions--refresh-number 0)
-        (omnigent-sessions--revision 0)
         (omnigent-sessions-change-hook nil)
         (token "first-account")
         response)

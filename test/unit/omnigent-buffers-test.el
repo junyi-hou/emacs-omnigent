@@ -151,9 +151,7 @@
                        (should (= limit 1))
                        (setq callback fn))))
             (omnigent-sessions--refreshed
-             omnigent-sessions--refresh-number
-             omnigent-sessions--revision
-             200
+             omnigent-sessions--refresh-number 200
              '((data . [((id . "a") (title . "First"))])
                (has_more . t)))
             (should callback)
@@ -550,8 +548,7 @@
     (let ((omnigent-sessions
            '(((id . "conv_test") (status . "idle"))))
           (omnigent-sessions--buffers
-           (list (cons "conv_test" (current-buffer))))
-          (omnigent-sessions--revision 0))
+           (list (cons "conv_test" (current-buffer)))))
       (omnigent-conversation--event
        "session.status"
        '((status . "running") (response_id . "turn")))
@@ -1519,7 +1516,6 @@
           (omnigent-sessions--project-lists
            (make-hash-table :test 'equal))
           (omnigent-sessions--refresh-number 0)
-          (omnigent-sessions--revision 0)
           (omnigent-sessions-change-hook '(omnigent-session-render))
           opened
           rest-response)

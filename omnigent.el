@@ -440,8 +440,9 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
   "Request the root session list asynchronously.
 Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
   (interactive)
-  (let ((number (cl-incf omnigent-sessions--refresh-number))
-        (revision omnigent-sessions--revision))
+  (let ((number (cl-incf omnigent-sessions--refresh-number)))
+    (setq omnigent-sessions--refresh-live-rows
+          (make-hash-table :test 'equal))
     (if omnigent-sessions--cache-enabled
         (let* ((headers
                 (if omnigent-sessions--initial-list-headers
@@ -459,12 +460,10 @@ Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
             (omnigent-session-render))
           (omnigent-transport-list-sessions
            (lambda (status body)
-             (omnigent-sessions--refreshed
-              number revision status body key))
+             (omnigent-sessions--refreshed number status body key))
            nil nil headers))
       (omnigent-transport-list-sessions
-       (apply-partially #'omnigent-sessions--refreshed
-                        number revision)))))
+       (apply-partially #'omnigent-sessions--refreshed number)))))
 
 (defvar omnigent--create-draft nil
   "Current creation draft as a cons of server generation and fields.")
