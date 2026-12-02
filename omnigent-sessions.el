@@ -38,7 +38,11 @@
 (defun omnigent-sessions-visible ()
   "Return global session rows with project fetches applied."
   (if (= 0 (hash-table-count omnigent-sessions--project-lists))
-      omnigent-sessions
+      (if omnigent-fetch-archived-sessions
+          omnigent-sessions
+        (seq-remove
+         (lambda (row) (eq (alist-get 'archived row) t))
+         omnigent-sessions))
     (let (rows)
       (maphash
        (lambda (_key entry)
@@ -667,9 +671,9 @@ Signal a user error if ID already has a different live buffer or the
        (omnigent-sessions--error "Delete project" status body)
        (omnigent-sessions-refresh)))))
 
-(defun omnigent-sessions-refresh-projects ()
-  "Fetch details for projects represented in the global session list."
-  (dolist (session omnigent-sessions)
+(defun omnigent-sessions-refresh-projects (&optional sessions)
+  "Fetch project details for SESSIONS or the global session list."
+  (dolist (session (or sessions omnigent-sessions))
     (let ((id (alist-get 'project_id session)))
       (when (and (stringp id)
                  (not
@@ -714,6 +718,111 @@ Signal a user error if ID already has a different live buffer or the
                   (append
                    omnigent-sessions--project-catalog nil))))))))
 
+(defun omnigent-sessions--confirmed-row (id fields &optional insert)
+  "Apply confirmed FIELDS to ID. With INSERT, add a missing root row.
+Remove ID when FIELDS is nil. Return the affected root project keys."
+  (let* ((old
+          (or (omnigent-sessions-row id)
+              (cl-find
+               id
+               omnigent-sessions
+               :key (lambda (entry) (alist-get 'id entry))
+               :test #'equal)))
+         (row
+          (and fields (omnigent-sessions--merge-child old fields)))
+         (parent (alist-get 'parent_session_id (or row old)))
+         (source
+          (and old (not parent) (omnigent-sessions-project-key old)))
+         (target
+          (and row (not parent) (omnigent-sessions-project-key row)))
+         (visible
+          (and row
+               (or omnigent-fetch-archived-sessions
+                   (not (eq (alist-get 'archived row) t)))))
+         (projects (delete-dups (delq nil (list source target)))))
+    ;; A root response started before this write may still contain the old row.
+    (cl-incf omnigent-sessions--refresh-number)
+    (if parent
+        (omnigent-sessions--child-change parent id row)
+      (let ((roots
+             (cl-remove
+              id
+              omnigent-sessions
+              :key (lambda (entry) (alist-get 'id entry))
+              :test #'equal)))
+        (setq omnigent-sessions
+              (if (and row (or old insert))
+                  (cons row roots)
+                roots)))
+      (dolist (project projects)
+        (when-let* ((entry
+                     (gethash
+                      project omnigent-sessions--project-lists))
+                    (rows (cadr entry)))
+          (let ((remaining
+                 (cl-remove
+                  id
+                  (append rows nil)
+                  :key
+                  (lambda (entry) (alist-get 'id entry))
+                  :test #'equal)))
+            (puthash
+             project
+             (list
+              (car entry)
+              (or (if (and visible (equal project target))
+                      (cons row remaining)
+                    remaining)
+                  [])
+              (nth 2 entry))
+             omnigent-sessions--project-lists)))))
+    (unless fields
+      (remhash id omnigent-sessions--children)
+      (remhash id omnigent-sessions--child-requests))
+    (omnigent-session-render)
+    projects))
+
+(defun omnigent-sessions--refresh-affected-projects (projects)
+  "Refetch loaded pages for the affected PROJECTS."
+  (dolist (project projects)
+    (when (stringp project)
+      (omnigent-sessions-refresh-projects
+       (list `((project_id . ,project)))))
+    (when-let* ((entry
+                 (gethash project omnigent-sessions--project-lists))
+                ((> (car entry) 0)))
+      (omnigent-sessions-fetch-project project (car entry)))))
+
+(defun omnigent-sessions--confirmed-fields (id fields body)
+  "Merge confirmed fields from BODY with requested FIELDS for ID."
+  (if (and (listp body) (equal (alist-get 'id body) id))
+      (omnigent-sessions--merge-child
+       fields
+       (seq-remove
+        (lambda (field)
+          (memq
+           (car field) '(items pending_inputs pending_elicitations)))
+        body))
+    fields))
+
+(defun omnigent-sessions-rename (id title callback)
+  "Rename ID to TITLE and deliver the server result to CALLBACK."
+  (omnigent-transport--request
+   id "PATCH" (omnigent-transport--session-path id)
+   (lambda (status body)
+     (unwind-protect
+         (when (omnigent-transport-success-p status)
+           (let ((fields
+                  (omnigent-sessions--confirmed-fields
+                   id `((title . ,title)) body)))
+             (omnigent-sessions--confirmed-row
+              id
+              (seq-filter
+               (lambda (field) (memq (car field) '(title updated_at)))
+               fields))))
+       (funcall callback status body)))
+   `(("title" . ,title))))
+
 (defun omnigent-sessions-move (id project-id &optional callback)
   "Move ID to PROJECT-ID.  An empty string unassigns it.
 Pass the status and response body to CALLBACK when supplied."
@@ -722,7 +831,17 @@ Pass the status and response body to CALLBACK when supplied."
    (lambda (status body)
      (unwind-protect
          (when (omnigent-transport-success-p status)
-           (omnigent-sessions-refresh))
+           (omnigent-sessions--refresh-affected-projects
+            (omnigent-sessions--confirmed-row
+             id
+             (omnigent-sessions--confirmed-fields
+              id
+              `((id . ,id)
+                (project_id
+                 .
+                 ,(unless (string-empty-p project-id)
+                    project-id)))
+              body))))
        (if callback
            (funcall callback status body)
          (unless (omnigent-transport-success-p status)
@@ -1364,26 +1483,25 @@ HOST-ID is the requested ID of a new managed sandbox host."
     session))
 
 (defun omnigent-sessions--created (status session)
-  "Grow the fetch limit, refresh, and open SESSION after creation STATUS."
-  (let ((success (omnigent-transport-success-p status))
-        (valid
-         (and (listp session) (stringp (alist-get 'id session)))))
-    (when (and success
-               valid
-               (< omnigent-transport-session-limit 1000))
+  "Apply the confirmed creation result and open SESSION after STATUS."
+  (cond
+   ((not (omnigent-transport-success-p status))
+    (omnigent-sessions--error "Create session" status session))
+   ((not (and (listp session) (stringp (alist-get 'id session))))
+    (omnigent-sessions--error "Create session" nil
+                              "Invalid created session response"))
+   (t
+    (when (< omnigent-transport-session-limit 1000)
       (setq omnigent-transport-session-limit
             (1+ (max 1 omnigent-transport-session-limit))))
     (unwind-protect
-        (omnigent-sessions-refresh)
-      (cond
-       ((not success)
-        (omnigent-sessions--error "Create session" status session))
-       ((not valid)
-        (omnigent-sessions--error "Create session" nil
-                                  "Invalid created session response"))
-       (omnigent-sessions-open-hook
-        (run-hook-with-args 'omnigent-sessions-open-hook session))
-       (t
+        (let ((id (alist-get 'id session)))
+          (omnigent-sessions--refresh-affected-projects
+           (omnigent-sessions--confirmed-row
+            id (omnigent-sessions--confirmed-fields id nil session)
+            t)))
+      (if omnigent-sessions-open-hook
+          (run-hook-with-args 'omnigent-sessions-open-hook session)
         (message
          "Session created; conversation view is not available yet"))))))
 
@@ -1454,23 +1572,28 @@ The source session must have a connected runner."
                  `(("runner_id" . ,runner))))))))))))))
 
 (defun omnigent-sessions--mutate-ordered (order mutate callback)
-  "Call MUTATE on each ID in ORDER, then refresh and call CALLBACK.
-Stop at the first failure and pass its status and body to CALLBACK."
-  (let ((session (pop order)))
-    (funcall mutate
-             session
-             (lambda (status body)
-               (if (and order (omnigent-transport-success-p status))
-                   (omnigent-sessions--mutate-ordered
-                    order mutate callback)
-                 (unwind-protect
-                     (omnigent-sessions-refresh)
-                   (funcall callback status body)))))))
+  "Call MUTATE on each ID in ORDER and pass the final result to CALLBACK.
+Stop at the first failure. Refresh projects affected by confirmed writes."
+  (let (projects)
+    (cl-labels
+     ((next
+       (remaining)
+       (funcall mutate
+                (car remaining)
+                (lambda (status body &optional affected-projects)
+                  (setq projects (append affected-projects projects))
+                  (if (and (cdr remaining)
+                           (omnigent-transport-success-p status))
+                      (next (cdr remaining))
+                    (unwind-protect
+                        (omnigent-sessions--refresh-affected-projects
+                         (delete-dups projects))
+                      (funcall callback status body)))))))
+     (next order))))
 
 (defun omnigent-sessions--mutate-subtree
-    (id mutate close callback &optional prepare)
+    (id mutate callback &optional prepare)
   "Discover ID's subtree, then call MUTATE on each ID, descendants first.
-When CLOSE is non-nil, close each successfully updated conversation.
 Pass the first failure or the selected session's result to CALLBACK.
 When PREPARE is supplied, pass it the ordered IDs and write continuation."
   (let ((pending (list id))
@@ -1480,18 +1603,7 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
     (cl-labels
      ((write-next
        ()
-       (omnigent-sessions--mutate-ordered
-        order
-        (lambda (session done)
-          (funcall mutate
-                   session
-                   (lambda (status body)
-                     (when (and close
-                                (omnigent-transport-success-p status))
-                       (omnigent-sessions--close-conversation
-                        session))
-                     (funcall done status body))))
-        callback))
+       (omnigent-sessions--mutate-ordered order mutate callback))
       (read-next
        ()
        (if pending
@@ -1529,6 +1641,30 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
               (read-next)))))
         (car cursors))))
      (read-next))))
+
+(defun omnigent-sessions--write-archive (id archived done)
+  "Write ARCHIVED for ID, update its row, and pass the result to DONE."
+  (omnigent-transport-set-session-archived
+   id archived
+   (lambda (status body)
+     (let (projects)
+       (when (omnigent-transport-success-p status)
+         (setq projects
+               (omnigent-sessions--confirmed-row
+                id
+                (omnigent-sessions--confirmed-fields
+                 id
+                 `((id . ,id)
+                   (archived
+                    .
+                    ,(if archived
+                         t
+                       :json-false)))
+                 body)
+                (equal id (and (listp body) (alist-get 'id body)))))
+         (when archived
+           (omnigent-sessions--close-conversation id)))
+       (funcall done status body projects)))))
 
 (defun omnigent-sessions-toggle-archive (id callback &optional record)
   "Toggle ID's server archive state and apply it to all descendants.
@@ -1580,9 +1716,7 @@ as an alist of session IDs and archive booleans in descendant-first order."
           (omnigent-sessions--mutate-subtree
            id
            (lambda (session done)
-             (omnigent-transport-set-session-archived
-              session archived done))
-           archived
+             (omnigent-sessions--write-archive session archived done))
            (lambda (status body)
              (funcall
               callback
@@ -1599,14 +1733,8 @@ Pass the HTTP status and response body to CALLBACK."
   (omnigent-sessions--mutate-ordered
    states
    (lambda (entry done)
-     (let ((id (car entry))
-           (archived (eq (cdr entry) t)))
-       (omnigent-transport-set-session-archived
-        id archived
-        (lambda (status body)
-          (when (and archived (omnigent-transport-success-p status))
-            (omnigent-sessions--close-conversation id))
-          (funcall done status body)))))
+     (omnigent-sessions--write-archive
+      (car entry) (eq (cdr entry) t) done))
    callback))
 
 (defun omnigent-sessions-delete (id callback)
@@ -1614,7 +1742,21 @@ Pass the HTTP status and response body to CALLBACK."
 CALLBACK receives the HTTP status and response body.
 The caller must obtain confirmation first."
   (omnigent-sessions--mutate-subtree
-   id #'omnigent-transport-delete-session t callback))
+   id
+   (lambda (session done)
+     (omnigent-transport-delete-session
+      session
+      (lambda (status body)
+        (let (projects)
+          (when (omnigent-transport-success-p status)
+            (setq projects
+                  (omnigent-sessions--confirmed-row session nil))
+            (omnigent-sessions--close-conversation session)
+            (remhash session omnigent-session--pull-requests)
+            (remhash session omnigent-session--pull-requests-pending)
+            (remhash session omnigent-session--resource-checked))
+          (funcall done status body projects)))))
+   callback))
 
 ;;; Session list presentation
 

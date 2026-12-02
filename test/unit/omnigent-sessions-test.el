@@ -927,9 +927,10 @@
 (ert-deftest
     omnigent-sessions-create-includes-title-and-handles-result
     ()
-  "Send the selected agent and title; refresh on success and failure."
+  "Send the selected agent and title; apply the confirmed row on success."
   (dolist (status '(201 500))
-    (let ((omnigent-session-agent-overrides
+    (let ((omnigent-sessions nil)
+          (omnigent-session-agent-overrides
            '(("Agent" . ((title . "My session")))))
           (omnigent-sessions-open-hook nil)
           (omnigent-sessions-error-hook nil)
@@ -987,10 +988,15 @@
                  (if (= status 201)
                      session
                    '((detail . "Create denied"))))
-        (should (= refreshes 1))
+        (should (= refreshes 0))
         (if (= status 201)
             (progn
               (should (equal opened (list session)))
+              (should
+               (equal
+                (alist-get
+                 'title (omnigent-sessions-row "new"))
+                "My session"))
               (should-not errors))
           (should-not opened)
           (should
@@ -1168,7 +1174,7 @@
 (ert-deftest
     omnigent-sessions-toggle-archive-and-delete-forward-results
     ()
-  "Refresh before forwarding successful or failed archive and delete results."
+  "Forward successful and failed results without refreshing the root list."
   (dolist (operation '(archive delete))
     (dolist (status '(200 202 204 500 (:error (connection-failed))))
       (let ((refreshes 0)
@@ -1191,7 +1197,7 @@
                    (lambda () (cl-incf refreshes))))
           (let ((on-result
                  (lambda (result-status result-body)
-                   (should (= refreshes 1))
+                   (should (= refreshes 0))
                    (setq received (list result-status result-body)))))
             (if (eq operation 'archive)
                 (omnigent-sessions-toggle-archive "session" on-result)
@@ -1205,7 +1211,7 @@
           (should (= refreshes 0))
           (should-not received)
           (funcall callback status body)
-          (should (= refreshes 1))
+          (should (= refreshes 0))
           (should (equal (car received) status))
           (should (eq (cadr received) body)))))))
 
@@ -1538,7 +1544,8 @@
 
 (ert-deftest omnigent-sessions-create-waits-for-async-choices ()
   "Return between requests and prompt only after each required response arrives."
-  (let ((omnigent-sessions-open-hook nil)
+  (let ((omnigent-sessions nil)
+        (omnigent-sessions-open-hook nil)
         requests
         callback
         opened
@@ -1603,7 +1610,8 @@
       (should (= refreshes 0))
       (funcall callback 201 '((id . "new")))
       (should (equal opened '((id . "new"))))
-      (should (= refreshes 1)))))
+      (should (omnigent-sessions-row "new"))
+      (should (= refreshes 0)))))
 
 (ert-deftest omnigent-sessions-workspace-completion-does-not-wait ()
   "Cache asynchronous directory results without duplicate requests or late UI updates."
@@ -1835,8 +1843,9 @@
                    (funcall cb 200 '((archived . :json-false)))))
                 ((symbol-function 'omnigent-transport-delete-session)
                  (lambda (_id cb) (setq callback cb)))
-                ((symbol-function 'omnigent-sessions-refresh)
-                 (lambda () (error "Refresh failed"))))
+                ((symbol-function
+                  'omnigent-sessions--refresh-affected-projects)
+                 (lambda (_projects) (error "Refresh failed"))))
         (let ((on-result
                (lambda (status body)
                  (setq received (list status body)))))
@@ -1847,12 +1856,14 @@
            (funcall callback 202 '((queued . t))))
           '(error "Refresh failed")))
         (should (equal received '(202 ((queued . t))))))))
-  (let ((omnigent-sessions-open-hook nil)
+  (let ((omnigent-sessions nil)
+        (omnigent-sessions-open-hook nil)
         opened)
     (setq omnigent-sessions-open-hook
           (list (lambda (session) (setq opened session))))
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh)
-               (lambda () (error "Refresh failed"))))
+    (cl-letf (((symbol-function
+                'omnigent-sessions--refresh-affected-projects)
+               (lambda (_projects) (error "Refresh failed"))))
       (should
        (equal
         (should-error
@@ -1861,19 +1872,21 @@
       (should (equal opened '((id . "new")))))))
 
 (ert-deftest omnigent-sessions-create-grows-limit-before-refresh ()
-  "Fetch one more session after a valid create response, up to 1000."
-  (let ((omnigent-transport-session-limit 998)
+  "Increase the root limit after valid creation, up to 1000."
+  (let ((omnigent-sessions nil)
+        (omnigent-transport-session-limit 998)
         (omnigent-sessions-open-hook (list #'ignore))
         (omnigent-sessions-error-hook nil)
         limits)
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh)
-               (lambda ()
+    (cl-letf (((symbol-function
+                'omnigent-sessions--refresh-affected-projects)
+               (lambda (_projects)
                  (push omnigent-transport-session-limit limits))))
       (omnigent-sessions--created 403 nil)
       (omnigent-sessions--created 201 nil)
       (dotimes (_ 3)
         (omnigent-sessions--created 201 '((id . "new"))))
-      (should (equal (nreverse limits) '(998 998 999 1000 1000))))))
+      (should (equal (nreverse limits) '(999 1000 1000))))))
 
 (ert-deftest omnigent-sessions-errors-retain-server-details ()
   "Retain server details when list, agent, and creation handlers report errors."
@@ -2336,3 +2349,56 @@
               "configured-profile"))
             (should-not (assoc "host_id" payload))
             (should-not (assoc "workspace" payload))))))))
+
+(ert-deftest
+    omnigent-sessions-confirmed-move-updates-only-affected-projects
+    ()
+  "Move the confirmed row between loaded projects without a root list request."
+  (let* ((row
+          '((id . "one") (title . "Before") (project_id . "source")))
+         (omnigent-sessions (list row '((id . "unrelated"))))
+         (omnigent-sessions--project-lists
+          (make-hash-table :test 'equal))
+         (omnigent-sessions--missing-projects
+          (make-hash-table :test 'equal))
+         (omnigent-sessions--refresh-number 0)
+         confirm
+         projects)
+    (puthash
+     "source"
+     (list 20 (list row) nil)
+     omnigent-sessions--project-lists)
+    (puthash
+     "target" (list 20 [] nil) omnigent-sessions--project-lists)
+    (puthash
+     "unrelated" (list 20 [] nil) omnigent-sessions--project-lists)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method _path callback &optional _data)
+                 (setq confirm callback)))
+              ((symbol-function 'omnigent-sessions-refresh)
+               (lambda () (ert-fail "Unexpected root list request")))
+              ((symbol-function 'omnigent-sessions-fetch-project)
+               (lambda (key _limit) (push key projects)))
+              ((symbol-function 'omnigent-sessions-refresh-projects)
+               #'ignore)
+              ((symbol-function 'omnigent-session-render) #'ignore))
+      (omnigent-sessions-move "one" "target")
+      (should
+       (equal
+        (alist-get
+         'project_id (omnigent-sessions-row "one"))
+        "source"))
+      (funcall confirm
+               200
+               '((id . "one")
+                 (project_id . "target")
+                 (title . "Confirmed")))
+      (should (equal (sort projects #'string<) '("source" "target")))
+      (should
+       (equal
+        (alist-get 'title (omnigent-sessions-row "one")) "Confirmed"))
+      (should
+       (equal
+        (cadr
+         (gethash "source" omnigent-sessions--project-lists))
+        [])))))
