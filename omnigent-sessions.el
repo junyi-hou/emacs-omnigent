@@ -492,7 +492,8 @@ Save the response under CACHE-KEY when supplied."
   "Apply session update FRAME and notify the session hooks.
 Refresh the list if FRAME contains a session that is not in the list."
   (let ((type (alist-get 'type frame))
-        unknown)
+        unknown
+        child-parents)
     (cond
      ((member type '("snapshot" "changed"))
       (dolist (item (append (alist-get 'items frame) nil))
@@ -510,6 +511,16 @@ Refresh the list if FRAME contains a session that is not in the list."
              (parent
               (when (or (omnigent-sessions-buffer parent)
                         (omnigent-sessions-buffer id))
+                (when (and (equal type "changed")
+                           (omnigent-sessions-buffer parent)
+                           (not
+                            (cl-find
+                             id
+                             (omnigent-sessions-children parent)
+                             :key
+                             (lambda (row) (alist-get 'id row))
+                             :test #'equal)))
+                  (cl-pushnew parent child-parents :test #'equal))
                 (omnigent-sessions--child-change parent id item)))
              (old
               (setq omnigent-sessions
@@ -546,6 +557,8 @@ Refresh the list if FRAME contains a session that is not in the list."
     (run-hook-with-args 'omnigent-sessions-frame-hook frame)
     (unless (equal type "heartbeat")
       (run-hooks 'omnigent-sessions-change-hook))
+    (dolist (parent child-parents)
+      (omnigent-sessions-refresh-children parent))
     (when unknown
       (omnigent-sessions-refresh))))
 

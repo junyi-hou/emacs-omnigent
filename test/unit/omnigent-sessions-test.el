@@ -2184,6 +2184,51 @@
            (equal (mapcar #'car child-requests) pr-requests)))))))
 
 (ert-deftest
+    omnigent-sessions-unknown-websocket-children-refresh-parent-once
+    ()
+  "Refresh a parent once for unknown children and patch known child rows."
+  (let ((omnigent-sessions nil)
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--revision 0)
+        (omnigent-sessions-change-hook nil)
+        (omnigent-sessions-frame-hook nil)
+        requests)
+    (with-temp-buffer
+      (setq omnigent-sessions--buffers
+            (list (cons "parent" (current-buffer))))
+      (puthash
+       "parent" '(((id . "known"))) omnigent-sessions--children)
+      (cl-letf (((symbol-function 'omnigent-sessions-refresh-children)
+                 (lambda (id) (push id requests))))
+        (omnigent-sessions--frame
+         '((type . "snapshot")
+           (items . [((id . "a") (parent_session_id . "parent"))])))
+        (should-not requests)
+        (omnigent-sessions--frame
+         '((type . "changed")
+           (items
+            .
+            [((id . "known")
+              (parent_session_id . "parent") (status . "running"))])))
+        (should-not requests)
+        (should
+         (equal
+          (alist-get
+           'status (omnigent-sessions-row "known"))
+          "running"))
+        (omnigent-sessions--frame
+         '((type . "changed")
+           (items
+            .
+            [((id . "a") (parent_session_id . "parent"))
+             ((id . "b") (parent_session_id . "parent"))
+             ((id . "c") (parent_session_id . "closed"))])))
+        (should (equal requests '("parent")))))))
+
+(ert-deftest
     omnigent-sessions-child-refresh-pages-and-drops-closed-requests
     ()
   "Reconcile child pages and watch only children needed by open conversations."
