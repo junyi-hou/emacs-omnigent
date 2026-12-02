@@ -28,13 +28,12 @@
   "Session ID for the current diff buffer.")
 
 (defun omnigent--start ()
-  "Load server data and open the session list after connection."
+  "Load server data and show the session list if enabled."
   (unless omnigent-sessions-updates
-    (omnigent-sessions-start
-     (lambda ()
-       (when (and omnigent-open-session-list-on-connect
-                  (not (get-buffer-window "*omnigent-sessions*")))
-         (omnigent-session-list)))))
+    (when (and omnigent-open-session-list-on-connect
+               (not (get-buffer-window "*omnigent-sessions*")))
+      (omnigent-session-list))
+    (omnigent-sessions-start))
   (unless omnigent--idle-timer
     (setq omnigent--idle-timer
           (run-with-idle-timer 10 t #'omnigent-sessions-refresh))))
