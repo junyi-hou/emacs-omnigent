@@ -2119,6 +2119,70 @@
         (should
          (equal default (and (equal host "host-a") "/original")))))))
 
+(ert-deftest omnigent-sessions-turn-end-refreshes-only-session-tree ()
+  "Refresh metadata and discover descendant PRs without fetching the root list."
+  (let ((omnigent-sessions
+         '(((id . "parent") (title . "Old")) ((id . "other"))))
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        (omnigent-session--resource-checked
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-updates nil)
+        metadata-callback
+        child-requests
+        pr-requests)
+    (with-temp-buffer
+      (let ((omnigent-sessions--buffers
+             (list (cons "parent" (current-buffer)))))
+        (cl-letf (((symbol-function 'omnigent-transport--request)
+                   (lambda (id method path callback)
+                     (should (equal id "parent"))
+                     (should (equal method "GET"))
+                     (should
+                      (equal
+                       path
+                       "/v1/sessions/parent?include_items=false"))
+                     (setq metadata-callback callback)))
+                  ((symbol-function
+                    'omnigent-transport-list-child-sessions)
+                   (lambda (id callback &optional _after)
+                     (push (cons id callback) child-requests)))
+                  ((symbol-function
+                    'omnigent-session--refresh-pull-requests)
+                   (lambda (id) (push id pr-requests)))
+                  ((symbol-function 'omnigent-session-render)
+                   #'ignore))
+          (omnigent-sessions-refresh-after-turn "parent")
+          (should (equal pr-requests '("parent")))
+          (funcall metadata-callback
+                   200
+                   '((id . "parent") (title . "New")))
+          (should
+           (equal
+            (alist-get
+             'title (omnigent-sessions-row "parent"))
+            "New"))
+          (funcall (cdr (assoc "parent" child-requests))
+                   200
+                   '((data
+                      .
+                      [((id . "child")
+                        (parent_session_id . "parent"))])))
+          (funcall (cdr (assoc "child" child-requests))
+                   200
+                   '((data
+                      .
+                      [((id . "grandchild")
+                        (parent_session_id . "child"))])))
+          (should
+           (equal pr-requests '("grandchild" "child" "parent")))
+          (should
+           (equal (mapcar #'car child-requests) pr-requests)))))))
+
 (ert-deftest
     omnigent-sessions-child-refresh-pages-and-drops-closed-requests
     ()
