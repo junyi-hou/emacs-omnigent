@@ -189,30 +189,35 @@ Use the HTTP status when available, and always kill the response buffer."
       (when (buffer-live-p response-buffer)
         (kill-buffer response-buffer)))))
 
-(defun omnigent-transport--request
-    (session-id method path callback &optional data)
-  "Send METHOD to PATH and call CALLBACK with status and response body.
+(cl-defun
+ omnigent-transport--request
+ (session-id
+  method path callback &optional data (headers nil headers-p))
+ "Send METHOD to PATH and call CALLBACK with status and response body.
 
 SESSION-ID identifies the session, or nil for a general request.
 PATH is relative to `omnigent-server-url' and must start with `/'.  DATA,
-when non-nil, is JSON-encoded.  CALLBACK receives (STATUS BODY)."
-  (unless (string-prefix-p "/" path)
-    (error "Omnigent API path must start with /: %s" path))
-  (let* ((url-request-method method)
-         (url-request-extra-headers
-          (omnigent-transport--merge-headers
-           (when data
-             '(("Content-Type" . "application/json")))
-           (omnigent-transport--request-headers session-id)))
-         (url-request-data
+when non-nil, is JSON-encoded.  CALLBACK receives (STATUS BODY).
+Use HEADERS when supplied instead of resolving them again."
+ (unless (string-prefix-p "/" path)
+   (error "Omnigent API path must start with /: %s" path))
+ (let* ((url-request-method method)
+        (url-request-extra-headers
+         (omnigent-transport--merge-headers
           (when data
-            (encode-coding-string (json-encode data) 'utf-8))))
-    (url-retrieve
-     (omnigent-transport--url path)
-     #'omnigent-transport--url-callback
-     (list callback omnigent-transport--generation)
-     t
-     t)))
+            '(("Content-Type" . "application/json")))
+          (if headers-p
+              headers
+            (omnigent-transport--request-headers session-id))))
+        (url-request-data
+         (when data
+           (encode-coding-string (json-encode data) 'utf-8))))
+   (url-retrieve
+    (omnigent-transport--url path)
+    #'omnigent-transport--url-callback
+    (list callback omnigent-transport--generation)
+    t
+    t)))
 
 (defun omnigent-transport-request
     (method path callback &optional data)
@@ -278,22 +283,28 @@ only formats text; the caller decides how to present it."
    callback
    `((,field . ,mode))))
 
-(defun omnigent-transport-list-sessions
-    (callback &optional project limit)
-  "List sessions for CALLBACK, optionally scoped to PROJECT with LIMIT.
-An empty PROJECT string selects unassigned sessions."
-  (omnigent-transport-request
-   "GET"
-   (concat
-    (format
-     "/v1/sessions?limit=%d&include_archived=%s&sort_by=updated_at&order=desc"
-     (max 1 (min 1000 (or limit omnigent-transport-session-limit)))
-     (if omnigent-fetch-archived-sessions
-         "true"
-       "false"))
-    (when project
-      (concat "&project=" (url-hexify-string project))))
-   callback))
+(cl-defun
+ omnigent-transport-list-sessions
+ (callback &optional project limit (headers nil headers-p))
+ "List sessions for CALLBACK, optionally scoped to PROJECT with LIMIT.
+An empty PROJECT string selects unassigned sessions.
+Use HEADERS when supplied."
+ (let
+     ((path
+       (concat
+        (format
+         "/v1/sessions?limit=%d&include_archived=%s&sort_by=updated_at&order=desc"
+         (max 1
+              (min 1000 (or limit omnigent-transport-session-limit)))
+         (if omnigent-fetch-archived-sessions
+             "true"
+           "false"))
+        (when project
+          (concat "&project=" (url-hexify-string project))))))
+   (if headers-p
+       (omnigent-transport--request
+        nil "GET" path callback nil headers)
+     (omnigent-transport-request "GET" path callback))))
 
 (defun omnigent-transport-set-session-archived
     (session-id archived callback)

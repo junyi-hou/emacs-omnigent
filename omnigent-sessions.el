@@ -352,11 +352,94 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
         (alist-get key body))))
 
 
-(defun omnigent-sessions--refreshed (number revision status body)
-  "Apply list BODY for refresh NUMBER and REVISION when STATUS succeeds."
+(defvar omnigent-sessions--cache-enabled nil
+  "Whether an explicit server connection enables session list caching.")
+
+(defvar omnigent-sessions--initial-list-headers nil
+  "List containing the resolved headers for the initial session list request.")
+
+(defvar omnigent-sessions--restored-cache-key nil
+  "Fingerprint of the cached session list currently displayed, or nil.")
+
+(defun omnigent-sessions--cache-file ()
+  "Return the path to the last session list cache."
+  (expand-file-name "var/omnigent-sessions.eld" user-emacs-directory))
+
+(defun omnigent-sessions--cache-key (headers)
+  "Return the cache fingerprint for the current server and HEADERS."
+  (let ((print-length nil)
+        (print-level nil))
+    (secure-hash
+     'sha256
+     (prin1-to-string
+      (list
+       omnigent-server-url
+       omnigent-fetch-archived-sessions
+       omnigent-transport-session-limit
+       (sort (copy-sequence headers)
+             (lambda (a b) (string< (car a) (car b)))))))))
+
+(defun omnigent-sessions--restore-cache (key)
+  "Restore cached session rows if the cache matches KEY."
+  (condition-case nil
+      (with-temp-buffer
+        (insert-file-contents (omnigent-sessions--cache-file))
+        (let* ((read-circle nil)
+               (entry (read (current-buffer)))
+               (body (cadr entry)))
+          (when (and (equal (car entry) key)
+                     (omnigent-sessions--rows-p body 'data 'id))
+            (setq
+             omnigent-sessions
+             (cl-remove-if
+              (lambda (row)
+                (alist-get 'parent_session_id row))
+              (append (alist-get 'data body) nil))
+             omnigent-sessions-truncated (eq (alist-get 'has_more body) t)
+             omnigent-sessions--restored-cache-key key)
+            (omnigent-session-render))))
+    (error
+     nil)))
+
+(defun omnigent-sessions--save-cache (key body)
+  "Save the validated REST list BODY for KEY.
+Replace the cache atomically so an interrupted write leaves the old data."
+  (let* ((file (omnigent-sessions--cache-file))
+         (directory (file-name-directory file))
+         temporary)
+    (unwind-protect
+        (condition-case nil
+            (progn
+              (make-directory directory t)
+              (setq temporary
+                    (make-temp-file
+                     (expand-file-name ".omnigent-sessions-"
+                                       directory)))
+              (with-temp-file temporary
+                (let ((print-length nil)
+                      (print-level nil))
+                  (prin1 (list key body) (current-buffer))))
+              (rename-file temporary file t))
+          (file-error
+           nil))
+      (when (and temporary (file-exists-p temporary))
+        (ignore-errors
+          (delete-file temporary))))))
+
+(defun omnigent-sessions--refreshed
+    (number revision status body &optional cache-key)
+  "Apply list BODY for refresh NUMBER and REVISION when STATUS succeeds.
+Save the response under CACHE-KEY when supplied."
   (when (= number omnigent-sessions--refresh-number)
     (cond
      ((not (omnigent-transport-success-p status))
+      (when (and omnigent-sessions--restored-cache-key
+                 (memq status '(401 403)))
+        (setq
+         omnigent-sessions nil
+         omnigent-sessions-truncated nil
+         omnigent-sessions--restored-cache-key nil)
+        (omnigent-session-render))
       (omnigent-sessions--error "List sessions" status body))
      ((/= revision omnigent-sessions--revision)
       (omnigent-sessions-refresh))
@@ -364,6 +447,9 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
       (omnigent-sessions--error "List sessions" nil
                                 "Invalid session list response"))
      (t
+      (when cache-key
+        (omnigent-sessions--save-cache cache-key body))
+      (setq omnigent-sessions--restored-cache-key nil)
       (let ((rows (append (alist-get 'data body) nil)))
         (dolist (entry omnigent-sessions--buffers)
           (when (and (buffer-live-p (cdr entry))
@@ -748,6 +834,8 @@ Pass the status and response body to CALLBACK when supplied."
   (setq
    omnigent-sessions nil
    omnigent-sessions-truncated nil
+   omnigent-sessions--cache-enabled nil
+   omnigent-sessions--restored-cache-key nil
    omnigent-sessions-updates nil
    omnigent-sessions--buffers nil))
 
@@ -1716,6 +1804,9 @@ The caller must obtain confirmation first."
   "Render the session list and preserve point on the current row."
   (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
     (with-current-buffer buffer
+      (setq-local header-line-format
+                  (and omnigent-sessions--restored-cache-key
+                       "Cached sessions"))
       (let* ((resource
               (get-text-property
                (line-beginning-position) 'omnigent-session-resource))
