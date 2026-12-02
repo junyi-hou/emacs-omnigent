@@ -165,7 +165,7 @@ Configure this function when a runner is on a different host."
   :group 'omnigent)
 
 (defcustom omnigent-open-session-list-on-connect t
-  "When non-nil, open the session list after connecting to a server."
+  "When non-nil, show the session list when selecting a server."
   :type 'boolean
   :group 'omnigent)
 

@@ -751,21 +751,16 @@ Pass the status and response body to CALLBACK when supplied."
    omnigent-sessions-updates nil
    omnigent-sessions--buffers nil))
 
-(defun omnigent-sessions-start (&optional on-first-open)
-  "Start session updates and invoke ON-FIRST-OPEN after the first connection."
+(defun omnigent-sessions-start ()
+  "Fetch the session list and start live session updates."
+  (omnigent-sessions-refresh)
   (setq omnigent-sessions-updates
         (omnigent-transport-start-session-updates
          #'omnigent-sessions--frame
          (lambda (error)
            (omnigent-sessions--error "Session updates" error))
-         (lambda ()
-           (when on-first-open
-             (let ((callback on-first-open))
-               (setq on-first-open nil)
-               (funcall callback)))
-           (omnigent-sessions-refresh))))
-  (omnigent-sessions--watch)
-  (omnigent-sessions-refresh))
+         #'omnigent-sessions-refresh))
+  (omnigent-sessions--watch))
 
 (defun omnigent-sessions--filesystem-path
     (host-id path &optional after)

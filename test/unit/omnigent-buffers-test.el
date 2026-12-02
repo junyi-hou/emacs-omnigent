@@ -1509,29 +1509,48 @@
         (when (buffer-live-p buffer)
           (kill-buffer buffer))))))
 
-(ert-deftest omnigent-session-list-opens-on-first-connection ()
-  "Open the session list only after the first successful connection."
+(ert-deftest omnigent-session-list-opens-before-websocket ()
+  "Show the session list and load its REST rows before the WebSocket opens."
   (save-window-excursion
     (let ((omnigent-sessions-updates nil)
           (omnigent--idle-timer nil)
           (omnigent-open-session-list-on-connect t)
-          opened)
+          (omnigent-sessions nil)
+          (omnigent-sessions--project-lists
+           (make-hash-table :test 'equal))
+          (omnigent-sessions--refresh-number 0)
+          (omnigent-sessions--revision 0)
+          (omnigent-sessions-change-hook '(omnigent-session-render))
+          opened
+          rest-response)
       (unwind-protect
           (cl-letf (((symbol-function
                       'omnigent-transport-start-session-updates)
                      (lambda (_frame _error callback)
                        (setq opened callback)
                        'updates))
-                    ((symbol-function 'omnigent-sessions-refresh)
+                    ((symbol-function
+                      'omnigent-transport-list-sessions)
+                     (lambda (callback &rest _)
+                       (setq rest-response callback)))
+                    ((symbol-function
+                      'omnigent-session--refresh-resources)
                      #'ignore)
                     ((symbol-function
                       'omnigent-sessions-refresh-projects)
                      #'ignore)
                     ((symbol-function 'run-with-idle-timer) #'ignore))
             (omnigent--start)
-            (should-not (get-buffer-window "*omnigent-sessions*"))
-            (funcall opened)
             (should (get-buffer-window "*omnigent-sessions*"))
+            (funcall rest-response
+                     200
+                     '((data
+                        .
+                        [((id . "conv_initial")
+                          (title . "Initial session"))])))
+            (with-current-buffer "*omnigent-sessions*"
+              (should
+               (string-match-p "Initial session" (buffer-string))))
             (omnigent-session-list)
             (should-not (get-buffer-window "*omnigent-sessions*"))
             (funcall opened)

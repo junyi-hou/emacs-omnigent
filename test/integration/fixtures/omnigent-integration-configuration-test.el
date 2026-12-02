@@ -17,10 +17,6 @@
             (setq omnigent-open-session-list-on-connect auto-open)
             (omnigent-connect
              (omnigent-integration-run-server-url run))
-            (omnigent-integration--wait
-             (lambda ()
-               (omnigent-session-updates-connected
-                omnigent-sessions-updates)))
             (if auto-open
                 (should
                  (window-live-p
@@ -30,6 +26,10 @@
               (should
                (window-live-p
                 (get-buffer-window "*omnigent-sessions*"))))
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-session-updates-connected
+                omnigent-sessions-updates)))
             (omnigent-disconnect))
         (when omnigent-sessions-updates
           (omnigent-disconnect))))))
