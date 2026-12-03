@@ -21,7 +21,15 @@
 (require 'diff-mode)
 (require 'url-parse)
 
-(defvar omnigent--idle-timer nil)
+(defvar omnigent--refresh-timer nil
+  "Timer for the next automatic session list refresh.")
+
+(defun omnigent--reset-refresh-timer ()
+  "Schedule a session list refresh in 60 seconds."
+  (when (timerp omnigent--refresh-timer)
+    (cancel-timer omnigent--refresh-timer))
+  (setq omnigent--refresh-timer
+        (run-at-time 60 nil #'omnigent-sessions-refresh)))
 
 (defvar omnigent--changing-windows nil)
 (defvar-local omnigent--workspace-id nil
@@ -34,9 +42,8 @@
                (not (get-buffer-window "*omnigent-sessions*")))
       (omnigent-session-list))
     (omnigent-sessions-start))
-  (unless omnigent--idle-timer
-    (setq omnigent--idle-timer
-          (run-with-idle-timer 10 t #'omnigent-sessions-refresh))))
+  (unless omnigent--refresh-timer
+    (omnigent--reset-refresh-timer)))
 
 (defun omnigent--reset ()
   "Stop frontend timers and discard cached session resources."
@@ -45,10 +52,10 @@
       (setq
        omnigent-session--folded-projects nil
        omnigent-session--folded-sessions nil)))
-  (when (timerp omnigent--idle-timer)
-    (cancel-timer omnigent--idle-timer))
+  (when (timerp omnigent--refresh-timer)
+    (cancel-timer omnigent--refresh-timer))
   (setq
-   omnigent--idle-timer nil
+   omnigent--refresh-timer nil
    omnigent-session--visiting nil)
   (clrhash omnigent-session--last-visits)
   (omnigent-session--stop-resource-timer)
@@ -434,18 +441,44 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
       (message "Starting or reusing the local Omnigent server..."))))
 
 (defun omnigent-sessions-refresh ()
-  "Request the root session list asynchronously.
-Run `omnigent-sessions-change-hook' on success, or the error hook on failure."
+  "Request the root session list or queue a refresh behind the active request."
   (interactive)
-  (let ((number (cl-incf omnigent-sessions--refresh-number)))
-    (setq omnigent-sessions--refresh-live-rows
-          (make-hash-table :test 'equal))
-    (let ((key
-           (when omnigent-sessions--cache-enabled
-             (omnigent-sessions--cache-key))))
-      (omnigent-transport-list-sessions
-       (lambda (status body)
-         (omnigent-sessions--refreshed number status body key))))))
+  (when omnigent--refresh-timer
+    (omnigent--reset-refresh-timer))
+  (if omnigent-sessions--refresh-state
+      (setcdr omnigent-sessions--refresh-state t)
+    (let ((number (cl-incf omnigent-sessions--refresh-number))
+          started)
+      (setq
+       omnigent-sessions--refresh-state (cons number nil)
+       omnigent-sessions--refresh-live-rows (make-hash-table :test 'equal))
+      (unwind-protect
+          (progn
+            (omnigent--request-session-list number)
+            (setq started t))
+        (unless started
+          (omnigent--finish-session-list-refresh number))))))
+
+(defun omnigent--finish-session-list-refresh (number)
+  "Finish refresh NUMBER and start a queued refresh for the same server."
+  (when (eql number (car omnigent-sessions--refresh-state))
+    (let ((pending (cdr omnigent-sessions--refresh-state)))
+      (setq
+       omnigent-sessions--refresh-state nil
+       omnigent-sessions--refresh-live-rows nil)
+      (when pending
+        (omnigent-sessions-refresh)))))
+
+(defun omnigent--request-session-list (number)
+  "Send refresh NUMBER and apply its response."
+  (let ((key
+         (when omnigent-sessions--cache-enabled
+           (omnigent-sessions--cache-key))))
+    (omnigent-transport-list-sessions
+     (lambda (status body)
+       (unwind-protect
+           (omnigent-sessions--refreshed number status body key)
+         (omnigent--finish-session-list-refresh number))))))
 
 (defvar omnigent--create-draft nil
   "Current creation draft as a cons of server generation and fields.")

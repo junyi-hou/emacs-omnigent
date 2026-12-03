@@ -36,9 +36,9 @@ the visible folded ancestor. Stop using a child's cached count for that
 ancestor when its watch ends. Keep using updates for a child that remains
 watched because its own conversation is open. Truncate long titles rather
 than wrap lines, and keep the attention marker visible in narrow windows. Do not show a legend in the buffer. Use `g`
-for manual refresh.  Refresh once after Emacs has been idle for 10 seconds,
-even if the side window is hidden; stop the idle timer on disconnect. If
-refresh fails, report the failure and keep the existing rows, which may be
+for manual refresh. Use a 60-second timer to refresh the list, even if the side
+window is hidden. Reset the timer on each refresh and stop it on disconnect.
+If refresh fails, report the failure and keep the existing rows, which may be
 stale. If a project fetch reports more sessions, show `...` below that
 project’s session rows. `RET` opens the selected session's conversation buffer in the main
 window and keeps the session side window visible. Move point to the

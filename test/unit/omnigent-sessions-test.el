@@ -311,6 +311,7 @@
   (let ((omnigent-sessions nil)
         (omnigent-sessions-truncated nil)
         (omnigent-sessions--refresh-number 0)
+        (omnigent-sessions--refresh-state nil)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-open-hook nil)
         created
@@ -818,34 +819,40 @@
       (funcall opened)
       (should (= count 3)))))
 
-(ert-deftest omnigent-sessions-refresh-ignores-out-of-order-responses
-    ()
-  "An older list response cannot replace the latest list or report errors."
-  (let ((omnigent-sessions nil)
-        (omnigent-sessions-truncated nil)
-        (omnigent-sessions--refresh-number 0)
-        (changes 0)
-        errors
-        callbacks
-        (omnigent-sessions-change-hook nil)
-        (omnigent-sessions-error-hook nil))
-    (setq
-     omnigent-sessions-change-hook
-     (list (lambda () (cl-incf changes)))
-     omnigent-sessions-error-hook (list (lambda (error) (push error errors))))
-    (cl-letf (((symbol-function 'omnigent-transport-list-sessions)
-               (lambda (callback) (push callback callbacks))))
-      (omnigent-sessions-refresh)
-      (omnigent-sessions-refresh)
-      (funcall (car callbacks) 200 '((data . [((id . "new"))])))
-      (funcall (cadr callbacks)
-               200
-               '((data . [((id . "old"))]) (has_more . t)))
-      (funcall (cadr callbacks) 500 nil)
-      (should (equal omnigent-sessions '(((id . "new")))))
-      (should-not omnigent-sessions-truncated)
-      (should (= changes 1))
-      (should-not errors))))
+(ert-deftest omnigent-sessions-refresh-queues-one-follow-up ()
+  "Send one queued request after success, failure, or invalidation."
+  (dolist (result '(success failure invalidated))
+    (let ((omnigent-sessions nil)
+          (omnigent-sessions-truncated nil)
+          (omnigent-sessions--refresh-number 0)
+          (omnigent-sessions--refresh-state nil)
+          (omnigent-sessions-change-hook nil)
+          (omnigent-sessions-error-hook (list #'ignore))
+          callbacks)
+      (cl-letf (((symbol-function 'omnigent-transport-list-sessions)
+                 (lambda (callback) (push callback callbacks))))
+        (omnigent-sessions-refresh)
+        (omnigent-sessions-refresh)
+        (omnigent-sessions-refresh)
+        (should (= (length callbacks) 1))
+        (when (eq result 'invalidated)
+          ;; A confirmed session mutation invalidates the response.
+          (cl-incf omnigent-sessions--refresh-number))
+        (funcall (car callbacks)
+                 (if (eq result 'failure)
+                     500
+                   200)
+                 '((data . [((id . "first"))])))
+        (should
+         (equal
+          omnigent-sessions
+          (when (eq result 'success)
+            '(((id . "first"))))))
+        (should (= (length callbacks) 2))
+        (funcall (car callbacks) 200 '((data . [((id . "second"))])))
+        (should (equal omnigent-sessions '(((id . "second")))))
+        (should (= (length callbacks) 2))
+        (should-not omnigent-sessions--refresh-state)))))
 
 (ert-deftest omnigent-sessions-refresh-preserves-live-root-updates ()
   "Apply unaffected REST rows and retain live changes and removals."
@@ -855,6 +862,7 @@
             (updated_at . "2026-12-02T00:00:00Z"))
            ((id . "removed"))))
         (omnigent-sessions--refresh-number 0)
+        (omnigent-sessions--refresh-state nil)
         (omnigent-sessions--buffers nil)
         (omnigent-sessions--cache-enabled nil)
         (omnigent-sessions-change-hook nil)
@@ -1947,6 +1955,7 @@
     (let ((omnigent-sessions '(((id . "keep"))))
           (omnigent-sessions-truncated t)
           (omnigent-sessions--refresh-number 0)
+          (omnigent-sessions--refresh-state nil)
           (omnigent-sessions-change-hook nil)
           (omnigent-sessions-error-hook nil)
           errors

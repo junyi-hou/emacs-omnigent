@@ -1512,7 +1512,7 @@
   "Show the session list and load its REST rows before the WebSocket opens."
   (save-window-excursion
     (let ((omnigent-sessions-updates nil)
-          (omnigent--idle-timer nil)
+          (omnigent--refresh-timer nil)
           (omnigent-open-session-list-on-connect t)
           (omnigent-sessions nil)
           (omnigent-sessions--project-lists
@@ -1537,7 +1537,7 @@
                     ((symbol-function
                       'omnigent-sessions-refresh-projects)
                      #'ignore)
-                    ((symbol-function 'run-with-idle-timer) #'ignore))
+                    ((symbol-function 'run-at-time) #'ignore))
             (omnigent--start)
             (should (get-buffer-window "*omnigent-sessions*"))
             (funcall rest-response
@@ -1560,7 +1560,7 @@
   "Keep the session list closed when automatic opening is disabled."
   (save-window-excursion
     (let ((omnigent-sessions-updates nil)
-          (omnigent--idle-timer nil)
+          (omnigent--refresh-timer nil)
           (omnigent-open-session-list-on-connect nil)
           opened)
       (cl-letf (((symbol-function
@@ -1572,34 +1572,45 @@
                  #'ignore)
                 ((symbol-function 'omnigent-sessions-refresh-projects)
                  #'ignore)
-                ((symbol-function 'run-with-idle-timer) #'ignore))
+                ((symbol-function 'run-at-time) #'ignore))
         (omnigent--start)
         (funcall opened)
         (should-not (get-buffer-window "*omnigent-sessions*"))))))
 
-(ert-deftest omnigent-idle-timer-stops-on-reset ()
-  "Start one ten-second idle timer even with hidden views and cancel on reset."
-  (let ((omnigent--idle-timer nil)
+(ert-deftest omnigent-refresh-timer-restarts-and-stops-on-reset ()
+  "Schedule the next refresh in 60 seconds and cancel the timer on reset."
+  (let ((omnigent--refresh-timer nil)
+        (omnigent-session--resource-timer nil)
+        (omnigent-sessions--refresh-state nil)
         (omnigent-sessions-updates 'updates)
         (calls 0)
         canceled)
-    (cl-letf (((symbol-function 'run-with-idle-timer)
+    (cl-letf (((symbol-function 'run-at-time)
                (lambda (seconds repeat function)
-                 (should (= seconds 10))
-                 (should repeat)
+                 (should (= seconds 60))
+                 (should-not repeat)
                  (should (eq function #'omnigent-sessions-refresh))
                  (cl-incf calls)
                  'timer))
               ((symbol-function 'timerp)
                (lambda (timer) (eq timer 'timer)))
               ((symbol-function 'cancel-timer)
-               (lambda (timer) (setq canceled timer))))
+               (lambda (timer) (setq canceled timer)))
+              ((symbol-function 'omnigent-transport-list-sessions)
+               (lambda (callback)
+                 (funcall callback 200 '((data . [])))))
+              ((symbol-function 'omnigent-sessions--refreshed)
+               #'ignore))
       (omnigent--start)
       (omnigent--start)
       (should (= calls 1))
+      (omnigent-sessions-refresh)
+      (should (= calls 2))
+      (should (eq canceled 'timer))
+      (setq canceled nil)
       (omnigent--reset)
       (should (eq canceled 'timer))
-      (should-not omnigent--idle-timer))))
+      (should-not omnigent--refresh-timer))))
 
 (ert-deftest omnigent-session-updated-age-has-dot-only-when-idle ()
   "Place a dot before the age of an updated idle session."
