@@ -28,13 +28,14 @@
     (should (equal omnigent-server-url "http://example.test"))))
 
 (ert-deftest omnigent-connect-restores-last-session-list ()
-  "Restore the last REST list for the same URL after request settings change."
+  "Restore the last REST list only for the same URL and visibility."
   (let ((user-emacs-directory
          (make-temp-file "omnigent-cache-test-" t))
         (omnigent-server-url "http://old.example")
         (omnigent-auth-method 'token)
         (omnigent-extra-headers nil)
         (omnigent-fetch-archived-sessions nil)
+        (omnigent-session-visibility "all")
         (omnigent-sessions nil)
         (omnigent-sessions-updates nil)
         (omnigent-sessions--buffers nil)
@@ -79,6 +80,12 @@
             (omnigent-connect "https://server.example")
             (should
              (equal (alist-get 'id (car omnigent-sessions)) "first"))
+            (let ((omnigent-session-visibility "mine"))
+              (omnigent-connect "https://server.example")
+              (should-not omnigent-sessions))
+            (omnigent-connect "https://server.example")
+            (should
+             (equal (alist-get 'id (car omnigent-sessions)) "first"))
             (funcall response 200 '((data . [])))
             (omnigent-disconnect)
             (omnigent-connect "https://server.example")
@@ -96,13 +103,16 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=42&include_archived=true&sort_by=updated_at&order=desc"))
+              "/v1/sessions?limit=42&include_archived=true&sort_by=updated_at&order=desc&visibility=mine"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore))))
 
-(ert-deftest omnigent-list-sessions-can-exclude-archived ()
-  "Exclude archived sessions when the user option is nil."
-  (let ((omnigent-fetch-archived-sessions nil))
+(ert-deftest
+    omnigent-list-sessions-honors-visibility-in-project-fetches
+    ()
+  "Apply visibility and archive settings to project-scoped requests."
+  (let ((omnigent-fetch-archived-sessions nil)
+        (omnigent-session-visibility "all"))
     (cl-letf
         (((symbol-function 'omnigent-transport--request)
           (lambda (_session-id method path callback &optional _data)
@@ -110,9 +120,9 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=20&include_archived=false&sort_by=updated_at&order=desc"))
+              "/v1/sessions?limit=20&include_archived=false&sort_by=updated_at&order=desc&visibility=all&project=Side%20Work"))
             (should (eq callback #'ignore)))))
-      (omnigent-transport-list-sessions #'ignore))))
+      (omnigent-transport-list-sessions #'ignore "Side Work"))))
 
 (ert-deftest omnigent-session-toggle-archived-sessions-refreshes-list
     ()

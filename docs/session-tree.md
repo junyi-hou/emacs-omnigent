@@ -16,7 +16,7 @@ the WebSocket subscription has its own transport contract.
 
 | Operation | Server API | Client helper |
 |---|---|---|
-| List sessions | `GET /v1/sessions?limit=1000&include_archived={true|false}&sort_by=updated_at&order=desc` | `omnigent-transport-list-sessions` |
+| List sessions | `GET /v1/sessions?limit=1000&include_archived={true\|false}&sort_by=updated_at&order=desc&visibility={mine\|all\|shared\|archived}` | `omnigent-transport-list-sessions` |
 | List child sessions | `GET /v1/sessions/{id}/child_sessions` | `omnigent-transport-list-child-sessions` |
 | List projects | `GET /v1/projects` | `omnigent-sessions-refresh-projects` |
 | Move session | `PATCH /v1/sessions/{id}` with `project_id` | `omnigent-sessions-move` |
@@ -144,8 +144,10 @@ loaded that project page. Pass the create response to
 
 ## List and updates
 
-Fetch active sessions on initial load and manual refresh. Include archived sessions
-when `omnigent-fetch-archived-sessions` is non-nil. The server
+Fetch sessions on initial load and manual refresh using
+`omnigent-session-visibility`. By default, request sessions owned by the
+current account. Include archived sessions when
+`omnigent-fetch-archived-sessions` is non-nil. The server
 defaults to 20 entries; request 1,000, sorted by most recently updated first. The server
 must sort before applying the limit. Pagination beyond that is post-v1. Do not silently
 represent a truncated result as complete.

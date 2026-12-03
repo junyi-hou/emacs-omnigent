@@ -370,8 +370,10 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
   (expand-file-name "var/omnigent-sessions.eld" user-emacs-directory))
 
 (defun omnigent-sessions--cache-key ()
-  "Return the cache fingerprint for the current server URL."
-  (secure-hash 'sha256 omnigent-server-url))
+  "Return the cache fingerprint for the current server URL and visibility."
+  (secure-hash
+   'sha256
+   (concat omnigent-session-visibility ":" omnigent-server-url)))
 
 (defun omnigent-sessions--restore-cache (key)
   "Restore cached session rows if the cache matches KEY."
