@@ -351,12 +351,9 @@ reset session and transport state before selecting the server."
   (omnigent-transport-reset)
   (omnigent--reset)
   (setq omnigent-server-url (string-remove-suffix "/" url))
-  (let* ((headers (omnigent-transport--request-headers))
-         (omnigent-sessions--initial-list-headers (list headers)))
-    (setq omnigent-sessions--cache-enabled t)
-    (omnigent-sessions--restore-cache
-     (omnigent-sessions--cache-key headers))
-    (omnigent--start))
+  (setq omnigent-sessions--cache-enabled t)
+  (omnigent-sessions--restore-cache (omnigent-sessions--cache-key))
+  (omnigent--start)
   (message "Using Omnigent server %s" omnigent-server-url))
 
 ;;;###autoload
@@ -474,32 +471,14 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
 
 (defun omnigent--request-session-list (number)
   "Send refresh NUMBER and apply its response."
-  (let* ((headers
-          (when omnigent-sessions--cache-enabled
-            (if omnigent-sessions--initial-list-headers
-                (pop omnigent-sessions--initial-list-headers)
-              (omnigent-transport--request-headers))))
-         (key
-          (when omnigent-sessions--cache-enabled
-            (omnigent-sessions--cache-key headers)))
-         (callback
-          (lambda (status body)
-            (unwind-protect
-                (omnigent-sessions--refreshed number status body key)
-              (omnigent--finish-session-list-refresh number)))))
-    (if omnigent-sessions--cache-enabled
-        (progn
-          (when (and omnigent-sessions--restored-cache-key
-                     (not
-                      (equal
-                       key omnigent-sessions--restored-cache-key)))
-            (setq
-             omnigent-sessions nil
-             omnigent-sessions-truncated nil
-             omnigent-sessions--restored-cache-key nil)
-            (omnigent-session-render))
-          (omnigent-transport-list-sessions callback nil nil headers))
-      (omnigent-transport-list-sessions callback))))
+  (let ((key
+         (when omnigent-sessions--cache-enabled
+           (omnigent-sessions--cache-key))))
+    (omnigent-transport-list-sessions
+     (lambda (status body)
+       (unwind-protect
+           (omnigent-sessions--refreshed number status body key)
+         (omnigent--finish-session-list-refresh number))))))
 
 (defvar omnigent--create-draft nil
   "Current creation draft as a cons of server generation and fields.")

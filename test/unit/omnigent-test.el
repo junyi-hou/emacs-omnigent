@@ -28,12 +28,13 @@
     (should (equal omnigent-server-url "http://example.test"))))
 
 (ert-deftest omnigent-connect-restores-last-session-list ()
-  "Restore the last REST list for the same server and credentials."
+  "Restore the last REST list for the same URL after request settings change."
   (let ((user-emacs-directory
          (make-temp-file "omnigent-cache-test-" t))
         (omnigent-server-url "http://old.example")
         (omnigent-auth-method 'token)
         (omnigent-extra-headers nil)
+        (omnigent-fetch-archived-sessions nil)
         (omnigent-sessions nil)
         (omnigent-sessions-updates nil)
         (omnigent-sessions--buffers nil)
@@ -72,10 +73,9 @@
               (alist-get 'title (car omnigent-sessions)) "Saved"))
             (omnigent-connect "https://other.example")
             (should-not omnigent-sessions)
-            (setq token "second-account")
-            (omnigent-connect "https://server.example")
-            (should-not omnigent-sessions)
-            (setq token "first-account")
+            (setq
+             token "second-account"
+             omnigent-fetch-archived-sessions t)
             (omnigent-connect "https://server.example")
             (should
              (equal (alist-get 'id (car omnigent-sessions)) "first"))

@@ -362,9 +362,6 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
 (defvar omnigent-sessions--cache-enabled nil
   "Whether an explicit server connection enables session list caching.")
 
-(defvar omnigent-sessions--initial-list-headers nil
-  "List containing the resolved headers for the initial session list request.")
-
 (defvar omnigent-sessions--restored-cache-key nil
   "Fingerprint of the cached session list currently displayed, or nil.")
 
@@ -372,19 +369,9 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
   "Return the path to the last session list cache."
   (expand-file-name "var/omnigent-sessions.eld" user-emacs-directory))
 
-(defun omnigent-sessions--cache-key (headers)
-  "Return the cache fingerprint for the current server and HEADERS."
-  (let ((print-length nil)
-        (print-level nil))
-    (secure-hash
-     'sha256
-     (prin1-to-string
-      (list
-       omnigent-server-url
-       omnigent-fetch-archived-sessions
-       omnigent-transport-session-limit
-       (sort (copy-sequence headers)
-             (lambda (a b) (string< (car a) (car b)))))))))
+(defun omnigent-sessions--cache-key ()
+  "Return the cache fingerprint for the current server URL."
+  (secure-hash 'sha256 omnigent-server-url))
 
 (defun omnigent-sessions--restore-cache (key)
   "Restore cached session rows if the cache matches KEY."

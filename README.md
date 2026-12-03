@@ -123,8 +123,8 @@ Run `omnigent-session-list` to show or hide the session list.
 
 Omnigent saves the last successful session list in
 `var/omnigent-sessions.eld` under `user-emacs-directory`. On reconnect, it
-shows matching cached rows while it fetches a fresh list. The cache matches
-the server, request credentials, and list settings.
+shows cached rows for the same server URL while it fetches a fresh list.
+Accounts that use the same server URL share these cached rows.
 
 | Key | Command | Action |
 |---|---|---|
