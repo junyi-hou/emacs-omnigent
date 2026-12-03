@@ -123,8 +123,9 @@ Run `omnigent-session-list` to show or hide the session list.
 
 Omnigent saves the last successful session list in
 `var/omnigent-sessions.eld` under `user-emacs-directory`. On reconnect, it
-shows cached rows for the same server URL while it fetches a fresh list.
-Accounts that use the same server URL share these cached rows.
+shows cached rows for the same server URL and visibility setting while it
+fetches a fresh list. Accounts that use the same URL and visibility setting
+share these cached rows.
 
 | Key | Command | Action |
 |---|---|---|
@@ -183,6 +184,7 @@ See [session creation](docs/session-tree.md#session-creation) for more details.
 | Display option | Default | Description |
 |---|---|---|
 | `omnigent-open-session-list-on-connect` | `t` | Open the list after connecting. |
+| `omnigent-session-visibility` | `"mine"` | Fetch sessions you own. Set to `"all"` to include sessions shared with you. |
 | `omnigent-fetch-archived-sessions` | `nil` | Include archived sessions. |
 | `omnigent-transport-session-limit` | `20` | Set the initial fetch size, from 1 to 1000. |
 | `omnigent-side-window-width` | `0.25` | Set session sidebar width as a frame fraction or column count. |

@@ -218,6 +218,20 @@ A nil return value omits the header.  Authentication headers take precedence."
      (string :tag "constant header value")))
   :group 'omnigent-transport)
 
+(defcustom omnigent-session-visibility "mine"
+  "Visibility filter for session list requests.
+Use \"mine\" for sessions you own, \"all\" for all accessible sessions,
+\"shared\" for sessions shared with you, or \"archived\" for archived
+sessions only.  For the first three choices, use
+`omnigent-fetch-archived-sessions' to include archived sessions."
+  :type
+  '(choice
+    (const :tag "My sessions" "mine")
+    (const :tag "All accessible sessions" "all")
+    (const :tag "Shared with me" "shared")
+    (const :tag "Archived sessions" "archived"))
+  :group 'omnigent-transport)
+
 (defcustom omnigent-transport-session-limit 20
   "Number of sessions to fetch initially, between 1 and 1000."
   :type 'integer

@@ -293,12 +293,13 @@ Use HEADERS when supplied."
      ((path
        (concat
         (format
-         "/v1/sessions?limit=%d&include_archived=%s&sort_by=updated_at&order=desc"
+         "/v1/sessions?limit=%d&include_archived=%s&sort_by=updated_at&order=desc&visibility=%s"
          (max 1
               (min 1000 (or limit omnigent-transport-session-limit)))
          (if omnigent-fetch-archived-sessions
              "true"
-           "false"))
+           "false")
+         (url-hexify-string omnigent-session-visibility))
         (when project
           (concat "&project=" (url-hexify-string project))))))
    (if headers-p
