@@ -270,6 +270,14 @@
                              (not
                               (omnigent-integration--session-row-spinner
                                child)))))
+                         (let ((host
+                                (buffer-local-value
+                                 'omnigent-conversation-host-id
+                                 parent-buffer)))
+                           (should host)
+                           (should
+                            (equal
+                             omnigent-conversation-host-id host)))
                          (should-not
                           (omnigent-integration--message-position
                            parent-reply))))

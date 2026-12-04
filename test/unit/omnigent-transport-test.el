@@ -630,6 +630,38 @@ Call the user's token function separately for each request."
     (should (= (car result) 200))
     (should (equal (alist-get 'host_id (cdr result)) "source-host"))))
 
+(ert-deftest omnigent-transport-subagent-inherits-ancestor-host ()
+  "Resolve the host of a subagent whose parent also has no host ID."
+  (let* (result
+         requests
+         (stream
+          (omnigent-transport--make-stream
+           :session-id "child"
+           :attempt 1
+           :snapshot-callback
+           (lambda (status body) (setq result (cons status body))))))
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id _method path callback)
+                 (push id requests)
+                 (funcall callback
+                          200
+                          (cond
+                           ((string-match-p "/items?" path)
+                            '((data . []) (has_more . :json-false)))
+                           ((equal id "child")
+                            '((kind . "sub_agent")
+                              (parent_session_id . "parent")))
+                           ((equal id "parent")
+                            '((kind . "sub_agent")
+                              (parent_session_id . "root")))
+                           ((equal id "root")
+                            '((host_id . "root-host"))))))))
+      (omnigent-transport-refresh-session-stream stream))
+    (should
+     (equal (nreverse requests) '("child" "parent" "root" "child")))
+    (should (= (car result) 200))
+    (should (equal (alist-get 'host_id (cdr result)) "root-host"))))
+
 (ert-deftest omnigent-transport-stream-loads-bounded-history ()
   "Load the configured history window in chronological order across pages."
   (let* ((omnigent-transport-history-limit 1001)

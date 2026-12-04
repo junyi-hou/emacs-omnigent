@@ -632,14 +632,16 @@ REMAINING limits items; BEFORE is the cursor and ITEMS is chronological."
 (defun omnigent-transport--snapshot-host
     (stream attempt operation body callback &optional seen)
   "Call CALLBACK with the effective host of BODY for the active snapshot.
-Follow side chat parents while STREAM, ATTEMPT and OPERATION are current.
+Follow side chat and subagent parents while the snapshot is current.
+STREAM, ATTEMPT and OPERATION identify the snapshot.
 SEEN contains the session IDs already visited."
   (let ((host (alist-get 'host_id body))
         (parent
          (or (alist-get 'side_chat_parent_id body)
              (alist-get
-              'omnigent.side_chat.source_id
-              (alist-get 'labels body)))))
+              'omnigent.side_chat.source_id (alist-get 'labels body))
+             (when (equal (alist-get 'kind body) "sub_agent")
+               (alist-get 'parent_session_id body)))))
     (if (or host
             (not (stringp parent))
             (string-empty-p parent)
