@@ -16,7 +16,7 @@ the WebSocket subscription has its own transport contract.
 
 | Operation | Server API | Client helper |
 |---|---|---|
-| List sessions | `GET /v1/sessions?limit=1000&include_archived={true\|false}&sort_by=updated_at&order=desc&visibility={mine\|all\|shared\|archived}` | `omnigent-transport-list-sessions` |
+| List sessions | `GET /v1/sessions?limit=1000&sort_by=updated_at&order=desc&visibility={mine\|archived}` | `omnigent-transport-list-sessions` |
 | List child sessions | `GET /v1/sessions/{id}/child_sessions` | `omnigent-transport-list-child-sessions` |
 | List projects | `GET /v1/projects` | `omnigent-sessions-refresh-projects` |
 | Move session | `PATCH /v1/sessions/{id}` with `project_id` | `omnigent-sessions-move` |
@@ -37,8 +37,8 @@ request succeeds. Refresh loaded pages for affected projects after the writes.
 
 Toggle Archive reads the selected session’s current server state. It archives
 or unarchives that session and all its descendants. Both operations preserve
-history and parent-child links. Include archived sessions when
-`omnigent-fetch-archived-sessions` is non-nil. The server controls agent cleanup.
+history and parent-child links. Press `A` to open the archived sessions view.
+The server controls agent cleanup.
 Archive does not request worktree deletion. Session management does not expose a Stop command;
 use Interrupt to cancel the current turn.
 
@@ -144,13 +144,13 @@ loaded that project page. Pass the create response to
 
 ## List and updates
 
-Fetch sessions on each connection, on manual refresh, and periodically using
-`omnigent-session-visibility`. By default, request sessions owned by the
-current account. Include archived sessions when
-`omnigent-fetch-archived-sessions` is non-nil. The server
-defaults to 20 entries; request 1,000, sorted by most recently updated first. The server
-must sort before applying the limit. Pagination beyond that is post-v1. Do not silently
-represent a truncated result as complete.
+Fetch sessions on each connection, on manual refresh, and
+periodically.  Request active sessions owned by the current account in
+the default view.  Press `A` to switch to archived sessions. Press it
+again to return to your active sessions. The server defaults to 20
+entries; request 1,000, sorted by most recently updated first. The
+server must sort before applying the limit. Pagination beyond that is
+post-v1. Do not silently represent a truncated result as complete.
 
 Check that list responses contain an array and the string fields needed to
 process each row. Check the session ID before opening a created session. Missing

@@ -18,15 +18,16 @@ Follow Emacs key binding conventions across all views.
 
 ## Session list
 
-Use `*omnigent-sessions*`, with a mode derived from `special-mode`. Group root
-sessions by server project. Show sessions without a project under Unassigned.
-Within each group, show active sessions before archived sessions. Sort each
-set by most recent update first. Create sessions with a keyboard command. Show
-each session's title and an attention marker for pending
-elicitations. Indicate status with a face. Preserve point by session ID on
-refresh. Indent each child session one level below its parent. Apply the same
-rule to descendants at every level. Follow the
-[child session freshness rules](session-tree.md#child-session-freshness).
+Use `*omnigent-sessions*`, with a mode derived from `special-mode`.
+Group root sessions by server project. Show sessions without a project
+under Unassigned. Press `A` to switch between your active sessions and
+archived sessions. Sort each group by most recent update first. Create
+sessions with a keyboard command. Show each session's title and an
+attention marker for pending elicitations. Indicate status with a
+face. Preserve point by session ID on refresh. Indent each child
+session one level below its parent. Apply the same rule to descendants
+at every level. Follow the [child session freshness
+rules](session-tree.md#child-session-freshness).
 
 Show each session on one line. Use faces, not glyphs, for session states. Show
 `!` in a separate column when an elicitation is pending; otherwise leave it
@@ -73,7 +74,7 @@ a project heading or session row to change only that group's
 limit. The commands start from the number of sessions shown in that
 group. A numeric prefix changes the limit by that amount. A limit of
 zero hides the group's session rows. Project fetches use the current
-archive setting.
+session view.
 
 Use `c` or `C-c C-n` to create a session. On a project heading, the new session belongs
 to that project. Use `C` to create a project. On a session row, `d` deletes the session

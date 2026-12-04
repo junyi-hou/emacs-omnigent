@@ -179,7 +179,6 @@
             (title . "Archived")
             (archived . t)
             (updated_at . "2025-01-03"))))
-        (omnigent-fetch-archived-sessions t)
         (omnigent-sessions--project-lists
          (make-hash-table :test 'equal)))
     (puthash
@@ -214,22 +213,23 @@
                   (search-forward (alist-get 'title session))
                   (line-beginning-position))
                 'omnigent-session-id))
-             omnigent-sessions)
-            '("a" "b" "archived")))
+             (omnigent-sessions-visible))
+            '("a" "b")))
           (should
            (save-excursion
              (goto-char (point-min))
              (search-forward "w")
              (eq
               (get-text-property (match-beginning 0) 'display) nil)))
-          (should
-           (save-excursion
-             (goto-char (point-max))
-             (forward-line -1)
-             (and (looking-at "  [.][.][.]$")
-                  (eq
-                   (get-text-property (+ (point) 2) 'face)
-                   'omnigent-session-archived)))))
+          (let ((omnigent-transport--archived-view t))
+            (omnigent-session-render)
+            (goto-char (point-max))
+            (forward-line -1)
+            (should (looking-at "  [.][.][.]$"))
+            (should
+             (eq
+              (get-text-property (+ (point) 2) 'face)
+              'omnigent-session-archived))))
       (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
         (kill-buffer buffer)))))
 
@@ -1624,8 +1624,7 @@
 (ert-deftest omnigent-session-updated-age-has-dot-only-when-idle ()
   "Place a dot before the age of an updated idle session."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
-        (omnigent-sessions-truncated nil)
-        (omnigent-fetch-archived-sessions t))
+        (omnigent-sessions-truncated nil))
     (unwind-protect
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
@@ -1638,7 +1637,9 @@
                        ((status . "running"))
                        ((status . "idle") (busy . t))
                        ((archived . t))))
-              (let ((omnigent-sessions
+              (let ((omnigent-transport--archived-view
+                     (alist-get 'archived state))
+                    (omnigent-sessions
                      (list
                       (append
                        '((id . "updated")

@@ -28,7 +28,7 @@
 (ert-deftest omnigent-reconnect-fetches-fresh-session-list ()
   "Start empty on reconnect and apply only the new visibility-filtered response."
   (let ((omnigent-server-url "https://server.example")
-        (omnigent-session-visibility "mine")
+        (omnigent-transport--archived-view nil)
         (omnigent-sessions nil)
         (omnigent-sessions-updates nil)
         (omnigent-sessions--buffers nil)
@@ -47,22 +47,22 @@
       (funcall (cdar requests) 200 '((data . [((id . "mine"))])))
       (should (equal (alist-get 'id (car omnigent-sessions)) "mine"))
       (omnigent-sessions-refresh)
-      (setq omnigent-session-visibility "all")
+      (setq omnigent-transport--archived-view t)
       (omnigent-connect omnigent-server-url)
-      (should (string-suffix-p "visibility=all" (caar requests)))
+      (should (string-suffix-p "visibility=archived" (caar requests)))
       (should-not omnigent-sessions)
       (funcall (cdr (nth 1 requests))
                200
                '((data . [((id . "stale"))])))
       (should-not omnigent-sessions)
-      (funcall (cdar requests) 200 '((data . [((id . "shared"))])))
+      (funcall (cdar requests) 200 '((data . [((id . "archived"))])))
       (should
-       (equal (alist-get 'id (car omnigent-sessions)) "shared")))))
+       (equal (alist-get 'id (car omnigent-sessions)) "archived")))))
 
 (ert-deftest omnigent-list-sessions-requests-most-recent ()
-  "Request the most recently updated sessions, including archived ones."
+  "Request the most recently updated sessions owned by the current account."
   (let ((omnigent-transport-session-limit 42)
-        (omnigent-fetch-archived-sessions t))
+        (omnigent-transport--archived-view nil))
     (cl-letf
         (((symbol-function 'omnigent-transport--request)
           (lambda (_session-id method path callback &optional _data)
@@ -70,16 +70,15 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=42&include_archived=true&sort_by=updated_at&order=desc&visibility=mine"))
+              "/v1/sessions?limit=42&sort_by=updated_at&order=desc&visibility=mine"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore))))
 
 (ert-deftest
     omnigent-list-sessions-honors-visibility-in-project-fetches
     ()
-  "Apply visibility and archive settings to project-scoped requests."
-  (let ((omnigent-fetch-archived-sessions nil)
-        (omnigent-session-visibility "all"))
+  "Apply archived visibility to project-scoped requests."
+  (let ((omnigent-transport--archived-view t))
     (cl-letf
         (((symbol-function 'omnigent-transport--request)
           (lambda (_session-id method path callback &optional _data)
@@ -87,20 +86,32 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=20&include_archived=false&sort_by=updated_at&order=desc&visibility=all&project=Side%20Work"))
+              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&visibility=archived&project=Side%20Work"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore "Side Work"))))
 
 (ert-deftest omnigent-session-toggle-archived-sessions-refreshes-list
     ()
-  "Toggle the archived-session option and refresh the session list."
-  (let ((omnigent-fetch-archived-sessions t)
-        refreshed)
+  "Refresh the archived view and then return to the owned sessions view."
+  (let ((omnigent-transport--archived-view nil)
+        (omnigent-sessions
+         '(((id . "active")) ((id . "archived") (archived . t))))
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        views)
     (cl-letf (((symbol-function 'omnigent-session-refresh)
-               (lambda () (setq refreshed t))))
+               (lambda ()
+                 (push (cons
+                        omnigent-transport--archived-view
+                        (mapcar
+                         (lambda (row)
+                           (alist-get 'id row))
+                         (omnigent-sessions-visible)))
+                       views))))
+      (omnigent-session-toggle-archived-sessions)
       (omnigent-session-toggle-archived-sessions))
-    (should-not omnigent-fetch-archived-sessions)
-    (should refreshed)))
+    (should
+     (equal (nreverse views) '((t "archived") (nil "active"))))))
 
 (ert-deftest omnigent-conversation-archive-closes-only-when-archived
     ()

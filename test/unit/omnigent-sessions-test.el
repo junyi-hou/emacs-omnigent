@@ -2525,7 +2525,7 @@
          (make-hash-table :test 'equal))
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
-        (omnigent-fetch-archived-sessions t)
+        (omnigent-transport--archived-view t)
         response
         refreshed)
     (cl-letf (((symbol-function

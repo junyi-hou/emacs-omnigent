@@ -22,6 +22,9 @@
 (require 'url-util)
 (require 'omnigent-options)
 
+(defvar omnigent-transport--archived-view nil
+  "Non-nil when session list requests should return archived sessions only.")
+
 (defvar omnigent-transport--generation 0
   "Generation of the current server connection.")
 (defvar omnigent-transport--streams nil
@@ -294,13 +297,12 @@ Use HEADERS when supplied."
      ((path
        (concat
         (format
-         "/v1/sessions?limit=%d&include_archived=%s&sort_by=updated_at&order=desc&visibility=%s"
+         "/v1/sessions?limit=%d&sort_by=updated_at&order=desc&visibility=%s"
          (max 1
               (min 1000 (or limit omnigent-transport-session-limit)))
-         (if omnigent-fetch-archived-sessions
-             "true"
-           "false")
-         (url-hexify-string omnigent-session-visibility))
+         (if omnigent-transport--archived-view
+             "archived"
+           "mine"))
         (when project
           (concat "&project=" (url-hexify-string project))))))
    (if headers-p

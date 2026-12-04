@@ -53,7 +53,7 @@
           (omnigent-integration-run-server-url run))
          (omnigent-auth-method 'none)
          (omnigent-open-session-list-on-connect t)
-         (omnigent-fetch-archived-sessions nil)
+         (omnigent-transport--archived-view nil)
          (omnigent-transport-session-limit 20)
          (omnigent--create-draft nil)
          (project "Inbox")
@@ -242,6 +242,9 @@
                  (funcall #'omnigent-session-archive-at-point)
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
+                 (funcall #'omnigent-session-toggle-archived-sessions)
+                 (omnigent-integration--wait
+                  (lambda () (omnigent-integration--session-row id)))
                  (let ((conversation
                         (omnigent-integration--open-session-row id)))
                    (with-current-buffer conversation
@@ -265,7 +268,7 @@
                     (lambda () (not (buffer-live-p conversation)))))
                  (select-window
                   (get-buffer-window "*omnigent-sessions*"))
-                 (funcall #'omnigent-session-refresh)
+                 (funcall #'omnigent-session-toggle-archived-sessions)
                  (ert-info
                   ((format "Selecting session %s in %s"
                            id
@@ -314,6 +317,7 @@
                   (= 404
                      (omnigent-integration--management-get-status
                       (concat "/v1/projects/" project-id))))
+                 (funcall #'omnigent-session-toggle-archived-sessions)
                  ;; Create from a file and delete from its conversation.
                  (let* ((file
                          (expand-file-name "management.txt"

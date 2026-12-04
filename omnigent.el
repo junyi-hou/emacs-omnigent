@@ -3118,15 +3118,15 @@ When DIRECTION is undo or redo, move the entry between history lists."
   (omnigent-session--adjust-project-limit (- amount)))
 
 (defun omnigent-session-toggle-archived-sessions ()
-  "Toggle archived sessions in the list and refresh the session list."
+  "Switch between your sessions and archived sessions."
   (interactive)
-  (setq omnigent-fetch-archived-sessions
-        (not omnigent-fetch-archived-sessions))
+  (setq omnigent-transport--archived-view
+        (not omnigent-transport--archived-view))
   (omnigent-session-refresh)
-  (message "Archived sessions %s"
-           (if omnigent-fetch-archived-sessions
-               "enabled"
-             "disabled")))
+  (message
+   (if omnigent-transport--archived-view
+       "Showing archived sessions"
+     "Showing my sessions")))
 
 (defun omnigent-session-create-project ()
   "Prompt for a name and create a server project."

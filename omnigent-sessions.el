@@ -37,14 +37,17 @@
         id
       'unassigned)))
 
+(defun omnigent-sessions--archive-visible-p (row)
+  "Return non-nil if ROW matches the current archive filter."
+  (eq
+   omnigent-transport--archived-view
+   (eq (alist-get 'archived row) t)))
+
 (defun omnigent-sessions-visible ()
   "Return global session rows with project fetches applied."
   (if (= 0 (hash-table-count omnigent-sessions--project-lists))
-      (if omnigent-fetch-archived-sessions
-          omnigent-sessions
-        (seq-remove
-         (lambda (row) (eq (alist-get 'archived row) t))
-         omnigent-sessions))
+      (seq-filter
+       #'omnigent-sessions--archive-visible-p omnigent-sessions)
     (let (rows)
       (maphash
        (lambda (_key entry)
@@ -63,10 +66,7 @@
                   (and entry (or (zerop (car entry)) (cadr entry)))))
               omnigent-sessions)))
       (cl-delete-duplicates
-       (if omnigent-fetch-archived-sessions
-           rows
-         (cl-remove-if
-          (lambda (row) (eq (alist-get 'archived row) t)) rows))
+       (seq-filter #'omnigent-sessions--archive-visible-p rows)
        :key (lambda (row) (alist-get 'id row))
        :test #'equal
        :from-end t))))
@@ -90,7 +90,7 @@
            (and (> limit 0) (cadr old))
            (and (> limit 0) (nth 2 old))
            (and (> limit 0) (make-hash-table :test 'equal))))
-         (archived omnigent-fetch-archived-sessions)
+         (archived omnigent-transport--archived-view)
          (generation omnigent-sessions--project-generation))
     (when name
       (puthash key entry omnigent-sessions--project-lists)
@@ -105,7 +105,7 @@
                       (eq
                        entry
                        (gethash key omnigent-sessions--project-lists))
-                      (eq archived omnigent-fetch-archived-sessions))
+                      (eq archived omnigent-transport--archived-view))
              (let ((patches (nth 3 entry)))
                (setf (nth 3 entry) nil)
                (cond
@@ -125,8 +125,7 @@
                     (lambda (row)
                       (and row
                            (not (alist-get 'parent_session_id row))
-                           (or archived
-                               (not (eq (alist-get 'archived row) t)))
+                           (omnigent-sessions--archive-visible-p row)
                            (equal
                             key (omnigent-sessions-project-key row))))
                     (mapcar
@@ -361,14 +360,14 @@ Nil BUFFER requests reconciliation of a retained child list."
             :test #'equal))
           (number omnigent-sessions--refresh-number)
           (checks omnigent-sessions--project-more)
-          (archived omnigent-fetch-archived-sessions))
+          (archived omnigent-transport--archived-view))
       (when (> limit 0)
         (puthash key 'pending omnigent-sessions--project-more)
         (omnigent-transport-list-sessions
          (lambda (status body)
            (when (and (= number omnigent-sessions--refresh-number)
                       (eq checks omnigent-sessions--project-more)
-                      (eq archived omnigent-fetch-archived-sessions))
+                      (eq archived omnigent-transport--archived-view))
              (if (and (omnigent-transport-success-p status)
                       (eq (alist-get 'has_more body) t))
                  (progn
@@ -909,9 +908,7 @@ Remove ID when FIELDS is nil. Return the affected root project keys."
          (target
           (and row (not parent) (omnigent-sessions-project-key row)))
          (visible
-          (and row
-               (or omnigent-fetch-archived-sessions
-                   (not (eq (alist-get 'archived row) t)))))
+          (and row (omnigent-sessions--archive-visible-p row)))
          (projects (delete-dups (delq nil (list source target)))))
     ;; A root response started before this write may still contain the old row.
     (cl-incf omnigent-sessions--refresh-number)

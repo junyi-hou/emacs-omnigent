@@ -121,9 +121,9 @@ run commands by name with `M-x`. To change settings, open the
 
 Run `omnigent-session-list` to show or hide the session list.
 
-Each connection fetches a fresh session list using
-`omnigent-session-visibility`. Omnigent subscribes to live updates for known
-sessions and reconciles the watch list with periodic REST refreshes.
+The session list starts with the active sessions you own. Omnigent
+subscribes to live updates for known sessions and refreshes the list
+periodically.
 
 | Key | Command | Action |
 |---|---|---|
@@ -138,7 +138,7 @@ sessions and reconciles the watch list with periodic REST refreshes.
 | `C-r` | `omnigent-session-redo-action` | Redo a move or archive change. |
 | `/` | `omnigent-session-find-project` | Find a project. |
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
-| `A` | `omnigent-session-toggle-archived-sessions` | Show or hide archived sessions. |
+| `A` | `omnigent-session-toggle-archived-sessions` | Switch between your sessions and archived sessions. |
 | `a` | `omnigent-session-archive-at-point` | Toggle archive on the selected session. |
 | `d` | `omnigent-session-pull-request-diff` | Open the diff for the linked PR at point. |
 | `k` | `omnigent-session-delete-at-point` | Delete the selected session or project. |
@@ -182,8 +182,6 @@ See [session creation](docs/session-tree.md#session-creation) for more details.
 | Display option | Default | Description |
 |---|---|---|
 | `omnigent-open-session-list-on-connect` | `t` | Open the list after connecting. |
-| `omnigent-session-visibility` | `"mine"` | Fetch sessions you own. Set to `"all"` to include sessions shared with you. |
-| `omnigent-fetch-archived-sessions` | `nil` | Include archived sessions. |
 | `omnigent-transport-session-limit` | `20` | Set the initial fetch size, from 1 to 1000. |
 | `omnigent-side-window-width` | `0.25` | Set session sidebar width as a frame fraction or column count. |
 | `omnigent-session-mode-map` | See bindings above. | Customize session bindings. |

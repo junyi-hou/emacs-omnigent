@@ -169,11 +169,6 @@ Configure this function when a runner is on a different host."
   :type 'boolean
   :group 'omnigent)
 
-(defcustom omnigent-fetch-archived-sessions nil
-  "When non-nil, include archived sessions in the session list."
-  :type 'boolean
-  :group 'omnigent)
-
 (defcustom omnigent-side-window-width 0.25
   "Initial width of the session side window.
 An integer specifies columns; a float specifies a fraction of frame width.
@@ -216,20 +211,6 @@ A nil return value omits the header.  Authentication headers take precedence."
      (function :tag
                "Header value function called with the session ID")
      (string :tag "constant header value")))
-  :group 'omnigent-transport)
-
-(defcustom omnigent-session-visibility "mine"
-  "Visibility filter for session list requests.
-Use \"mine\" for sessions you own, \"all\" for all accessible sessions,
-\"shared\" for sessions shared with you, or \"archived\" for archived
-sessions only.  For the first three choices, use
-`omnigent-fetch-archived-sessions' to include archived sessions."
-  :type
-  '(choice
-    (const :tag "My sessions" "mine")
-    (const :tag "All accessible sessions" "all")
-    (const :tag "Shared with me" "shared")
-    (const :tag "Archived sessions" "archived"))
   :group 'omnigent-transport)
 
 (defcustom omnigent-transport-session-limit 20
