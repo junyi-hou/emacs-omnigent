@@ -75,6 +75,12 @@
                   (lambda ()
                     (omnigent-integration--message-position
                      btw-reply)))
+                 (let ((host
+                        (buffer-local-value
+                         'omnigent-conversation-host-id source)))
+                   (should host)
+                   (should
+                    (equal omnigent-conversation-host-id host)))
                  (should
                   (omnigent-integration--message-position
                    btw-question)))

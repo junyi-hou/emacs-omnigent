@@ -601,6 +601,35 @@ Call the user's token function separately for each request."
       (should
        (equal (alist-get 'pending_inputs (cdr snapshot)) [])))))
 
+(ert-deftest omnigent-transport-side-chat-inherits-source-host ()
+  "Fill missing side chat host metadata from the source session."
+  (let* (result
+         (stream
+          (omnigent-transport--make-stream
+           :session-id "side"
+           :attempt 1
+           :skip-history t
+           :snapshot-callback
+           (lambda (status body) (setq result (cons status body))))))
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id method path callback)
+                 (should (equal method "GET"))
+                 (should
+                  (equal
+                   path
+                   (format "/v1/sessions/%s?include_items=false" id)))
+                 (pcase id
+                   ("side" (funcall callback
+                             200
+                             '((host_id)
+                               (side_chat_parent_id . "parent"))))
+                   ("parent" (funcall callback
+                             200
+                             '((host_id . "source-host"))))))))
+      (omnigent-transport-refresh-session-stream stream))
+    (should (= (car result) 200))
+    (should (equal (alist-get 'host_id (cdr result)) "source-host"))))
+
 (ert-deftest omnigent-transport-stream-loads-bounded-history ()
   "Load the configured history window in chronological order across pages."
   (let* ((omnigent-transport-history-limit 1001)
