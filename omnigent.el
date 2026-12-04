@@ -10,6 +10,7 @@
 (require 'subr-x)
 (require 'cl-lib)
 (require 'project)
+(require 'parse-time)
 (require 'transient)
 (require 'omnigent-options)
 
@@ -147,15 +148,22 @@
   "Return a short age label for UPDATED-AT."
   (when updated-at
     (condition-case nil
-        (let* ((time
-                (if (numberp updated-at)
-                    (seconds-to-time updated-at)
-                  (date-to-time updated-at)))
-               (seconds
-                (max 0
-                     (floor
-                      (float-time
-                       (time-subtract (current-time) time))))))
+        (let*
+            ((time
+              (if (numberp updated-at)
+                  (seconds-to-time updated-at)
+                (let ((date (parse-time-string updated-at)))
+                  ;; `date-to-time' fills in missing calendar fields.
+                  (unless (and (decoded-time-day date)
+                               (decoded-time-month date)
+                               (decoded-time-year date))
+                    (error "Incomplete session timestamp"))
+                  (date-to-time updated-at))))
+             (seconds
+              (max 0
+                   (floor
+                    (float-time
+                     (time-subtract (current-time) time))))))
           (cond
            ((< seconds 60)
             "<1m")
