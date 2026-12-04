@@ -101,11 +101,25 @@
                    (let ((omnigent-transport--stream-max-age 10))
                      (omnigent-conversation-send))
                    (should-not
-                    (eq idle-stream omnigent-conversation--stream)))
+                    (eq idle-stream omnigent-conversation--stream))
+                   (should
+                    (string-match-p
+                     "Reconnecting session"
+                     (overlay-get
+                      omnigent-conversation--sandbox-overlay
+                      'before-string))))
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-integration--message-position
                      "section04")))
+                 (should-not omnigent-conversation--reconnecting-send)
+                 (should-not
+                  (string-match-p
+                   "Reconnecting session"
+                   (or (overlay-get
+                        omnigent-conversation--sandbox-overlay
+                        'before-string)
+                       "")))
                  (should-not
                   (omnigent-integration--message-position
                    "section24"))

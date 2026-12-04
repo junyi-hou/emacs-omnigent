@@ -207,6 +207,11 @@ data, or guarantee that an agent continues through a server outage.
 
 ## Acceptance checks
 
+- Drop an idle conversation's SSE stream. Confirm the composer stays editable
+  and that no reconnect timer is scheduled. Send a prompt and check that the
+  reconnect spinner appears and clears when the reply starts. Compare the
+  recovered transcript with the server to confirm the prompt appears once.
+
 - Disconnect only the client while a real remote-style server and mock agent continue.
   Let the task finish, reconnect, and compare committed item IDs, order, content,
   and current session status with REST. Each item must appear once.
