@@ -3168,7 +3168,7 @@ When DIRECTION is undo or redo, move the entry between history lists."
            (if (omnigent-transport-success-p status)
                (progn
                  (setf (alist-get 'name project) new-name)
-                 (setq omnigent-sessions--project-catalog nil)
+                 (omnigent-sessions-invalidate-projects)
                  (run-hooks 'omnigent-sessions-change-hook))
              (omnigent-sessions--error "Rename project" status body)))
          `(("name" . ,new-name)))))))

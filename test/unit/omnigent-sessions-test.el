@@ -893,7 +893,9 @@
           (omnigent-sessions-change-hook nil)
           (omnigent-sessions-error-hook (list #'ignore))
           callbacks)
-      (cl-letf (((symbol-function 'omnigent-transport-list-sessions)
+      (cl-letf (((symbol-function 'omnigent-sessions-refresh-projects)
+                 #'ignore)
+                ((symbol-function 'omnigent-transport-list-sessions)
                  (lambda (callback) (push callback callbacks))))
         (omnigent-sessions-refresh)
         (omnigent-sessions-refresh)
@@ -2028,7 +2030,9 @@
        omnigent-sessions-change-hook
        (list (lambda () (cl-incf changes)))
        omnigent-sessions-error-hook (list (lambda (error) (push error errors))))
-      (cl-letf (((symbol-function 'omnigent-transport-list-sessions)
+      (cl-letf (((symbol-function 'omnigent-sessions-refresh-projects)
+                 #'ignore)
+                ((symbol-function 'omnigent-transport-list-sessions)
                  (lambda (cb) (setq callback cb))))
         (omnigent-sessions-refresh)
         (funcall callback 200 body)
@@ -2114,20 +2118,24 @@
         (omnigent-sessions--refresh-number 1)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions--buffers nil))
-    (with-temp-buffer
-      (setq omnigent-sessions--buffers
-            (list (cons "watched" (current-buffer))))
-      (omnigent-sessions--refreshed
-       1 200 '((data . [((id . "fetched"))])))
-      (should
-       (equal
-        (mapcar
-         (lambda (row) (alist-get 'id row)) omnigent-sessions)
-        '("watched" "fetched")))
-      (setq omnigent-sessions--buffers nil)
-      (omnigent-sessions--refreshed
-       1 200 '((data . [((id . "fetched"))])))
-      (should (equal omnigent-sessions '(((id . "fetched"))))))))
+    (cl-letf (((symbol-function 'omnigent-sessions-refresh-projects)
+               #'ignore))
+      (with-temp-buffer
+        (setq omnigent-sessions--buffers
+              (list (cons "watched" (current-buffer))))
+        (omnigent-sessions--refreshed
+         1 200
+         '((data . [((id . "fetched"))])))
+        (should
+         (equal
+          (mapcar
+           (lambda (row) (alist-get 'id row)) omnigent-sessions)
+          '("watched" "fetched")))
+        (setq omnigent-sessions--buffers nil)
+        (omnigent-sessions--refreshed
+         1 200
+         '((data . [((id . "fetched"))])))
+        (should (equal omnigent-sessions '(((id . "fetched")))))))))
 
 (ert-deftest omnigent-sessions-watch-frame-adds-missing-root-row ()
   "Use watched snapshot rows even if the bounded REST list omitted them."
@@ -2397,6 +2405,256 @@
         (when (buffer-live-p child)
           (kill-buffer child))))))
 
+(ert-deftest omnigent-sessions-first-child-fetch-preserves-removal ()
+  "Keep a removed child out of the first response for its parent."
+  (let ((omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        (omnigent-sessions-frame-hook nil)
+        response)
+    (with-temp-buffer
+      (cl-letf (((symbol-function
+                  'omnigent-transport-list-child-sessions)
+                 (lambda (_id callback &optional _cursor)
+                   (setq response callback))))
+        (omnigent-sessions--refresh-children
+         "parent" (current-buffer))
+        (omnigent-sessions--frame
+         '((type . "removed") (ids . ["gone"])))
+        (funcall response
+                 200
+                 '((data . [((id . "gone")) ((id . "kept"))])))
+        (should
+         (equal
+          (omnigent-sessions-children "parent")
+          '(((id . "kept")))))))))
+
+(ert-deftest omnigent-sessions-project-refresh-updates-known-projects
+    ()
+  "Refresh known names, refetch loaded pages, and forget deleted projects."
+  (let ((omnigent-sessions '(((id . "one") (project_id . "gone"))))
+        (omnigent-sessions-projects
+         '(((id . "kept") (name . "Old"))
+           ((id . "gone") (name . "Gone"))))
+        (omnigent-sessions--project-catalog nil)
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-more
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--missing-projects
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        response
+        name)
+    (puthash "kept" (list 20 [] nil) omnigent-sessions--project-lists)
+    (puthash "gone" (list 20 [] nil) omnigent-sessions--project-lists)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional _body)
+                 (should
+                  (equal (list method path) '("GET" "/v1/projects")))
+                 (setq response callback)))
+              ((symbol-function 'omnigent-transport-list-sessions)
+               (lambda (_callback project _limit)
+                 (setq name project))))
+      (omnigent-sessions-refresh-projects)
+      (should response)
+      (funcall response
+               200
+               '((data . [((id . "kept") (name . "New"))])))
+      (should (equal name "New"))
+      (should-not (gethash "gone" omnigent-sessions--project-lists))
+      (should
+       (eq
+        'unassigned
+        (omnigent-sessions-project-key (car omnigent-sessions)))))))
+
+(ert-deftest
+    omnigent-sessions-project-invalidation-rejects-old-catalog
+    ()
+  "Keep an obsolete catalog from restoring a deleted project."
+  (let ((omnigent-sessions-projects
+         '(((id . "gone") (name . "Gone"))))
+        (omnigent-sessions--project-catalog nil)
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-more
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--missing-projects
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        (omnigent-sessions-frame-hook nil)
+        requests
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (_method _path callback &optional _body)
+                 (push callback requests))))
+      (omnigent-sessions-read-projects
+       (lambda (projects) (setq result (cons 'picker projects))))
+      (omnigent-sessions--frame '((type . "projects_changed")))
+      (should (= 2 (length requests)))
+      (funcall (car requests) 200 '((data . [])))
+      (funcall (cadr requests)
+               200
+               '((data . [((id . "gone") (name . "Gone"))])))
+      (should (equal omnigent-sessions--project-catalog []))
+      (should-not omnigent-sessions-projects)
+      (should (equal result '(picker))))))
+
+(ert-deftest omnigent-sessions-delayed-archive-preserves-live-status
+    ()
+  "Apply the archive flag and preserve live fields during the write."
+  (let ((omnigent-sessions '(((id . "one") (status . "running"))))
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        (omnigent-sessions-frame-hook nil)
+        (omnigent-fetch-archived-sessions t)
+        response
+        refreshed)
+    (cl-letf (((symbol-function
+                'omnigent-transport-set-session-archived)
+               (lambda (_id _archived callback)
+                 (setq response callback)))
+              ((symbol-function 'omnigent-sessions-refresh)
+               (lambda () (setq refreshed t))))
+      (omnigent-sessions--write-archive "one" t #'ignore)
+      (omnigent-sessions--frame
+       '((type . "changed")
+         (items . [((id . "one") (status . "idle"))])))
+      (funcall response
+               200
+               '((id . "one") (archived . t) (status . "running")))
+      (let ((row (omnigent-sessions-row "one")))
+        (should (eq t (alist-get 'archived row)))
+        (should (equal "idle" (alist-get 'status row))))
+      (should refreshed))))
+
+(ert-deftest omnigent-sessions-project-delete-ignores-stale-details ()
+  "Ignore a late detail response for a project that was deleted."
+  (let ((omnigent-sessions-projects
+         '(((id . "gone") (name . "Gone"))))
+        (omnigent-sessions--project-generation 0)
+        (omnigent-sessions--project-request nil)
+        (omnigent-sessions--project-catalog nil)
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-more
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--missing-projects
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        detail
+        deleted
+        catalog)
+    (cl-letf (((symbol-function 'omnigent-sessions-refresh) #'ignore)
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional _body)
+                 (pcase (list method path)
+                   ('("GET" "/v1/projects/gone")
+                    (setq detail callback))
+                   ('("DELETE" "/v1/projects/gone")
+                    (setq deleted callback))
+                   ('("GET" "/v1/projects") (setq catalog callback))
+                   (_ (ert-fail (list method path)))))))
+      (omnigent-sessions-delete-project "gone")
+      (omnigent-sessions--delete-empty-project "gone")
+      (funcall deleted 204 nil)
+      (funcall detail 200 '((id . "gone") (name . "Gone")))
+      (funcall catalog 200 '((data . [])))
+      (should-not omnigent-sessions-projects))))
+
+(ert-deftest omnigent-sessions-delayed-writes-preserve-removal ()
+  "Keep removed rows out of the list after an archive or move response."
+  (dolist (action '(archive move))
+    (let ((omnigent-sessions '(((id . "gone") (status . "idle"))))
+          (omnigent-sessions--writes nil)
+          (omnigent-sessions--children (make-hash-table :test 'equal))
+          (omnigent-sessions--child-requests
+           (make-hash-table :test 'equal))
+          (omnigent-sessions--project-lists
+           (make-hash-table :test 'equal))
+          (omnigent-sessions-change-hook nil)
+          (omnigent-sessions-frame-hook nil)
+          response
+          status)
+      (cl-letf (((symbol-function
+                  'omnigent-sessions--close-conversation)
+                 (lambda (_id)
+                   (ert-fail "Removed conversation must stay open")))
+                ((symbol-function
+                  'omnigent-transport-set-session-archived)
+                 (lambda (_id _archived callback)
+                   (setq response callback)))
+                ((symbol-function 'omnigent-transport--request)
+                 (lambda (_id _method _path callback _data)
+                   (setq response callback))))
+        (if (eq action 'archive)
+            (omnigent-sessions--write-archive
+             "gone" t (lambda (code &rest _) (setq status code)))
+          (omnigent-sessions-move
+           "gone"
+           "target"
+           (lambda (code &rest _) (setq status code))))
+        (omnigent-sessions--frame
+         '((type . "removed") (ids . ["gone"])))
+        (funcall response
+                 200
+                 '((id . "gone")
+                   (archived . t)
+                   (project_id . "target")))
+        (should (= 200 status))
+        (should-not omnigent-sessions)))))
+
+(ert-deftest
+    omnigent-sessions-overlapping-writes-refresh-retained-children
+    ()
+  "Reconcile a closed parent's retained child when write responses overlap."
+  (let ((omnigent-sessions nil)
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--writes nil)
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions-change-hook nil)
+        writes
+        reads)
+    (puthash
+     "parent"
+     '(((id . "child") (parent_session_id . "parent")))
+     omnigent-sessions--children)
+    (cl-letf (((symbol-function
+                'omnigent-transport-set-session-archived)
+               (lambda (_id _archived callback)
+                 (push callback writes)))
+              ((symbol-function
+                'omnigent-transport-list-child-sessions)
+               (lambda (id callback &optional _cursor)
+                 (should (equal "parent" id))
+                 (push callback reads))))
+      (omnigent-sessions--write-archive "child" t #'ignore)
+      (omnigent-sessions--write-archive "child" nil #'ignore)
+      (funcall (car writes) 204 nil)
+      (funcall (cadr writes) 204 nil)
+      (should (= 1 (length reads)))
+      (funcall (car reads) 200 '((data . [])))
+      (should (= 2 (length reads)))
+      (funcall (car reads)
+               200
+               '((data
+                  .
+                  [((id . "child")
+                    (parent_session_id . "parent")
+                    (archived . :json-false))])))
+      (should
+       (eq
+        :json-false
+        (alist-get 'archived (omnigent-sessions-row "child")))))))
+
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
   "Reuse the row for quick creation and honor the managed default in the menu."
   (let ((omnigent-sessions
@@ -2531,7 +2789,7 @@
       (should (equal (sort projects #'string<) '("source" "target")))
       (should
        (equal
-        (alist-get 'title (omnigent-sessions-row "one")) "Confirmed"))
+        (alist-get 'title (omnigent-sessions-row "one")) "Before"))
       (should
        (equal
         (cadr

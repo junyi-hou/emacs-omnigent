@@ -145,6 +145,9 @@
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
           (cl-letf (((symbol-function
+                      'omnigent-sessions-refresh-projects)
+                     #'ignore)
+                    ((symbol-function
                       'omnigent-transport-list-sessions)
                      (lambda (fn project limit)
                        (should (equal project ""))

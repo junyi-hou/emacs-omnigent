@@ -64,15 +64,16 @@ again to undo an earlier change. Press `C-r` to redo an undone change. A new
 move or archive change clears the redo history. The undo and redo history
 lasts until the session list buffer closes or the server changes.
 
-On connection, fetch the configured global session limit. The default is 20
-sessions total. Load project details for the sessions in that list. Press
-`/` to find a project, show its heading, and fetch its sessions. Search and
-move load the full project catalog on first use and cache it for the
-connection. Press `+` or `-` on a project heading
-or session row to change only that group's limit. The commands start from the
-number of sessions shown in that group. A numeric prefix changes the limit by
-that amount. A limit of zero hides the group's session rows. Project fetches
-use the current archive setting.
+On connection, fetch the configured global session limit. The default
+is 20 sessions total. Use the current project catalog for project
+names. Press `/` to find a project, show its heading, and fetch its
+sessions. Search and move also use the catalog. See the [project
+refresh rules](session-tree.md#project-freshness). Press `+` or `-` on
+a project heading or session row to change only that group's
+limit. The commands start from the number of sessions shown in that
+group. A numeric prefix changes the limit by that amount. A limit of
+zero hides the group's session rows. Project fetches use the current
+archive setting.
 
 Use `c` or `C-c C-n` to create a session. On a project heading, the new session belongs
 to that project. Use `C` to create a project. On a session row, `d` deletes the session
