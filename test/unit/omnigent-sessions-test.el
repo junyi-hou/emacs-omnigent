@@ -306,6 +306,67 @@
                (kill-buffer buffer)))
            buffers))))))
 
+(ert-deftest
+    omnigent-sessions-watch-reconciles-rest-results-across-sockets
+    ()
+  "Watch all known IDs and replace subscriptions when REST membership changes."
+  (let ((omnigent-sessions nil)
+        (omnigent-sessions--buffers nil)
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--project-lists
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--project-more
+         (make-hash-table :test 'equal))
+        (omnigent-sessions--refresh-number 1)
+        (omnigent-sessions--refresh-live-rows nil)
+        (omnigent-sessions-change-hook nil)
+        (omnigent-sessions-frame-hook nil)
+        (omnigent-sessions--watched-ids nil)
+        (omnigent-sessions--extra-updates nil)
+        (omnigent-sessions--watch-limit 2)
+        (omnigent-sessions-updates 'primary)
+        watches
+        stopped
+        project-response)
+    (cl-letf (((symbol-function 'omnigent-sessions--start-updates)
+               (lambda () 'extra))
+              ((symbol-function
+                'omnigent-transport-set-session-updates-watch)
+               (lambda (handle ids) (push (cons handle ids) watches)))
+              ((symbol-function
+                'omnigent-transport-stop-session-updates)
+               (lambda (handle) (push handle stopped)))
+              ((symbol-function 'omnigent-sessions-refresh-projects)
+               #'ignore)
+              ((symbol-function 'omnigent-transport-list-sessions)
+               (lambda (callback &rest _)
+                 (setq project-response callback))))
+      (omnigent-sessions--refreshed
+       1 200
+       '((data . [((id . "a")) ((id . "b"))])))
+      (should (equal watches '((primary "a" "b"))))
+      (omnigent-sessions-fetch-project 'unassigned 10)
+      (funcall project-response
+               200
+               '((data . [((id . "c") (title . "old"))])))
+      (should (equal watches '((extra "c") (primary "a" "b"))))
+      (omnigent-sessions-fetch-project 'unassigned 10)
+      (omnigent-sessions--frame
+       '((type . "changed")
+         (items . [((id . "c") (title . "live"))])))
+      (funcall project-response
+               200
+               '((data . [((id . "c") (title . "old"))])))
+      (should
+       (equal (alist-get 'title (omnigent-sessions-row "c")) "live"))
+      (omnigent-sessions--frame '((type . "removed") (ids . ["c"])))
+      (should-not (omnigent-sessions-row "c"))
+      (should (equal stopped '(extra)))
+      (omnigent-sessions--refreshed
+       1 200
+       '((data . [((id . "b")) ((id . "d"))])))
+      (should (equal (car watches) '(primary "b" "d"))))))
+
 (ert-deftest omnigent-sessions-refresh-and-create ()
   "Apply root-session data and create a session from the selected target."
   (let ((omnigent-sessions nil)
@@ -864,7 +925,6 @@
         (omnigent-sessions--refresh-number 0)
         (omnigent-sessions--refresh-state nil)
         (omnigent-sessions--buffers nil)
-        (omnigent-sessions--cache-enabled nil)
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
         callbacks)
@@ -2270,7 +2330,7 @@
 (ert-deftest
     omnigent-sessions-child-refresh-pages-and-drops-closed-requests
     ()
-  "Reconcile child pages and watch only children needed by open conversations."
+  "Reconcile child pages and keep known children watched after closing the parent."
   (let ((omnigent-sessions--buffers nil)
         (omnigent-sessions--children (make-hash-table :test 'equal))
         (omnigent-sessions--child-requests
@@ -2315,7 +2375,7 @@
             (should
              (equal
               omnigent-sessions--watched-ids
-              '("parent" "child" "sibling")))
+              '("child" "parent" "sibling")))
             (should
              (= (alist-get
                  'pending_elicitations_count
@@ -2323,7 +2383,9 @@
                 1))
             (omnigent-sessions-register-buffer "child" child)
             (kill-buffer parent)
-            (should (equal omnigent-sessions--watched-ids '("child")))
+            (should
+             (equal
+              omnigent-sessions--watched-ids '("child" "sibling")))
             (funcall (cadar requests) 200 '((data . [])))
             (should
              (= (length (omnigent-sessions-children "parent")) 2)))

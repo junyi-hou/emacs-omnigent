@@ -107,9 +107,8 @@ handle. Conversation buffers do not share transcript or request state. Transport
 global server connection record for cleanup. No stream sharing or cap in v1; add a cap
 only if resource use becomes a measured problem. Closing a buffer stops its stream on
 `kill-buffer-hook`. Creating a conversation buffer adds its session ID to the
-session-management WebSocket watch set. Closing it removes the ID. The watch set
-contains only sessions with live conversation buffers. Refuse to open a new buffer when
-500 are already open; reusing an existing buffer is allowed. See
+session-management WebSocket watch sets. After closing a conversation, its
+session remains watched while the session list still knows about it. See
 [session-tree.md](session-tree.md) for watch-set ownership.
 
 Conversation-buffer actions read the buffer-local session ID. There is no global session

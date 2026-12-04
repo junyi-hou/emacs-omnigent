@@ -359,8 +359,6 @@ reset session and transport state before selecting the server."
   (omnigent-transport-reset)
   (omnigent--reset)
   (setq omnigent-server-url (string-remove-suffix "/" url))
-  (setq omnigent-sessions--cache-enabled t)
-  (omnigent-sessions--restore-cache (omnigent-sessions--cache-key))
   (omnigent--start)
   (message "Using Omnigent server %s" omnigent-server-url))
 
@@ -479,14 +477,11 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
 
 (defun omnigent--request-session-list (number)
   "Send refresh NUMBER and apply its response."
-  (let ((key
-         (when omnigent-sessions--cache-enabled
-           (omnigent-sessions--cache-key))))
-    (omnigent-transport-list-sessions
-     (lambda (status body)
-       (unwind-protect
-           (omnigent-sessions--refreshed number status body key)
-         (omnigent--finish-session-list-refresh number))))))
+  (omnigent-transport-list-sessions
+   (lambda (status body)
+     (unwind-protect
+         (omnigent-sessions--refreshed number status body)
+       (omnigent--finish-session-list-refresh number)))))
 
 (defvar omnigent--create-draft nil
   "Current creation draft as a cons of server generation and fields.")
