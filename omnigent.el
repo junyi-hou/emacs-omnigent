@@ -2216,6 +2216,43 @@ in the echo area."
   (omnigent-conversation--begin-snapshot)
   (omnigent--conversation-connect))
 
+(defun omnigent-conversation-quote-response (start end)
+  "Append the selected agent response text from START to END as a quote."
+  (interactive (if (use-region-p)
+                   (list (region-beginning) (region-end))
+                 (user-error "Select text from an agent response")))
+  (unless (derived-mode-p 'omnigent-conversation-mode)
+    (user-error "No Omnigent conversation in this buffer"))
+  (when buffer-read-only
+    (user-error "This session is read-only"))
+  (let* ((property 'omnigent-conversation-item-id)
+         (id (get-text-property start property))
+         (item (and id (gethash id omnigent-conversation--items))))
+    (unless (and (< start end)
+                 (<= end omnigent-conversation--prompt-start)
+                 (equal (alist-get 'type item) "message")
+                 (equal (alist-get 'role item) "assistant")
+                 (= end
+                    (next-single-property-change start property
+                                                 nil
+                                                 end)))
+      (user-error "Select text from one agent response")))
+  (let ((quote (mapconcat (lambda (line) (concat "> " line))
+                          (split-string
+                           (buffer-substring-no-properties start end)
+                           "\n")
+                          "\n")))
+    (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
+    (unless (= (point) omnigent-conversation--prompt-start)
+      (let ((newlines
+             (save-excursion
+               (- (skip-chars-backward
+                   "\n"
+                   omnigent-conversation--prompt-start)))))
+        (insert (make-string (max 0 (- 2 newlines)) ?\n))))
+    (insert quote)
+    (deactivate-mark)))
+
 (defun omnigent--composer-clear (text)
   "Clear TEXT from the composer if it has not changed."
   (when (equal

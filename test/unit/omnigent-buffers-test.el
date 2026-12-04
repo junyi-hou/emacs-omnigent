@@ -1383,6 +1383,49 @@
        omnigent-conversation--widgets)
       '(decline accept)))))
 
+(ert-deftest omnigent-conversation-quote-response-appends-to-prompt ()
+  "Quote selected agent lines after the draft and before attachments."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items
+        .
+        [((id . "reply")
+          (type . "message") (role . "assistant")
+          (content . "First line\n\nLast line"))])
+       (pending_inputs . []) (pending_elicitations . [])))
+    (let (start
+          end)
+      (goto-char (point-min))
+      (search-forward "First line")
+      (setq start (match-beginning 0))
+      (search-forward "Last line")
+      (setq end (point))
+      (omnigent-conversation-quote-response start end)
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max))
+        "> First line\n> \n> Last line"))
+      (insert "\n\nWhat about this?")
+      (omnigent--attachment-set '("notes.txt"))
+      (goto-char start)
+      (omnigent-conversation-quote-response start end)
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start
+         (car (omnigent--attachment-bounds)))
+        (concat
+         "> First line\n> \n> Last line"
+         "\n\nWhat about this?\n\n"
+         "> First line\n> \n> Last line")))
+      (should (equal (omnigent--attachment-paths) '("notes.txt")))
+      (should-error
+       (omnigent-conversation-quote-response
+        omnigent-conversation--prompt-start (point-max))
+       :type 'user-error))))
+
 (ert-deftest
     omnigent-conversation-composer-continuation-indentation-is-display-only
     ()
