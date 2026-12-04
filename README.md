@@ -121,11 +121,9 @@ run commands by name with `M-x`. To change settings, open the
 
 Run `omnigent-session-list` to show or hide the session list.
 
-Omnigent saves the last successful session list in
-`var/omnigent-sessions.eld` under `user-emacs-directory`. On reconnect, it
-shows cached rows for the same server URL and visibility setting while it
-fetches a fresh list. Accounts that use the same URL and visibility setting
-share these cached rows.
+Each connection fetches a fresh session list using
+`omnigent-session-visibility`. Omnigent subscribes to live updates for known
+sessions and reconciles the watch list with periodic REST refreshes.
 
 | Key | Command | Action |
 |---|---|---|
@@ -269,8 +267,7 @@ to `corfu`. The integration is off by default.
 | `omnigent-conversation-recovery-byte-limit` | `8388608` | Limit approximate serialized bytes during recovery. |
 
 Disabling automatic recovery does not disable normal stream reconnection. The
-client supports at most 500 open conversation buffers because of the server's
-WebSocket watch limit. See [conversation buffers](docs/conversation-buffer.md).
+client supports at most 500 open conversation buffers. See [conversation buffers](docs/conversation-buffer.md).
 
 ### Server commands and options
 

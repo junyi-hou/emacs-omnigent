@@ -126,14 +126,14 @@ conversation buffer.
 The WebSocket does not provide the initial session list. Its snapshot contains only the
 IDs in the watch set supplied by the client; an empty watch set gives an empty
 snapshot. Session management opens the WebSocket, fetches the initial list with REST,
-and builds the watch set from live conversation buffers and their known child
-sessions. The WebSocket supplies updates for watched IDs. Reconcile the lists
+and builds watch sets from fetched session rows and open conversations. Each
+WebSocket supplies updates for up to 500 IDs. Reconcile the lists
 with REST as described in [session-tree.md](session-tree.md).
 
 V1 supports one server at a time. Keep global connection state with the server URL, the
-session-updates handle, open session-stream handles, and a connection generation to
+session-updates handles, open session-stream handles, and a connection generation to
 invalidate outstanding callbacks. This is transport state, not a globally selected
-session. Before connecting, including to the same URL, stop the old WebSocket, session
+session. Before connecting, including to the same URL, stop the old WebSockets, session
 streams and reconnect timers; invalidate callbacks; and reset server-specific client
 state. Then establish the new association and load its list. Conversation buffer cleanup
 belongs to [conversation-buffer.md](conversation-buffer.md). If list loading or the

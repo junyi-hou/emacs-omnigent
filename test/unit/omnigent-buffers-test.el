@@ -1515,6 +1515,7 @@
           (omnigent--refresh-timer nil)
           (omnigent-open-session-list-on-connect t)
           (omnigent-sessions nil)
+          (omnigent-sessions--watched-ids nil)
           (omnigent-sessions--project-lists
            (make-hash-table :test 'equal))
           (omnigent-sessions--refresh-number 0)
@@ -1526,7 +1527,7 @@
                       'omnigent-transport-start-session-updates)
                      (lambda (_frame _error callback)
                        (setq opened callback)
-                       'updates))
+                       (omnigent-transport--make-session-updates)))
                     ((symbol-function
                       'omnigent-transport-list-sessions)
                      (lambda (callback &rest _)
@@ -1546,6 +1547,11 @@
                         .
                         [((id . "conv_initial")
                           (title . "Initial session"))])))
+            (should
+             (equal
+              (omnigent-session-updates-session-ids
+               omnigent-sessions-updates)
+              '("conv_initial")))
             (with-current-buffer "*omnigent-sessions*"
               (should
                (string-match-p "Initial session" (buffer-string))))

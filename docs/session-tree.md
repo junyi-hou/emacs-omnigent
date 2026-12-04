@@ -144,7 +144,7 @@ loaded that project page. Pass the create response to
 
 ## List and updates
 
-Fetch sessions on initial load and manual refresh using
+Fetch sessions on each connection, on manual refresh, and periodically using
 `omnigent-session-visibility`. By default, request sessions owned by the
 current account. Include archived sessions when
 `omnigent-fetch-archived-sessions` is non-nil. The server
@@ -158,14 +158,13 @@ or malformed fields are client processing failures, not empty results. Preserve
 the previous list and truncation state when a response is malformed. An explicit
 empty array is valid.
 
-Subscribe to session updates. A watch message replaces the complete watch set.
-Include IDs with live conversation buffers and known child IDs of sessions with
-live conversation buffers. The server limits the set to 500 IDs. Give open
-conversations priority over children without open buffers. Refuse to open a new
-conversation buffer only when 500 distinct IDs already have live buffers.
-Reusing an open buffer is still allowed. If child IDs exceed the remaining
-capacity, indicate that some child rows lack live updates. The transport
-reconnects and resends the watch set.
+Subscribe to session updates for known root and project rows, loaded child rows,
+and open conversations. Reconcile the watch sets after a successful REST list
+response. A watch message replaces the complete set for one WebSocket. Use
+additional connections when the known IDs exceed the server's limit of 500 per
+watch. Close extra connections when their watch sets are no longer needed. The
+transport reconnects and resends each watch set. The frontend allows up to 500
+open conversation buffers and can reuse an existing buffer at that limit.
 
 The server sends a snapshot after each watch, changed and removed frames, and
 heartbeats. Merge the fetched root list with watched sessions that have open
@@ -180,9 +179,9 @@ report the deletion or infer it from a list refresh that omits the session. Afte
 list refresh; remove it then if it is absent from the fetched list. Reconcile on
 reconnect and manual refresh.
 
-During a root REST refresh, preserve WebSocket row changes and explicit
-removals. If a refresh request arrives while the root list request is active,
-queue one follow-up refresh. Start it after the active request finishes.
+During root and project REST refreshes, preserve WebSocket row changes and
+explicit removals. If a refresh request arrives while the root list request is
+active, queue one follow-up refresh. Start it after the active request finishes.
 
 The server owns session state. Use a 60-second timer to refresh the list while
 connected, even when the session side window is hidden. Reset the timer on each
@@ -205,12 +204,11 @@ ordering. The conversation frontend owns user-facing actions.
    watch set. Apply snapshot and change frames to the child rows. Open a child's
    SSE stream when the user opens its conversation.
 
-When the parent conversation closes, stop fetching its list and remove its
-children from the watch set unless another open conversation still needs their
-IDs. Apply a child-list response only to the parent buffer that requested it.
-Opening the parent again starts a fresh request alongside its snapshot.
-Tree folding only changes which rows are visible. The conversation buffer
-lifecycle controls child-list fetches and child watches.
+When the parent conversation closes, stop fetching its child list. Known
+children remain watched until they are removed or the connection resets. Apply a
+child-list response only to the parent buffer that requested it. Opening the
+parent again starts a fresh request alongside its snapshot. Tree folding only
+changes which rows are visible.
 
 ## Checks
 
@@ -224,9 +222,9 @@ reject a missing typed path before creation. Existing transport tests cover the
 WebSocket.
 
 Check child-list loads on open and reopen, spawn events during a fetch, and
-reconciliation after reconnect. Check that closing the parent drops its child
-watches, ignores pending responses, and keeps an open child watched. Check that
-child watches yield to open conversation buffers at the server limit.
+reconciliation after reconnect. Check that closing the parent ignores pending
+responses and keeps known children watched. Check that additional WebSockets
+cover all known IDs at the server limit.
 
 ## Deferred
 
