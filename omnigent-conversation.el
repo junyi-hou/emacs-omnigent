@@ -53,6 +53,10 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 (defvar-local omnigent-conversation--retry-count 0
   "Number of consecutive snapshot failures awaiting recovery.")
 (defvar-local omnigent-conversation--connected t)
+(defvar-local omnigent-conversation--stream-disconnected nil
+  "Non-nil after the stream drops and until live traffic resumes.")
+(defvar-local omnigent-conversation--reconnecting-send nil
+  "Submission callback waiting for live traffic and a fresh snapshot.")
 (defvar-local omnigent-conversation--pending-event-count 0)
 (defvar-local omnigent-conversation--pending-event-bytes 0)
 (defvar-local omnigent-conversation--prompt-start nil)
@@ -489,17 +493,19 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
       (run-hook-with-args 'omnigent-conversation-event-hook name data)
       (run-hooks 'omnigent-conversation-change-hook))))
 
+(defun omnigent-conversation--session-restricted-p ()
+  "Return non-nil when session state disallows editing."
+  (or omnigent-conversation--invalid
+      omnigent-conversation--permission-read-only
+      (member
+       (alist-get 'stage omnigent-conversation--sandbox-status)
+       '("failed" "action_required"))))
+
 (defun omnigent-conversation--write-blocked-p ()
   "Return non-nil when session state prevents writes."
-  (not
-   (omnigent-transport--session-write-ready-p
-    omnigent-conversation--connected
-    (not omnigent-conversation--loading)
-    (or omnigent-conversation--invalid
-        omnigent-conversation--permission-read-only)
-    (member
-     (alist-get 'stage omnigent-conversation--sandbox-status)
-     '("failed" "action_required")))))
+  (or buffer-read-only
+      (not omnigent-conversation--connected)
+      omnigent-conversation--loading))
 
 (defun omnigent-conversation-ready-p ()
   "Return non-nil when the current conversation can submit composer text."
@@ -508,23 +514,42 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
        (not omnigent-conversation--sending)))
 
 (defun omnigent-conversation--read-only ()
-  "Apply recovery and server permission restrictions without losing drafts."
+  "Apply snapshot and server permission restrictions without losing drafts."
   (let ((previous buffer-read-only))
-    (setq buffer-read-only (omnigent-conversation--write-blocked-p))
+    (setq buffer-read-only
+          (and (or (omnigent-conversation--session-restricted-p)
+                   (and (not
+                         omnigent-conversation--stream-disconnected)
+                        (not omnigent-conversation--reconnecting-send)
+                        (or omnigent-conversation--loading
+                            (not omnigent-conversation--connected))))
+               t))
     (unless (eq previous buffer-read-only)
       (omnigent-conversation--notify-submission-change))))
 
 (defun omnigent-conversation--connection-state (state)
   "Apply stream connection STATE to this conversation."
   (unless omnigent-conversation--invalid
-    (let ((was-read-only buffer-read-only))
-      (setq omnigent-conversation--connected (eq state 'connected))
-      (omnigent-conversation--read-only)
-      (unless (eq was-read-only buffer-read-only)
-        (omnigent-conversation--notify-input-change)))))
+    (setq omnigent-conversation--connected (eq state 'connected))
+    (when omnigent-conversation--connected
+      (setq omnigent-conversation--stream-disconnected nil))
+    (when (eq state 'disconnected)
+      (when omnigent-conversation--reconnecting-send
+        (message
+         "Omnigent could not reconnect. Send again to retry."))
+      (setq
+       omnigent-conversation--reconnecting-send nil
+       omnigent-conversation--stream-disconnected t
+       omnigent-conversation--loading nil
+       omnigent-conversation--pending-events nil
+       omnigent-conversation--pending-event-count 0
+       omnigent-conversation--pending-event-bytes 0))
+    (omnigent-conversation--read-only)
+    (omnigent-conversation--busy-update)
+    (omnigent-conversation--notify-input-change)))
 
 (defun omnigent-conversation--begin-snapshot ()
-  "Make this conversation read-only and buffer events during its next snapshot."
+  "Buffer events during this conversation’s next snapshot."
   (unless omnigent-conversation--invalid
     (setq
      omnigent-conversation--loading t
@@ -548,37 +573,39 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 (defun omnigent-conversation--invalidate (status body)
   "Freeze this buffer after snapshot failure STATUS and BODY and report recovery."
   (unless omnigent-conversation--invalid
-    (omnigent-conversation--freeze)
-    (when (equal status 404)
-      (omnigent-sessions--frame
-       `((type . "removed")
-         (ids . ,(vector omnigent-conversation-session-id)))))
-    (if (and omnigent-conversation-auto-recovery
-             (not
-              (member
-               body
-               '("Invalid session snapshot"
-                 "Snapshot event buffer overflow")))
-             (or (null status)
-                 (consp status)
-                 (memq status '(408 429 500 502 503 504))))
-        (let ((buffer (current-buffer)))
-          (cl-incf omnigent-conversation--retry-count)
-          (setq omnigent-conversation--retry-timer
-                (run-at-time
-                 (omnigent-transport--reconnect-delay
-                  omnigent-conversation--retry-count)
-                 nil
-                 (lambda ()
-                   (when (buffer-live-p buffer)
-                     (with-current-buffer buffer
-                       (omnigent-conversation-reconnect)))))))
-      (message
-       "%s. %s"
-       (omnigent-transport-error-message
-        "Omnigent snapshot failed" status body)
-       (substitute-command-keys
-        "Use \\[omnigent-conversation-reconnect] to reconnect this session")))))
+    (let ((sending omnigent-conversation--reconnecting-send))
+      (omnigent-conversation--freeze)
+      (when (equal status 404)
+        (omnigent-sessions--frame
+         `((type . "removed")
+           (ids . ,(vector omnigent-conversation-session-id)))))
+      (if (and (not sending)
+               omnigent-conversation-auto-recovery
+               (not
+                (member
+                 body
+                 '("Invalid session snapshot"
+                   "Snapshot event buffer overflow")))
+               (or (null status)
+                   (consp status)
+                   (memq status '(408 429 500 502 503 504))))
+          (let ((buffer (current-buffer)))
+            (cl-incf omnigent-conversation--retry-count)
+            (setq omnigent-conversation--retry-timer
+                  (run-at-time
+                   (omnigent-transport--reconnect-delay
+                    omnigent-conversation--retry-count)
+                   nil
+                   (lambda ()
+                     (when (buffer-live-p buffer)
+                       (with-current-buffer buffer
+                         (omnigent-conversation-reconnect)))))))
+        (message
+         "%s. %s"
+         (omnigent-transport-error-message
+          "Omnigent snapshot failed" status body)
+         (substitute-command-keys
+          "Use \\[omnigent-conversation-reconnect] to reconnect this session"))))))
 
 (defun omnigent-conversation--snapshot-valid-p (body)
   "Check required snapshot arrays and fields before replacing state with BODY."
@@ -746,6 +773,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 
 (defun omnigent-conversation--close ()
   "Stop the current buffer's session stream."
+  (setq omnigent-conversation--reconnecting-send nil)
+  (omnigent-conversation--busy-update)
   (when (timerp omnigent-conversation--retry-timer)
     (cancel-timer omnigent-conversation--retry-timer))
   (setq omnigent-conversation--retry-timer nil)
@@ -1193,8 +1222,8 @@ are required, enum, minimum, maximum, minLength and maxLength."
 ACTION is `accept', `decline', or `cancel'.  Accept validates the draft;
 validation errors signal `user-error'.  External URL requests cannot be
 submitted here.  CHOICE names an additional approval option offered by the server."
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (let* ((request
           (or (gethash id omnigent-conversation--elicitations)
               (user-error "Unknown elicitation: %s" id)))
@@ -2269,18 +2298,24 @@ Signal an error if point is not in a foldable block."
     (let* ((status omnigent-conversation--sandbox-status)
            (stage (alist-get 'stage status))
            (text
-            (pcase stage
-              ("failed" (format "Sandbox provisioning failed%s"
-                       (if-let* ((err (alist-get 'error status)))
-                         (format " (%s)" err)
-                         "")))
-              ("ready" nil)
-              ("action_required" (or (alist-get 'details status)
-                   "Sandbox provisioning needs your attention"))
-              ("cloning" "Cloning repositories…")
-              ("starting" "Connecting host…")
-              ("connecting" "Starting agent…")
-              ((pred stringp) "Provisioning sandbox…"))))
+            (cond
+             (omnigent-conversation--reconnecting-send
+              "Reconnecting session…")
+             (t
+              (pcase stage
+                ("failed"
+                 (format "Sandbox provisioning failed%s"
+                         (if-let* ((err (alist-get 'error status)))
+                             (format " (%s)" err)
+                           "")))
+                ("ready" nil)
+                ("action_required"
+                 (or (alist-get 'details status)
+                     "Sandbox provisioning needs your attention"))
+                ("cloning" "Cloning repositories…")
+                ("starting" "Connecting host…")
+                ("connecting" "Starting agent…")
+                ((pred stringp) "Provisioning sandbox…"))))))
       (move-overlay
        omnigent-conversation--sandbox-overlay
        omnigent-conversation--request-start
@@ -2288,16 +2323,18 @@ Signal an error if point is not in a foldable block."
       (overlay-put
        omnigent-conversation--sandbox-overlay 'before-string
        (when text
-         (propertize (format
-                      "   %s%s\n\n"
-                      (if (omnigent-conversation--sandbox-animating-p)
-                          (concat frame " ")
-                        "")
-                      text)
-                     'face
-                     (if (equal stage "failed")
-                         'omnigent-conversation-error
-                       'shadow)))))))
+         (propertize
+          (format
+           "   %s%s\n\n"
+           (if (or omnigent-conversation--reconnecting-send
+                   (omnigent-conversation--sandbox-animating-p))
+               (concat frame " ")
+             "")
+           text)
+          'face
+          (if (equal stage "failed")
+              'omnigent-conversation-error
+            'shadow)))))))
 
 (defun omnigent-conversation--busy-p ()
   "Return non-nil while the conversation has a response or is running."
@@ -2316,6 +2353,7 @@ Signal an error if point is not in a foldable block."
                ["|" "/" "-" "\\"]
                (mod omnigent-conversation--busy-frame 4))))
         (when (or responding
+                  omnigent-conversation--reconnecting-send
                   (omnigent-conversation--sandbox-animating-p))
           (cl-incf omnigent-conversation--busy-frame))
         (when (overlayp omnigent-conversation--busy-overlay)
@@ -2333,7 +2371,9 @@ Signal an error if point is not in a foldable block."
     (setq omnigent-conversation--was-busy busy)
     (cond
      ((and (not omnigent-conversation--invalid)
-           (or busy (omnigent-conversation--sandbox-animating-p)))
+           (or busy
+               omnigent-conversation--reconnecting-send
+               (omnigent-conversation--sandbox-animating-p)))
       (if omnigent-conversation--busy-timer
           (progn
             (unless busy

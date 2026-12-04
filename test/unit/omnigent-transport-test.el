@@ -453,7 +453,7 @@ Call the user's token function separately for each request."
     (should (equal (cadr (member "--max-time" command)) "270"))))
 
 (ert-deftest omnigent-transport-stream-exit-schedules-reconnect ()
-  "Retry stream exits and recover quietly after receiving stream data."
+  "Retry eligible stream exits and recover quietly after receiving stream data."
   (dolist (case
            '((1 nil nil nil 3 4.0 t)
              (0 nil nil nil 0 1.0 nil)
@@ -462,14 +462,24 @@ Call the user's token function separately for each request."
              (18 nil t nil 0 1.0 nil)
              (56 nil t nil 0 1.0 nil)
              (28 nil nil nil 3 4.0 t)
-             (1 nil nil t 2 nil nil)))
+             (1 nil nil t 2 nil nil)
+             (28 nil t nil 2 nil nil ignore)))
     (pcase-let* ((`(,exit-code
-                    ,done ,ready ,stopped ,failures ,delay ,report)
+                    ,done
+                    ,ready
+                    ,stopped
+                    ,failures
+                    ,delay
+                    ,report
+                    .
+                    ,predicate)
                   case)
                  (errors nil)
                  (stream
                   (omnigent-transport--make-stream
                    :stopped stopped
+                   :retry-predicate
+                   (car predicate)
                    :ready ready
                    :failures 2
                    :process 'process
@@ -685,10 +695,13 @@ Call the user's token function separately for each request."
 (ert-deftest omnigent-transport-stream-done-stops-frame-delivery ()
   "DONE closes the process and ignores later events in the same chunk."
   (let* (events
+         states
          deleted
          (stream
           (omnigent-transport--make-stream
            :process 'process
+           :state-callback
+           (lambda (state) (push state states))
            :event-callback
            (lambda (&rest event) (push event events))))
          (properties (list 'omnigent-stream stream)))
@@ -703,6 +716,7 @@ Call the user's token function separately for each request."
        'process
        "data: {\"n\":1}\n\ndata: [DONE]\n\ndata: {\"n\":2}\n\n")
       (should deleted)
+      (should-not states)
       (should (plist-get properties 'omnigent-done))
       (should (equal events '(("message" ((n . 1)))))))))
 

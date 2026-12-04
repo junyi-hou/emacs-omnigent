@@ -33,9 +33,9 @@ in this client. See [transport authentication](transport.md#authentication).
 
 | Area | Implemented | Remaining work |
 |---|---|---|
-| SSE | Reconnect after exit, inactivity, or a long scheduling gap, with capped backoff. | Verify deployed proxies. |
+| SSE | Detect exit, inactivity, and long scheduling gaps. Retry active turns with capped backoff. | Verify deployed proxies. |
 | Session snapshot | Serialize bounded composite reads; invalidate on read failure, timeout, or malformed data. | Verify commits during real-server snapshot pagination. |
-| Conversation state | Preserve drafts and history as read-only during recovery; reconcile full items by ID. | None for this flow. |
+| Conversation state | Keep the composer editable after a stream disconnect. Reconcile full items by ID. | None for this flow. |
 | Session updates | Detect inactivity, reconnect, restore the watch set, and refresh the list on open. | Verify deployed proxies. |
 | Initial connection | Reset state, select the server URL, start session updates, and load the list. | None for this flow. |
 
@@ -64,11 +64,13 @@ interactive loading of older history remains deferred.
 
 ## Reconnection flow
 
-1. Detect a closed or stale connection. Retain the last known state and drafts. Make the
-   conversation read-only, including send, interrupt, and elicitation actions, while
-   disconnected or recovering.
-2. Retry connection establishment with the existing capped backoff. Keep only one
-   active process and reconnect timer per stream handle.
+1. Detect a closed or stale connection. Retain the last known state and keep
+   the composer editable when session permissions allow.
+2. Retry automatically during an active turn with capped backoff. An idle
+   conversation reconnects when the user sends a prompt or invokes
+   `C-c C-r`. Show an animated indicator for prompt-triggered recovery and
+   retain the draft if reconnection fails. Keep at most one active process
+   and reconnect timer per stream handle.
 3. Start the session SSE request, then fetch session metadata and bounded committed
    history without waiting for the SSE response. Buffer events during the snapshot read.
    Allow only one active snapshot operation per handle, including refreshes after an
@@ -77,8 +79,9 @@ interactive loading of older history remains deferred.
    validation, replace server-derived history, pending inputs, and pending elicitations
    with snapshot state. Preserve the composer, valid elicitation drafts, point, and fold
    state. Reconcile live events by item and elicitation ID; do not blindly append deltas
-   that may overlap the snapshot. Restore editing and actions only when the same stream
-   attempt remains live and server permissions allow them.
+   that may overlap the snapshot. Submit a waiting prompt and restore other
+   server actions after the same stream receives live traffic and its
+   snapshot confirms write access.
 5. If any snapshot read or validation fails, invalidate the conversation as described
    below. Retry connection errors, timeouts, HTTP 408 and 429, and temporary server
    errors (500, 502, 503, and 504). Preserve drafts during each retry.

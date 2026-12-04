@@ -110,7 +110,8 @@
                         _error
                         on-connect
                         on-state
-                        _skip-history)
+                        _skip-history
+                        _retry-predicate)
                  (setq
                   event on-event
                   snapshot on-snapshot)
@@ -1269,7 +1270,7 @@
 (ert-deftest
     omnigent-conversation-recovery-gates-actions-and-reconciles-overlap
     ()
-  "Keep drafts read-only until both snapshot and traffic recover, merging by ID."
+  "Keep drafts editable through a stream drop and reconcile items by ID."
   (let (event
         snapshot
         begin
@@ -1283,7 +1284,8 @@
                         _error
                         on-begin
                         on-state
-                        _skip-history)
+                        _skip-history
+                        _retry-predicate)
                  (setq
                   event on-event
                   snapshot on-snapshot
@@ -1312,8 +1314,8 @@
           (puthash "answer" "elicitation draft" draft)
           (omnigent-conversation-elicitation-set-draft "keep" draft))
         (funcall state 'disconnected)
-        (should buffer-read-only)
-        (should-error (omnigent-conversation-send) :type 'user-error)
+        (should-not buffer-read-only)
+        (should-not (omnigent-conversation-ready-p))
         (should-error
          (omnigent-conversation-interrupt)
          :type 'user-error)
@@ -1356,7 +1358,8 @@
                     .
                     [((elicitation_id . "keep"))
                      ((elicitation_id . "resolved"))])))
-        (should buffer-read-only)
+        (should-not buffer-read-only)
+        (should-not (omnigent-conversation-ready-p))
         (should (equal omnigent-conversation--order '("a")))
         (should
          (equal
@@ -1380,6 +1383,81 @@
           (buffer-substring-no-properties
            omnigent-conversation--prompt-start (point-max))
           "composer draft"))))))
+
+(ert-deftest omnigent-conversation-send-reconnects-on-demand ()
+  "Send once after both traffic and snapshot arrive, preserving drafts on failure."
+  (dolist (order
+           '((snapshot connected)
+             (connected snapshot)
+             (disconnected)))
+    (let (state
+          snapshot
+          begin
+          retry
+          sent
+          (starts 0))
+      (cl-letf (((symbol-function
+                  'omnigent-transport-start-session-stream)
+                 (lambda (_id
+                          _event
+                          snapshot-callback
+                          _error
+                          connect
+                          state-callback
+                          _skip-history
+                          retry-predicate)
+                   (cl-incf starts)
+                   (setq
+                    state state-callback
+                    snapshot snapshot-callback
+                    begin connect
+                    retry retry-predicate)
+                   (funcall state 'connecting)
+                   (funcall begin)
+                   (omnigent-transport--make-stream)))
+                ((symbol-function 'omnigent--conversation-dispatch)
+                 (lambda (text) (push text sent))))
+        (with-temp-buffer
+          (let ((omnigent-conversation--session-id "session")
+                (omnigent--conversation-opening-side-chat t))
+            (omnigent-conversation-mode))
+          (funcall state 'disconnected)
+          (should-not (funcall retry))
+          (should (= starts 1))
+          (insert "send this")
+          (omnigent-conversation-send)
+          (should (= starts 2))
+          (should-not buffer-read-only)
+          (should (timerp omnigent-conversation--busy-timer))
+          (should
+           (string-match-p
+            "Reconnecting session"
+            (overlay-get
+             omnigent-conversation--sandbox-overlay 'before-string)))
+          (should-error
+           (omnigent-conversation-send)
+           :type 'user-error)
+          (insert " and keep this edit")
+          (dolist (step order)
+            (should-not sent)
+            (if (eq step 'snapshot)
+                (funcall snapshot
+                         200
+                         '((items . [])
+                           (pending_inputs . [])
+                           (pending_elicitations . [])))
+              (funcall state step)))
+          (should
+           (equal
+            sent
+            (unless (equal order '(disconnected))
+              '("send this"))))
+          (should-not omnigent-conversation--reconnecting-send)
+          (should-not omnigent-conversation--busy-timer)
+          (should-not buffer-read-only)
+          (should
+           (string-suffix-p
+            "send this and keep this edit" (buffer-string))))))))
 
 (ert-deftest
     omnigent-conversation-recovery-stops-synchronous-snapshot-failure
