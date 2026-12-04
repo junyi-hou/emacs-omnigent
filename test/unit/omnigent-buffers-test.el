@@ -1810,6 +1810,10 @@
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
           (omnigent-session-render)
+          (should-not (search-forward "Implement fix" nil t))
+          (goto-char (point-min))
+          (search-forward "Polly")
+          (omnigent-session-toggle-tree)
           (should (re-search-forward "^      Implement fix" nil t))
           (should-not (omnigent-session--session-branch-p "child"))
           (cl-letf (((symbol-function 'omnigent-transport--request)
@@ -1830,6 +1834,9 @@
                           (number . 42)
                           (state . "OPEN")
                           (title . "Parser fix"))]))))
+          (should (looking-at "    ▸ Implement fix"))
+          (should-not (search-forward "#42" nil t))
+          (omnigent-session-toggle-tree)
           (should (looking-at "    ▾ Implement fix"))
           (forward-line 1)
           (should
@@ -1969,6 +1976,7 @@
        `(((url . ,url) (number . 42) (state . ,(car entry))))
        omnigent-session--pull-requests)
       (with-temp-buffer
+        (setq omnigent-session--expanded-sessions '("items"))
         (omnigent-session--insert-session-row
          '((id . "items") (title . "Fix parser")) 80 0 nil)
         (goto-char (point-min))
@@ -2001,6 +2009,8 @@
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
           (omnigent-session-render)
+          (search-forward "Fix parser")
+          (omnigent-session-toggle-tree)
           (should (search-forward "#42" nil t))
           (should
            (equal (omnigent-workspace--session-at-point) "items"))
@@ -3055,7 +3065,7 @@
       (should (get-text-property (1- (point)) 'face)))))
 
 (ert-deftest
-    omnigent-session-child-branches-default-open-and-preserve-folds
+    omnigent-session-child-branches-default-folded-and-preserve-folds
     ()
   "Display nested branches and move child attention to a folded ancestor."
   (let ((omnigent-sessions '(((id . "parent") (title . "Parent"))))
@@ -3084,8 +3094,16 @@
               (pending_elicitations_count . 1)))
            omnigent-sessions--children)
           (omnigent-session-render)
+          (should (string-match-p "▸ ! Parent" (buffer-string)))
+          (should-not (string-match-p "Child" (buffer-string)))
+          (omnigent-session-toggle-tree)
+          (should (string-match-p "▸ ! Child" (buffer-string)))
+          (should-not (string-match-p "Grandchild" (buffer-string)))
+          (forward-line 1)
+          (omnigent-session-toggle-tree)
           (should
            (string-match-p "^        ! Grandchild" (buffer-string)))
+          (forward-line -1)
           (omnigent-session-toggle-tree)
           (should
            (equal (omnigent-session--session-id-at-point) "parent"))

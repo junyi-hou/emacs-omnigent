@@ -2113,8 +2113,8 @@ The caller must obtain confirmation first."
 
 (defvar-local omnigent-session--folded-projects nil)
 
-(defvar-local omnigent-session--folded-sessions nil
-  "Session IDs whose child rows are folded.")
+(defvar-local omnigent-session--expanded-sessions nil
+  "Session IDs whose branches are expanded.")
 
 (defun omnigent-session--session-pending-p (session)
   "Return non-nil if SESSION has a current pending elicitation."
@@ -2349,7 +2349,9 @@ Use FACE for the full button label."
          (id (alist-get 'id session))
          (children (omnigent-sessions-children id))
          (branch (omnigent-session--session-branch-p id))
-         (folded (member id omnigent-session--folded-sessions))
+         (folded
+          (and branch
+               (not (member id omnigent-session--expanded-sessions))))
          (indent (* 2 depth))
          (pending
           (or (omnigent-session--session-pending-p session)

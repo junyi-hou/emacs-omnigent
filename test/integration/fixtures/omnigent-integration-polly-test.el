@@ -164,29 +164,36 @@
                      (omnigent-integration--polly-release
                       mock "dispatch")
                      (ert-info
-                      ("The running child appears without a refresh")
-                      (setq
-                       child
-                       (omnigent-integration--wait
-                        (lambda ()
-                          (let* ((rows
-                                  (alist-get
-                                   'data
-                                   (omnigent-integration--get-json
-                                    children-path)))
-                                 (id (alist-get 'id (car rows))))
-                            (when
-                                (and
-                                 id
-                                 (omnigent-integration--session-row-spinner
-                                  id))
-                              id))))))
+                      ("The running child creates a collapsed branch without a refresh")
+                      (setq child
+                            (omnigent-integration--wait
+                             (lambda ()
+                               (let*
+                                   ((rows
+                                     (alist-get
+                                      'data
+                                      (omnigent-integration--get-json
+                                       children-path)))
+                                    (id (alist-get 'id (car rows))))
+                                 (when (and
+                                        id
+                                        (omnigent-sessions-children
+                                         parent))
+                                   id))))))
                      (save-selected-window
                        (select-window
                         (get-buffer-window "*omnigent-sessions*"))
                        (goto-char
                         (omnigent-integration--session-row parent))
-                       (should (looking-at "  ▾ | Polly"))
+                       (should (looking-at "  ▸ | Polly"))
+                       (should-not
+                        (omnigent-integration--session-row child))
+                       (funcall #'omnigent-session-toggle-tree)
+                       (should
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--session-row-spinner
+                            child))))
                        (should
                         (= (omnigent-integration--session-row child)
                            (line-beginning-position 2)))
