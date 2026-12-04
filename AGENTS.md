@@ -38,4 +38,4 @@ implementation or the decision.
 
 ## Markdown
 
-- Run `fill-region` on changed Markdown text with `emacsclient` when it is available.
+- Run `fill-region` on changed Markdown text with `emacsclient` when it is available. Use `$TMPDIR` prefix to find the emacsclient socket.
