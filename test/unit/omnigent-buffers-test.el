@@ -1402,6 +1402,7 @@
       (search-forward "Last line")
       (setq end (point))
       (omnigent-conversation-quote-response start end)
+      (should (= (point) (point-max)))
       (should
        (equal
         (buffer-substring-no-properties
@@ -1420,11 +1421,59 @@
          "> First line\n> \n> Last line"
          "\n\nWhat about this?\n\n"
          "> First line\n> \n> Last line")))
+      (should (= (point) (car (omnigent--attachment-bounds))))
       (should (equal (omnigent--attachment-paths) '("notes.txt")))
       (should-error
        (omnigent-conversation-quote-response
         omnigent-conversation--prompt-start (point-max))
        :type 'user-error))))
+
+(ert-deftest
+    omnigent-conversation-quote-response-prefix-drafts-in-side-chat
+    ()
+  "Put the quote in a new side chat without sending or changing the source."
+  (omnigent-conversation-test--buffer
+    (let ((side (current-buffer))
+          callback)
+      (setq buffer-read-only t)
+      (omnigent-conversation-test--buffer
+        (omnigent-conversation--snapshot
+         200
+         '((items
+            .
+            [((id . "reply")
+              (type . "message")
+              (role . "assistant")
+              (content . "Selected text"))])
+           (pending_inputs . []) (pending_elicitations . [])))
+        (insert "Keep this draft")
+        (goto-char (point-min))
+        (search-forward "Selected text")
+        (let ((current-prefix-arg '(4))
+              (transient-mark-mode t))
+          (push-mark (match-beginning 0) nil t)
+          (cl-letf (((symbol-function
+                      'omnigent-conversation-side-chat)
+                     (lambda (result) (setq callback result)))
+                    ((symbol-function 'omnigent--conversation-message)
+                     (lambda (&rest _)
+                       (ert-fail "The quote was sent"))))
+            (call-interactively
+             #'omnigent-conversation-quote-response)
+            (should callback)
+            (funcall callback 200 side)))
+        (should
+         (equal
+          (buffer-substring-no-properties
+           omnigent-conversation--prompt-start (point-max))
+          "Keep this draft")))
+      (should buffer-read-only)
+      (should (= (point) (point-max)))
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max))
+        "> Selected text")))))
 
 (ert-deftest
     omnigent-conversation-composer-continuation-indentation-is-display-only

@@ -2216,10 +2216,15 @@ in the echo area."
   (omnigent-conversation--begin-snapshot)
   (omnigent--conversation-connect))
 
-(defun omnigent-conversation-quote-response (start end)
-  "Append the selected agent response text from START to END as a quote."
+(defun omnigent-conversation-quote-response
+    (start end &optional side-chat)
+  "Append the selected agent response text from START to END as a quote.
+With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
   (interactive (if (use-region-p)
-                   (list (region-beginning) (region-end))
+                   (list
+                    (region-beginning)
+                    (region-end)
+                    current-prefix-arg)
                  (user-error "Select text from an agent response")))
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "No Omnigent conversation in this buffer"))
@@ -2242,15 +2247,26 @@ in the echo area."
                            (buffer-substring-no-properties start end)
                            "\n")
                           "\n")))
-    (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
-    (unless (= (point) omnigent-conversation--prompt-start)
-      (let ((newlines
-             (save-excursion
-               (- (skip-chars-backward
-                   "\n"
-                   omnigent-conversation--prompt-start)))))
-        (insert (make-string (max 0 (- 2 newlines)) ?\n))))
-    (insert quote)
+    (if side-chat
+        (omnigent-conversation-side-chat
+         (lambda (status body)
+           (if (omnigent-transport-success-p status)
+               (with-current-buffer body
+                 (let ((inhibit-read-only t))
+                   (goto-char (point-max))
+                   (insert quote)))
+             (message "%s"
+                      (omnigent-transport-error-message
+                       "Open side chat" status body)))))
+      (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
+      (unless (= (point) omnigent-conversation--prompt-start)
+        (let ((newlines
+               (save-excursion
+                 (- (skip-chars-backward
+                     "\n"
+                     omnigent-conversation--prompt-start)))))
+          (insert (make-string (max 0 (- 2 newlines)) ?\n))))
+      (insert quote))
     (deactivate-mark)))
 
 (defun omnigent--composer-clear (text)
