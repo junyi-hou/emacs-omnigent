@@ -179,9 +179,41 @@ report the deletion or infer it from a list refresh that omits the session. Afte
 list refresh; remove it then if it is absent from the fetched list. Reconcile on
 reconnect and manual refresh.
 
-During root and project REST refreshes, preserve WebSocket row changes and
-explicit removals. If a refresh request arrives while the root list request is
-active, queue one follow-up refresh. Start it after the active request finishes.
+### REST and WebSocket reconciliation
+
+REST list responses supply membership for the requested list. WebSocket frames
+keep known rows current and can signal that a list needs a fresh REST request.
+An ID missing from a WebSocket snapshot gives no information about deletion.
+
+During a root, project, or child list request, record live row changes and
+explicit removals. Start recording before the first page, including the first
+load of a child list. When the response arrives, apply recorded changes to
+returned rows and omit explicitly removed rows. A confirmed local write must
+also protect the affected list from older responses. If another root refresh
+arrives during a request, run one follow-up refresh after that request
+finishes.
+
+An archive, unarchive, move, or rename response confirms the fields that its
+request changed. Apply those fields to the current row and preserve its other
+fields. A removal during a write prevents its response from restoring the row.
+If a live update or another write overlaps the write, refresh the affected
+lists after the write. This includes a retained child list whose parent buffer
+closed.  Arrival order does not establish server order across REST and
+WebSocket.  `updated_at` has second precision and does not track all live
+state changes.
+
+### Project freshness
+
+Use the project catalog to refresh known names and remove deleted projects.
+Refresh it on `projects_changed`, after local project creation or deletion,
+and during periodic, manual, and reconnect reconciliation. Refresh loaded
+project pages when their project changes. Use the current name in requests
+that filter by project name.
+
+Project catalog and detail requests belong to the current project generation.
+Project changes advance that generation and trigger a replacement catalog
+request. Discard results from obsolete requests. A delayed result must never
+restore deleted project data or replace a newer name.
 
 The server owns session state. Use a 60-second timer to refresh the list while
 connected, even when the session side window is hidden. Reset the timer on each
@@ -204,11 +236,13 @@ ordering. The conversation frontend owns user-facing actions.
    watch set. Apply snapshot and change frames to the child rows. Open a child's
    SSE stream when the user opens its conversation.
 
-When the parent conversation closes, stop fetching its child list. Known
-children remain watched until they are removed or the connection resets. Apply a
-child-list response only to the parent buffer that requested it. Opening the
-parent again starts a fresh request alongside its snapshot. Tree folding only
-changes which rows are visible.
+When the parent conversation closes, stop its routine child-list
+requests. Known children remain watched until they are removed or the
+connection resets. Apply a child-list response for an open
+conversation only to the buffer that requested it. An overlapping
+write can trigger a one-time refresh of the retained list. Opening the
+parent again starts a fresh request alongside its snapshot. Tree
+folding only changes which rows are visible.
 
 ## Checks
 

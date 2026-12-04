@@ -114,6 +114,25 @@
                   (lambda ()
                     (omnigent-integration--project-heading
                      renamed-project)))
+                 ;; Simulate another client. Only WebSocket or the timer
+                 ;; can tell the session list about these writes.
+                 (dolist (name
+                          (list "External rename" renamed-project))
+                   (let (status)
+                     (omnigent-transport-request
+                      "PATCH" (concat "/v1/projects/" project-id)
+                      (lambda (code _body)
+                        (setq status code))
+                      `(("name" . ,name)))
+                     (should
+                      (= 200
+                         (omnigent-integration--wait
+                          (lambda () status))))
+                     (should
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (omnigent-integration--project-heading name))
+                       5))))
                  (let (selected)
                    (cl-letf (((symbol-function 'completing-read)
                               (lambda (_ choices &rest _)
