@@ -137,7 +137,9 @@
                         _error
                         _connect
                         on-state
-                        skip-history)
+                        skip-history
+                        &optional
+                        _retry-predicate)
                  (should (equal id "child"))
                  (should skip-history)
                  (setq
@@ -246,7 +248,8 @@
                           _error
                           _connect
                           state
-                          skip-history)
+                          skip-history
+                          _retry-predicate)
                    (should (eq skip-history side-chat))
                    (funcall state 'connected)
                    nil))

@@ -62,6 +62,7 @@
  failures
  attempt
  state-callback
+ retry-predicate
  ready
  last-activity
  last-check
@@ -438,6 +439,7 @@ When INITIAL is non-nil, mark it as the first message."
 (defun omnigent-transport--stream-filter (process chunk)
   "Parse SSE frames from PROCESS output CHUNK and deliver their events."
   (let* ((stream (process-get process 'omnigent-stream))
+         (was-ready (omnigent-stream-ready stream))
          (split
           (omnigent-transport--split-sse-frames
            (or (process-get process 'omnigent-pending) "") chunk)))
@@ -449,9 +451,7 @@ When INITIAL is non-nil, mark it as the first message."
       (unless (or (omnigent-stream-stopped stream)
                   (not (eq process (omnigent-stream-process stream)))
                   (process-get process 'omnigent-done))
-        (unless (omnigent-stream-ready stream)
-          (setf (omnigent-stream-ready stream) t)
-          (omnigent-transport--stream-state stream 'connected))
+        (setf (omnigent-stream-ready stream) t)
         (let ((parsed (omnigent-transport--parse-sse-frame frame)))
           (when parsed
             (let ((data (cdr parsed)))
@@ -477,7 +477,13 @@ When INITIAL is non-nil, mark it as the first message."
                   (unless (eq payload :invalid)
                     (funcall (omnigent-stream-event-callback stream)
                              (car parsed)
-                             payload)))))))))))
+                             payload)))))))))
+    (when (and (not was-ready)
+               (omnigent-stream-ready stream)
+               (eq process (omnigent-stream-process stream))
+               (not (omnigent-stream-stopped stream))
+               (not (process-get process 'omnigent-done)))
+      (omnigent-transport--stream-state stream 'connected))))
 
 (defun omnigent-transport--stream-command (session-id)
   "Return the curl command that streams events for SESSION-ID."
@@ -749,7 +755,7 @@ Ignore _EVENT."
          (omnigent-stream-ready stream) nil
          (omnigent-stream-watchdog stream) nil)
         (omnigent-transport--stream-state stream 'disconnected)
-        (unless (omnigent-stream-stopped stream)
+        (when (omnigent-transport--stream-retry-p stream)
           (let ((failures
                  (if normal-close
                      0
@@ -761,6 +767,12 @@ Ignore _EVENT."
                            failures)
                           nil #'omnigent-transport--stream-connect
                           stream))))))))
+
+(defun omnigent-transport--stream-retry-p (stream)
+  "Return non-nil when STREAM should reconnect automatically."
+  (and (not (omnigent-stream-stopped stream))
+       (or (not (omnigent-stream-retry-predicate stream))
+           (funcall (omnigent-stream-retry-predicate stream)))))
 
 (defun omnigent-transport--stream-connect (stream)
   "Start STREAM's curl process and load a snapshot, or schedule a retry."
@@ -798,13 +810,14 @@ Ignore _EVENT."
            (kill-buffer stderr))
          (omnigent-transport--notify-error
           stream (error-message-string err))
-         (setf (omnigent-stream-failures stream)
-               (1+ (omnigent-stream-failures stream))
-               (omnigent-stream-timer stream)
-               (run-at-time (omnigent-transport--reconnect-delay
-                             (omnigent-stream-failures stream))
-                            nil #'omnigent-transport--stream-connect
-                            stream))))
+         (omnigent-transport--stream-state stream 'disconnected)
+         (when (omnigent-transport--stream-retry-p stream)
+           (cl-incf (omnigent-stream-failures stream))
+           (setf (omnigent-stream-timer stream)
+                 (run-at-time (omnigent-transport--reconnect-delay
+                               (omnigent-stream-failures stream))
+                              nil #'omnigent-transport--stream-connect
+                              stream)))))
       (when process
         (process-put process 'omnigent-stream stream)
         (process-put process 'omnigent-stderr stderr)
@@ -829,7 +842,8 @@ Ignore _EVENT."
      on-error
      on-connect
      on-state
-     skip-history)
+     skip-history
+     retry-predicate)
   "Start the SSE stream for SESSION-ID.
 
 ON-EVENT receives (EVENT-NAME DATA).  ON-SNAPSHOT receives (STATUS BODY)
@@ -838,6 +852,7 @@ error string.  ON-CONNECT runs before each snapshot request.
 ON-STATE receives `connecting', `connected', or `disconnected'.  Connected
 means live traffic arrived, not that the snapshot/event handoff is gap-free.
 When SKIP-HISTORY is non-nil, load metadata without fetching history.
+When RETRY-PREDICATE is supplied, retry only when it returns non-nil.
 Return a stream handle for `omnigent-transport-stop-session-stream'."
   (unless (executable-find "curl")
     (user-error "Omnigent session streams require curl"))
@@ -849,6 +864,7 @@ Return a stream handle for `omnigent-transport-stop-session-stream'."
           :error-callback on-error
           :connect-callback on-connect
           :state-callback on-state
+          :retry-predicate retry-predicate
           :skip-history skip-history
           :stopped nil
           :failures 0

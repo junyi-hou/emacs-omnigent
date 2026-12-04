@@ -78,21 +78,14 @@ frames. Set `omnigent-server-url` to the canonical server URL because curl does 
 follow redirects.
 
 Like the web UI, limit each SSE request to 270 seconds so it can reconnect
-before the gateway cuts the stream at about 300 seconds. After a live stream
-closes, reconnect after one second and reload the session snapshot. Suppress
-curl error messages for these closes. Report curl failures that occur before
-the stream receives traffic and apply the connection retry delay.
+before the gateway cuts the stream at about 300 seconds. Suppress curl errors
+after live traffic and report failures before the stream receives traffic.
 
-The API document is ambiguous about `data: [DONE]`. One passage says the stream stays
-open until the client disconnects or the conversation closes. Another says the stream
-terminates with `[DONE]`, and the example stream shows `[DONE]` after a turn reaches
-`idle`. Treat a `[DONE]` frame and a curl process exit as connection close. Resubscribe
-after a one-second minimum delay, since subscribing is safe at any point in the session
-lifecycle. The snapshot callback runs after each connection starts. The conversation
-layer reconciles snapshot items and stream events; transport does not deduplicate
-them. Apply the minimum delay to every close; use capped exponential backoff for failed
-connects. Keep the contradiction as an upstream contract risk until the server document
-resolves it.
+Treat a `[DONE]` frame and a curl process exit as a connection close. A
+conversation with an active turn reconnects with a one-second minimum delay
+and capped backoff for failed connects. Idle conversations wait for a prompt
+or a manual reconnect. The snapshot callback runs after each connection
+starts. The conversation layer reconciles snapshot items and stream events.
 
 ### Session updates: the session-updates WebSocket
 

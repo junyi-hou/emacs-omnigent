@@ -37,7 +37,7 @@
       (alist-get 'data page)))))
 
 (ert-deftest omnigent-integration-stream-drop ()
-  "Recover committed history without an error after curl times out."
+  "Reconnect on send after an idle drop and recover history during a turn."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -81,18 +81,27 @@
                   (lambda ()
                     (and (omnigent-integration--message-position
                           first-reply)
+                         (not (omnigent-conversation--busy-p))
                          (eq
                           (omnigent-integration--session-row-face id)
                           'omnigent-session-idle))))
-                 ;; Start a fresh timeout after warmup.  Only this
-                 ;; request uses the shorter limit.
-                 (let ((omnigent-transport--stream-max-age 10))
-                   (omnigent-conversation-reconnect))
-                 (omnigent-integration--wait
-                  (lambda () (not buffer-read-only)))
-                 (goto-char (point-max))
-                 (insert second-prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (let ((idle-stream omnigent-conversation--stream))
+                   (when-let* ((process
+                                (omnigent-stream-process
+                                 idle-stream)))
+                     (delete-process process))
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (not (omnigent-stream-process idle-stream))))
+                   (should-not (omnigent-stream-timer idle-stream))
+                   (should-not buffer-read-only)
+                   (goto-char (point-max))
+                   (insert second-prompt)
+                   ;; Only the prompt-triggered connection uses the shorter limit.
+                   (let ((omnigent-transport--stream-max-age 10))
+                     (omnigent-conversation-send))
+                   (should-not
+                    (eq idle-stream omnigent-conversation--stream)))
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-integration--message-position
@@ -144,7 +153,11 @@
                                      function
                                      args)))))
                       (omnigent-integration--wait
-                       (lambda () (and reconnect buffer-read-only))))
+                       (lambda ()
+                         (and
+                          reconnect
+                          (not (omnigent-stream-process stream))))))
+                    (should-not buffer-read-only)
                     (should (eq (process-status process) 'exit))
                     (should (= (process-exit-status process) 28))
                     (should-not stream-errors)

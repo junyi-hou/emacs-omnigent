@@ -115,11 +115,11 @@
     (unless id
       (user-error "No session at point"))
     (when (or (and (derived-mode-p 'omnigent-conversation-mode)
-                   buffer-read-only)
+                   (omnigent-conversation--write-blocked-p))
               (equal (alist-get 'permission_level row) 1)
               (when-let* ((buffer (omnigent-sessions-buffer id)))
                 (with-current-buffer buffer
-                  buffer-read-only)))
+                  (omnigent-conversation--write-blocked-p))))
       (user-error "This session is read-only"))
     (cons id (or (alist-get 'title row) "Untitled"))))
 
@@ -1954,7 +1954,8 @@ Construct the path without checking it on the runner."
       (lambda (status body)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
-            (omnigent-conversation--snapshot status body))))
+            (omnigent-conversation--snapshot status body)
+            (omnigent--conversation-resume-send))))
       (lambda (err) (message "Omnigent stream: %s" err))
       (lambda ()
         (when (buffer-live-p buffer)
@@ -1970,6 +1971,7 @@ Construct the path without checking it on the runner."
             (when (eq state 'connecting)
               (setq opening-snapshot t))
             (omnigent-conversation--connection-state state)
+            (omnigent--conversation-resume-send)
             (when (and
                    (eq state 'connected)
                    (not omnigent--conversation-side-chat-p)
@@ -1990,7 +1992,11 @@ Construct the path without checking it on the runner."
                 (error
                  (message "Could not load skills for completion: %s"
                           (error-message-string err))))))))
-      omnigent--conversation-side-chat-p))
+      omnigent--conversation-side-chat-p
+      (lambda ()
+        (and (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (omnigent-conversation--busy-p))))))
     ;; A synchronous snapshot setup failure can arrive before the handle is assigned.
     (when omnigent-conversation--invalid
       (omnigent-transport-stop-session-stream
@@ -2165,8 +2171,8 @@ in the echo area."
   (interactive)
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "No Omnigent conversation in this buffer"))
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (message "Opening side chat...")
   (let ((action omnigent-side-chat-display-action)
         (result
@@ -2205,6 +2211,7 @@ in the echo area."
   (omnigent-conversation--close)
   (setq
    omnigent-conversation--invalid nil
+   omnigent-conversation--stream-disconnected nil
    omnigent-conversation--connected nil)
   (omnigent-conversation--begin-snapshot)
   (omnigent--conversation-connect))
@@ -2330,8 +2337,8 @@ in the echo area."
 (defun omnigent-conversation-clear ()
   "Clear the current session and follow the new session."
   (interactive)
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (when omnigent-conversation--sending
     (user-error "A message is being sent"))
   (omnigent--conversation-control
@@ -2515,21 +2522,25 @@ in the echo area."
            omnigent--conversation-message-handlers)))
     (funcall (cdr handler) text)))
 
-(defun omnigent-conversation-send ()
-  "Send the composer text to the current session."
-  (interactive)
-  (when buffer-read-only
-    (user-error "This session is read-only"))
-  (when omnigent-conversation--sending
-    (user-error "A message is being sent"))
-  (let* ((text
-          (buffer-substring-no-properties
-           omnigent-conversation--prompt-start (point-max)))
-         (paths (omnigent--attachment-paths))
-         (bounds (omnigent--attachment-bounds))
-         (omnigent--conversation-submitted-draft (and paths text)))
-    (when (string-blank-p text)
-      (user-error "The message is empty"))
+(defun omnigent--conversation-resume-send ()
+  "Submit the waiting prompt once reconnection is ready."
+  (when (and omnigent-conversation--reconnecting-send
+             omnigent-conversation--connected
+             (not omnigent-conversation--loading))
+    (let ((submit omnigent-conversation--reconnecting-send))
+      (setq omnigent-conversation--reconnecting-send nil)
+      (omnigent-conversation--busy-update)
+      (condition-case err
+          (if buffer-read-only
+              (message
+               "Omnigent session is read-only; prompt kept as a draft")
+            (funcall submit))
+        (error
+         (message "%s" (error-message-string err)))))))
+
+(defun omnigent--conversation-send-input (text paths prompt)
+  "Send composer TEXT with attachment PATHS and attachment-free PROMPT."
+  (let ((omnigent--conversation-submitted-draft (and paths text)))
     (if paths
         (let* ((harness
                 (alist-get
@@ -2538,18 +2549,50 @@ in the echo area."
                 (if (and (stringp harness)
                          (string-match-p "codex" harness))
                     "Attached file"
-                  "Attached"))
-               (message-text
-                (concat
-                 (mapconcat (lambda (path)
-                              (format "[%s: %s]" label path))
-                            paths
-                            "\n")
-                 "\n\n"
-                 (buffer-substring-no-properties
-                  omnigent-conversation--prompt-start (car bounds)))))
-          (omnigent--conversation-message message-text))
+                  "Attached")))
+          (omnigent--conversation-message
+           (concat
+            (mapconcat
+             (lambda (path) (format "[%s: %s]" label path)) paths
+             "\n")
+            "\n\n" prompt)))
       (omnigent--conversation-dispatch text))))
+
+(defun omnigent-conversation-send ()
+  "Send the composer text after reconnecting the stream if needed."
+  (interactive)
+  (when buffer-read-only
+    (user-error "This session is read-only"))
+  (when omnigent-conversation--reconnecting-send
+    (user-error "Reconnecting to send a message"))
+  (when omnigent-conversation--sending
+    (user-error "A message is being sent"))
+  (let* ((text
+          (buffer-substring-no-properties
+           omnigent-conversation--prompt-start (point-max)))
+         (paths (omnigent--attachment-paths))
+         (prompt
+          (when paths
+            (buffer-substring-no-properties
+             omnigent-conversation--prompt-start
+             (car (omnigent--attachment-bounds)))))
+         (submit
+          (apply-partially #'omnigent--conversation-send-input
+                           text
+                           paths
+                           prompt)))
+    (when (string-blank-p text)
+      (user-error "The message is empty"))
+    (if omnigent-conversation--connected
+        (funcall submit)
+      (omnigent-conversation--close)
+      (setq omnigent-conversation--reconnecting-send submit)
+      (omnigent-conversation--busy-update)
+      (condition-case err
+          (omnigent--conversation-connect)
+        ((error quit)
+         (omnigent-conversation--connection-state 'disconnected)
+         (signal (car err) (cdr err)))))))
 
 (defun omnigent--conversation-select-setting (setting)
   "Fetch choices for SETTING and prompt in the current conversation."
@@ -2605,8 +2648,8 @@ When MODEL is nil, fetch the session catalog and prompt with completion."
   (interactive)
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "This is not an Omnigent conversation"))
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (when (and model (string-blank-p model))
     (user-error "The model is empty"))
   (if (null model)
@@ -2629,8 +2672,8 @@ When EFFORT is nil, prompt with the current model's supported levels."
   (interactive)
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "This is not an Omnigent conversation"))
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (when (and effort (string-blank-p effort))
     (user-error "The effort is empty"))
   (if (null effort)
@@ -2718,8 +2761,8 @@ When MODE is nil, prompt with the modes for the current agent."
   (interactive)
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "This is not an Omnigent conversation"))
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (let* ((harness
           (alist-get 'harness omnigent-conversation-header-data))
          (entry
@@ -2748,8 +2791,8 @@ When MODE is nil, prompt with the modes for the current agent."
 (defun omnigent-conversation-interrupt ()
   "Interrupt the current session asynchronously."
   (interactive)
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
   (omnigent-transport-post-session-event
    omnigent-conversation-session-id
    '(("type" . "interrupt"))
