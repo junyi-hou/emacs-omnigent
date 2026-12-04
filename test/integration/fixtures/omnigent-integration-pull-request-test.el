@@ -74,6 +74,17 @@
                     'omnigent-session-resource resource t)))
         (prop-match-beginning match)))))
 
+(defun omnigent-integration--expand-pr-branch (id number)
+  "Check that NUMBER is hidden and expand its session branch ID."
+  (goto-char
+   (omnigent-integration--wait
+    (lambda ()
+      (when (omnigent-session--session-branch-p id)
+        (omnigent-integration--session-row id)))
+    65))
+  (should-not (omnigent-integration--pull-request-row id number))
+  (omnigent-session-toggle-tree))
+
 (ert-deftest omnigent-integration-pull-request-linking ()
   "Show, open, and unlink PRs and keep links separate across sessions."
   (omnigent-integration-with-run
@@ -114,6 +125,7 @@
                  (omnigent-integration--pull-request-numbers source)
                  '(42)))
                (with-current-buffer "*omnigent-sessions*"
+                 (omnigent-integration--expand-pr-branch source 42)
                  (goto-char
                   (omnigent-integration--wait
                    (lambda ()
@@ -154,6 +166,7 @@
                  (omnigent-integration--pull-request-numbers created)
                  '(43)))
                (with-current-buffer "*omnigent-sessions*"
+                 (omnigent-integration--expand-pr-branch created 43)
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-session--refresh-resources t)

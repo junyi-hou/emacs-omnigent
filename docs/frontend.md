@@ -46,10 +46,10 @@ window and keeps the session side window visible. Move point to the
 conversation buffer. Bind `TAB` to one tree toggle command. On a project
 heading, the command folds or unfolds the project. On a session row with
 children or linked PRs, it folds or unfolds the session's branch. Keep point
-on the row that the user toggles. Open a branch by default
-as soon as its first row becomes known. Preserve the user's fold choice across
-refreshes and as more rows appear. Keep fold state independent of whether a
-conversation buffer is open. Press `m` on a session to select a destination
+on the row that the user toggles. Show session branches collapsed by
+default. Preserve the user's fold choice across refreshes and as more rows
+appear. Keep fold state independent of whether a conversation buffer is
+open. Press `m` on a session to select a destination
 with completion. Select `[Unassigned]` to remove the
 project assignment. Moving a session changes its server project
 membership. Its workspace stays the same. Follow Treemacs or Neotree

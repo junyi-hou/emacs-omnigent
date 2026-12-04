@@ -52,7 +52,7 @@
     (with-current-buffer buffer
       (setq
        omnigent-session--folded-projects nil
-       omnigent-session--folded-sessions nil)))
+       omnigent-session--expanded-sessions nil)))
   (when (timerp omnigent--refresh-timer)
     (cancel-timer omnigent--refresh-timer))
   (setq
@@ -2888,10 +2888,10 @@ When MODE is nil, prompt with the modes for the current agent."
               (cons project omnigent-session--folded-projects)))
       (omnigent-session-render))
      ((and id (omnigent-session--session-branch-p id))
-      (setq omnigent-session--folded-sessions
-            (if (member id omnigent-session--folded-sessions)
-                (delete id omnigent-session--folded-sessions)
-              (cons id omnigent-session--folded-sessions)))
+      (setq omnigent-session--expanded-sessions
+            (if (member id omnigent-session--expanded-sessions)
+                (delete id omnigent-session--expanded-sessions)
+              (cons id omnigent-session--expanded-sessions)))
       (omnigent-session-render)))))
 
 (defalias
