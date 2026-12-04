@@ -1581,13 +1581,16 @@ Signal an error if point is not in a foldable block."
 
 (defun omnigent-conversation--tool-shell (id item outputs)
   "Render shell ITEM and OUTPUTS for ID."
-  (let ((command
-         (alist-get
-          'command (omnigent-conversation--tool-arguments item))))
-    (when (stringp command)
-      (setq command
-            (omnigent-conversation--unwrap-shell-command command)))
-    (omnigent-conversation--tool-render id item outputs command)))
+  (let* ((arguments (omnigent-conversation--tool-arguments item))
+         (description (alist-get 'description arguments))
+         (command (alist-get 'command arguments)))
+    (omnigent-conversation--tool-render
+     id item outputs
+     (cond
+      ((stringp description)
+       description)
+      ((stringp command)
+       (omnigent-conversation--unwrap-shell-command command))))))
 
 (defun omnigent-conversation--tool-patch (id item outputs)
   "Render patch or read ITEM and OUTPUTS for ID."
