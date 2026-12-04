@@ -629,6 +629,63 @@ REMAINING limits items; BEFORE is the cursor and ITEMS is chronological."
                 stream attempt status body
                 operation))))))))))
 
+(defun omnigent-transport--snapshot-host
+    (stream attempt operation body callback &optional seen)
+  "Call CALLBACK with the effective host of BODY for the active snapshot.
+Follow side chat parents while STREAM, ATTEMPT and OPERATION are current.
+SEEN contains the session IDs already visited."
+  (let ((host (alist-get 'host_id body))
+        (parent
+         (or (alist-get 'side_chat_parent_id body)
+             (alist-get
+              'omnigent.side_chat.source_id
+              (alist-get 'labels body)))))
+    (if (or host
+            (not (stringp parent))
+            (string-empty-p parent)
+            (member parent seen))
+        (funcall callback host)
+      (omnigent-transport--request
+       parent "GET"
+       (concat
+        (omnigent-transport--session-path parent)
+        "?include_items=false")
+       (lambda (status metadata)
+         (when (omnigent-transport--snapshot-current-p
+                stream attempt operation)
+           (if (and (omnigent-transport-success-p status)
+                    (listp metadata))
+               (omnigent-transport--snapshot-host
+                stream attempt operation metadata callback
+                (cons parent seen))
+             (funcall callback nil))))))))
+
+(defun omnigent-transport--stream-finish-metadata
+    (stream attempt operation status body)
+  "Read transcript data after metadata STATUS and BODY for STREAM's snapshot."
+  (if (omnigent-stream-skip-history stream)
+      (progn
+        (setf (alist-get 'items body) [])
+        (omnigent-transport--stream-snapshot
+         stream attempt status body
+         operation))
+    (condition-case err
+        (omnigent-transport--stream-load-items
+         stream
+         attempt
+         operation
+         body
+         (max 1 omnigent-transport-history-limit)
+         nil
+         nil)
+      (error
+       (if (omnigent-transport--snapshot-current-p
+            stream attempt operation)
+           (omnigent-transport--stream-snapshot
+            stream attempt nil (error-message-string err)
+            operation)
+         (signal (car err) (cdr err)))))))
+
 (defun omnigent-transport--stream-load-snapshot (stream attempt)
   "Start one composite snapshot for STREAM and ATTEMPT, coalescing refreshes."
   (if (omnigent-stream-snapshot-active stream)
@@ -665,32 +722,19 @@ REMAINING limits items; BEFORE is the cursor and ITEMS is chronological."
                  (omnigent-transport--stream-snapshot
                   stream attempt nil "Invalid session metadata"
                   operation))
-                ((omnigent-stream-skip-history stream)
-                 (setf (alist-get 'items body) [])
-                 (omnigent-transport--stream-snapshot
-                  stream attempt status body
-                  operation))
                 (t
-                 (condition-case setup-error
-                     (omnigent-transport--stream-load-items
-                      stream
-                      attempt
-                      operation
-                      body
-                      (max 1 omnigent-transport-history-limit)
-                      nil
-                      nil)
-                   (error
-                    (if (omnigent-transport--snapshot-current-p
-                         stream attempt operation)
-                        (omnigent-transport--stream-snapshot
-                         stream
-                         attempt
-                         nil
-                         (error-message-string setup-error)
-                         operation)
-                      (signal (car setup-error)
-                              (cdr setup-error))))))))))
+                 (omnigent-transport--snapshot-host
+                  stream
+                  attempt
+                  operation
+                  body
+                  (lambda (host)
+                    (when (and host (not (alist-get 'host_id body)))
+                      (setq body (copy-alist body))
+                      (setf (alist-get 'host_id body) host))
+                    (omnigent-transport--stream-finish-metadata
+                     stream attempt operation status body))
+                  (list (omnigent-stream-session-id stream))))))))
         (error
          (if (omnigent-transport--snapshot-current-p
               stream attempt operation)
