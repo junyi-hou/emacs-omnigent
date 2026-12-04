@@ -154,10 +154,8 @@
                         (omnigent-integration--wait
                          (lambda ()
                            (and
-                            (eq
-                             (omnigent-integration--session-row-face
-                              parent)
-                             'omnigent-session-running)
+                            (omnigent-integration--session-row-spinner
+                             parent)
                             (member
                              (overlay-get
                               omnigent-conversation--busy-overlay
@@ -180,24 +178,22 @@
                             (when
                                 (and
                                  id
-                                 (eq
-                                  (omnigent-integration--session-row-face
-                                   id)
-                                  'omnigent-session-running))
+                                 (omnigent-integration--session-row-spinner
+                                  id))
                               id))))))
                      (save-selected-window
                        (select-window
                         (get-buffer-window "*omnigent-sessions*"))
                        (goto-char
                         (omnigent-integration--session-row parent))
-                       (should (looking-at "  ▾ Polly"))
+                       (should (looking-at "  ▾ | Polly"))
                        (should
                         (= (omnigent-integration--session-row child)
                            (line-beginning-position 2)))
                        (should
                         (save-excursion
                           (forward-line 1)
-                          (looking-at "      codex:fi")))
+                          (looking-at "      | codex:")))
                        (funcall #'omnigent-session-toggle-tree)
                        (should
                         (eq
@@ -215,11 +211,15 @@
                      (with-current-buffer parent-buffer
                        (ert-info
                         ("Polly's spinner advances while the child is running")
-                        (let ((frame
-                               (overlay-get
-                                omnigent-conversation--busy-overlay
-                                'before-string))
-                              (frames '("|" "/" "-" "\\")))
+                        (let
+                            ((row-frame
+                              (omnigent-integration--session-row-spinner
+                               parent))
+                             (frame
+                              (overlay-get
+                               omnigent-conversation--busy-overlay
+                               'before-string))
+                             (frames '("|" "/" "-" "\\")))
                           (should (member frame frames))
                           (omnigent-integration--wait
                            (lambda ()
@@ -230,16 +230,18 @@
                                     'before-string)))
                                (should (member next frames))
                                (should
-                                (eq
-                                 (omnigent-integration--session-row-face
-                                  parent)
-                                 'omnigent-session-running))
+                                (omnigent-integration--session-row-spinner
+                                 parent))
                                (should
-                                (eq
-                                 (omnigent-integration--session-row-face
-                                  child)
-                                 'omnigent-session-running))
-                               (not (equal next frame))))))))
+                                (omnigent-integration--session-row-spinner
+                                 child))
+                               (and
+                                (not (equal next frame))
+                                (not
+                                 (equal
+                                  row-frame
+                                  (omnigent-integration--session-row-spinner
+                                   parent))))))))))
                      (let ((child-buffer
                             (omnigent-integration--open-session-row
                              child)))
@@ -257,7 +259,10 @@
                              (eq
                               (omnigent-integration--session-row-face
                                child)
-                              'omnigent-session-idle))))
+                              'omnigent-session-idle)
+                             (not
+                              (omnigent-integration--session-row-spinner
+                               child)))))
                          (should-not
                           (omnigent-integration--message-position
                            parent-reply))))
@@ -277,6 +282,9 @@
                              (omnigent-integration--session-row-face
                               parent)
                              'omnigent-session-idle)
+                            (not
+                             (omnigent-integration--session-row-spinner
+                              parent))
                             (equal
                              (overlay-get
                               omnigent-conversation--busy-overlay

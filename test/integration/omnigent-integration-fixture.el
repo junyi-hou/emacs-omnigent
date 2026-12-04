@@ -579,6 +579,19 @@ an `unwind-protect' cleanup clause."
     (with-current-buffer "*omnigent-sessions*"
       (get-text-property position 'face))))
 
+(defun omnigent-integration--session-row-spinner (id)
+  "Return the current spinner frame on the session row for ID."
+  (when-let* ((position (omnigent-integration--session-row id)))
+    (with-current-buffer "*omnigent-sessions*"
+      (save-excursion
+        (goto-char position)
+        (when-let* ((overlay
+                     (seq-find
+                      (lambda (overlay)
+                        (overlay-get overlay 'omnigent-session-busy))
+                      (overlays-in position (line-end-position)))))
+          (overlay-get overlay 'display))))))
+
 (defun omnigent-integration--mock-session
     (run title &optional agent-name workspace)
   "Create a mock session with TITLE for RUN and return its ID.

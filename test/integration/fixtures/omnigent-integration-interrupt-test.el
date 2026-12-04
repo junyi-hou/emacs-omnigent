@@ -54,7 +54,10 @@
                           first-reply)
                          (eq
                           (omnigent-integration--session-row-face id)
-                          'omnigent-session-idle))))
+                          'omnigent-session-idle)
+                         (not
+                          (omnigent-integration--session-row-spinner
+                           id)))))
                  (goto-char (point-max))
                  (insert long-prompt)
                  (funcall #'omnigent-conversation-send)
@@ -62,31 +65,33 @@
                   ("Interrupt after Codex starts streaming")
                   (omnigent-integration--wait
                    (lambda ()
-                     (and (omnigent-integration--message-position
-                           "section04")
-                          (eq
-                           (omnigent-integration--session-row-face id)
-                           'omnigent-session-running)
-                          (member
-                           (overlay-get
-                            omnigent-conversation--busy-overlay
-                            'before-string)
-                           '("|" "/" "-" "\\")))))
+                     (and
+                      (omnigent-integration--message-position
+                       "section04")
+                      (omnigent-integration--session-row-spinner id)
+                      (member
+                       (overlay-get
+                        omnigent-conversation--busy-overlay
+                        'before-string)
+                       '("|" "/" "-" "\\")))))
                   (should-not
                    (omnigent-integration--message-position
                     end-marker))
                   (funcall #'omnigent-conversation-interrupt)
                   (omnigent-integration--wait
                    (lambda ()
-                     (and (not buffer-read-only)
-                          (eq
-                           (omnigent-integration--session-row-face id)
-                           'omnigent-session-idle)
-                          (equal
-                           (overlay-get
-                            omnigent-conversation--busy-overlay
-                            'before-string)
-                           " ")))))
+                     (and
+                      (not buffer-read-only)
+                      (eq
+                       (omnigent-integration--session-row-face id)
+                       'omnigent-session-idle)
+                      (not
+                       (omnigent-integration--session-row-spinner id))
+                      (equal
+                       (overlay-get
+                        omnigent-conversation--busy-overlay
+                        'before-string)
+                       " ")))))
                  (goto-char (point-max))
                  (insert follow-up)
                  (funcall #'omnigent-conversation-send)

@@ -192,17 +192,36 @@
           (goto-char (point-min))
           (search-forward "! First")
           (beginning-of-line)
-          (should (looking-at "    ! First"))
-          (should
-           (eq
-            (get-text-property (+ (point) 4) 'face)
-            'omnigent-session-attention))
+          (should (looking-at "    | ! First"))
           (should
            (eq
             (get-text-property (+ (point) 6) 'face)
-            'omnigent-session-running))
+            'omnigent-session-attention))
+          (should
+           (eq
+            (get-text-property (+ (point) 8) 'face)
+            'omnigent-session-idle))
+          (let* ((spinner (car omnigent-session--busy-overlays))
+                 (frame (overlay-get spinner 'display)))
+            (should (timerp omnigent-session--busy-timer))
+            (omnigent-session--busy-tick (current-buffer))
+            (should
+             (member
+              (overlay-get spinner 'display)
+              (append omnigent--busy-frames nil)))
+            (should-not (equal frame (overlay-get spinner 'display))))
           (omnigent-session-render)
           (should (equal (omnigent-session--session-id-at-point) "a"))
+          (let ((omnigent-sessions
+                 (cons
+                  (cons
+                   '(status . "idle") (car omnigent-sessions))
+                  (cdr omnigent-sessions)))
+                (omnigent-sessions--project-lists
+                 (make-hash-table :test 'equal)))
+            (omnigent-session-render)
+            (should-not omnigent-session--busy-overlays)
+            (should-not omnigent-session--busy-timer))
           (should
            (equal
             (mapcar
@@ -1633,10 +1652,11 @@
                      (lambda (_) "1hr")))
             (dolist (state
                      '(nil
-                       ((busy . t))
+                       ((busy . t) (current_task_status . "failed"))
                        ((status . "running"))
+                       ((status . "waiting"))
                        ((status . "idle") (busy . t))
-                       ((archived . t))))
+                       ((archived . t) (status . "running"))))
               (let ((omnigent-transport--archived-view
                      (alist-get 'archived state))
                     (omnigent-sessions
@@ -1649,6 +1669,20 @@
                 (omnigent-session-render)
                 (goto-char (point-min))
                 (search-forward "Title ")
+                (should
+                 (eq
+                  (not (null omnigent-session--busy-overlays))
+                  (not
+                   (null
+                    (and state
+                         (not (assq 'archived state))
+                         (not (member '(status . "idle") state)))))))
+                (should
+                 (eq
+                  (get-text-property (line-beginning-position) 'face)
+                  (if (assq 'archived state)
+                      'omnigent-session-archived
+                    'omnigent-session-idle)))
                 (should
                  (looking-at
                   (if state
