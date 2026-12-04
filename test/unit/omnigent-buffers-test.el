@@ -1017,6 +1017,34 @@
       (should (string-match-p "read src/a.el" text))
       (should (= 3 (how-many "▶ " (point-min) (point-max)))))))
 
+(ert-deftest omnigent-conversation-shell-heading-prefers-description
+    ()
+  "Use the shell description when present and unwrap the command otherwise."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.output_item.done"
+     '((item
+        .
+        ((id . "described")
+         (type . "function_call")
+         (call_id . "c-described")
+         (name . "shell")
+         (arguments
+          .
+          "{\"command\":\"/bin/zsh -lc 'pwd'\",\"description\":\"Show current directory\"}")))))
+    (omnigent-conversation--event
+     "response.output_item.done"
+     '((item
+        .
+        ((id . "fallback")
+         (type . "function_call")
+         (call_id . "c-fallback")
+         (name . "shell")
+         (arguments . "{\"command\":\"/bin/zsh -lc 'ls -la'\"}")))))
+    (let ((text (buffer-string)))
+      (should (string-match-p "^▶ .* Show current directory$" text))
+      (should (string-match-p "^▶ .* ls -la$" text)))))
+
 (ert-deftest
     omnigent-conversation-shell-heading-unwraps-quoted-login-shell
     ()
