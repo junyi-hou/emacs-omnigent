@@ -57,9 +57,7 @@
      ("Wait for the running session row and conversation spinner")
      (omnigent-integration--wait
       (lambda ()
-        (and (eq
-              (omnigent-integration--session-row-face id)
-              'omnigent-session-running)
+        (and (omnigent-integration--session-row-spinner id)
              (member
               (overlay-get
                omnigent-conversation--busy-overlay 'before-string)
@@ -91,6 +89,7 @@
              (eq
               (omnigent-integration--session-row-face id)
               'omnigent-session-idle)
+             (not (omnigent-integration--session-row-spinner id))
              (equal
               (overlay-get
                omnigent-conversation--busy-overlay 'before-string)
@@ -159,7 +158,8 @@
         (and (omnigent-integration--message-position final-reply)
              (eq
               (omnigent-integration--session-row-face id)
-              'omnigent-session-idle)))))
+              'omnigent-session-idle)
+             (not (omnigent-integration--session-row-spinner id))))))
     (should-not (omnigent-integration--message-position "[queued] >"))
     (omnigent-integration--check-message-history history)
     (should

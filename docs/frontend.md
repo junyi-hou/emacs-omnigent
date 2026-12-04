@@ -23,13 +23,13 @@ Group root sessions by server project. Show sessions without a project
 under Unassigned. Press `A` to switch between your active sessions and
 archived sessions. Sort each group by most recent update first. Create
 sessions with a keyboard command. Show each session's title and an
-attention marker for pending elicitations. Indicate status with a
-face. Preserve point by session ID on refresh. Indent each child
-session one level below its parent. Apply the same rule to descendants
-at every level. Follow the [child session freshness
+attention marker for pending elicitations. Preserve point by session ID on
+refresh. Indent each child session one level below its parent. Apply the
+same rule to descendants at every level. Follow the [child session freshness
 rules](session-tree.md#child-session-freshness).
 
-Show each session on one line. Use faces, not glyphs, for session states. Show
+Show each session on one line. Show the conversation spinner before the title
+of each running or waiting session. Use the idle face for these rows. Show
 `!` in a separate column when an elicitation is pending; otherwise leave it
 blank. Use the child's WebSocket `pending_elicitations_count` for its
 marker. When a fold hides a child with a pending request, show the marker on
@@ -83,10 +83,10 @@ confirmation. First, archive and unassign all of its sessions. If a session upda
 fails, keep the project. The server has no project archive action.
 
 Use the session state face on the whole line, with a separate attention face on
-`!`. Provide faces for running, waiting, idle, failed, and archived sessions. Use
-the archived face for archived sessions regardless of their reported
-status. Show a dot before the age of an idle session when its server update
-time is later than the end of its last visit. A visit lasts while the
+`!`. Provide faces for idle, failed, and archived sessions. Use the archived face
+for archived sessions regardless of their reported status. Omit the spinner
+for archived sessions. Show a dot before the age of an idle session when its
+server update time is later than the end of its last visit. A visit lasts while the
 conversation is selected in a visible window. Clear the dot when a visit
 starts.
 Show failed actions with the action, session title, and available status and

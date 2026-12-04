@@ -2350,8 +2350,10 @@ Signal an error if point is not in a foldable block."
       (let* ((responding (omnigent-conversation--busy-p))
              (frame
               (aref
-               ["|" "/" "-" "\\"]
-               (mod omnigent-conversation--busy-frame 4))))
+               omnigent--busy-frames
+               (mod
+                omnigent-conversation--busy-frame
+                (length omnigent--busy-frames)))))
         (when (or responding
                   omnigent-conversation--reconnecting-send
                   (omnigent-conversation--sandbox-animating-p))
@@ -2383,13 +2385,16 @@ Signal an error if point is not in a foldable block."
                " "))
             (omnigent-conversation--sandbox-render
              (aref
-              ["|" "/" "-" "\\"]
-              (mod (1- omnigent-conversation--busy-frame) 4))))
+              omnigent--busy-frames
+              (mod
+               (1- omnigent-conversation--busy-frame)
+               (length omnigent--busy-frames)))))
         (omnigent-conversation--busy-tick (current-buffer))
         (setq omnigent-conversation--busy-timer
-              (run-at-time
-               0.15 0.15 #'omnigent-conversation--busy-tick
-               (current-buffer)))))
+              (run-at-time omnigent--busy-interval
+                           omnigent--busy-interval
+                           #'omnigent-conversation--busy-tick
+                           (current-buffer)))))
      (t
       (when omnigent-conversation--busy-timer
         (cancel-timer omnigent-conversation--busy-timer)
