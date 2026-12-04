@@ -30,7 +30,7 @@
   (when (timerp omnigent--refresh-timer)
     (cancel-timer omnigent--refresh-timer))
   (setq omnigent--refresh-timer
-        (run-at-time 60 nil #'omnigent-sessions-refresh)))
+        (run-at-time 60 nil #'omnigent-session-refresh)))
 
 (defvar omnigent--changing-windows nil)
 (defvar-local omnigent--workspace-id nil
@@ -446,8 +446,8 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
              :sentinel #'omnigent--start-server-sentinel))
       (message "Starting or reusing the local Omnigent server..."))))
 
-(defun omnigent-sessions-refresh ()
-  "Request the root session list or queue a refresh behind the active request."
+(defun omnigent-session-refresh ()
+  "Refresh the session tree and its PR rows, or queue a follow-up refresh."
   (interactive)
   (when omnigent--refresh-timer
     (omnigent--reset-refresh-timer))
@@ -463,7 +463,10 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
             (omnigent--request-session-list number)
             (setq started t))
         (unless started
-          (omnigent--finish-session-list-refresh number))))))
+          (omnigent--finish-session-list-refresh number)))
+      (omnigent-session--refresh-resources t)
+      (dolist (entry omnigent-sessions--buffers)
+        (omnigent-sessions-refresh-children (car entry))))))
 
 (defun omnigent--finish-session-list-refresh (number)
   "Finish refresh NUMBER and start a queued refresh for the same server."
@@ -473,7 +476,7 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
        omnigent-sessions--refresh-state nil
        omnigent-sessions--refresh-live-rows nil)
       (when pending
-        (omnigent-sessions-refresh)))))
+        (omnigent-session-refresh)))))
 
 (defun omnigent--request-session-list (number)
   "Send refresh NUMBER and apply its response."
@@ -1168,7 +1171,7 @@ Call CANCEL when required selection does not complete."
 (defun omnigent--fork-launched (session status body)
   "Open fork SESSION after launch STATUS, or report failure BODY."
   (unwind-protect
-      (omnigent-sessions-refresh)
+      (omnigent-session-refresh)
     (if (omnigent-transport-success-p status)
         (omnigent--created session)
       (omnigent-sessions--error
@@ -3123,14 +3126,6 @@ When DIRECTION is undo or redo, move the entry between history lists."
           `((window-width . ,omnigent-side-window-width)))))
       (omnigent-session--refresh-resources))))
 
-(defun omnigent-session-refresh ()
-  "Refresh the session tree and its PR rows."
-  (interactive)
-  (omnigent-sessions-refresh)
-  (omnigent-session--refresh-resources t)
-  (dolist (entry omnigent-sessions--buffers)
-    (omnigent-sessions-refresh-children (car entry))))
-
 (defun omnigent-session--adjust-project-limit (amount)
   "Change the fetch limit for the project at point by AMOUNT."
   (let* ((heading (omnigent-session--project-heading))
@@ -3175,6 +3170,11 @@ When DIRECTION is undo or redo, move the entry between history lists."
   (interactive)
   (setq omnigent-transport--archived-view
         (not omnigent-transport--archived-view))
+  (maphash
+   (lambda (key entry)
+     (puthash
+      key (list (car entry)) omnigent-sessions--project-lists))
+   omnigent-sessions--project-lists)
   (omnigent-session-refresh)
   (message
    (if omnigent-transport--archived-view

@@ -36,7 +36,7 @@
         (omnigent-sessions--refresh-number 0)
         requests)
     (cl-letf (((symbol-function 'omnigent--start)
-               #'omnigent-sessions-refresh)
+               #'omnigent-session-refresh)
               ((symbol-function 'omnigent-transport--request)
                (lambda (_id _method path callback &rest _)
                  (push (cons path callback) requests)))
@@ -46,7 +46,7 @@
       (should (string-suffix-p "visibility=mine" (caar requests)))
       (funcall (cdar requests) 200 '((data . [((id . "mine"))])))
       (should (equal (alist-get 'id (car omnigent-sessions)) "mine"))
-      (omnigent-sessions-refresh)
+      (omnigent-session-refresh)
       (setq omnigent-transport--archived-view t)
       (omnigent-connect omnigent-server-url)
       (should (string-suffix-p "visibility=archived" (caar requests)))
@@ -99,6 +99,10 @@
         (omnigent-sessions--project-lists
          (make-hash-table :test 'equal))
         views)
+    (puthash
+     'unassigned
+     (list 5 '(((id . "active"))))
+     omnigent-sessions--project-lists)
     (cl-letf (((symbol-function 'omnigent-session-refresh)
                (lambda ()
                  (push (cons
@@ -110,6 +114,9 @@
                        views))))
       (omnigent-session-toggle-archived-sessions)
       (omnigent-session-toggle-archived-sessions))
+    (should
+     (= 5
+        (car (gethash 'unassigned omnigent-sessions--project-lists))))
     (should
      (equal (nreverse views) '((t "archived") (nil "active"))))))
 

@@ -550,7 +550,7 @@ Nil BUFFER requests reconciliation of a retained child list."
     (dolist (parent child-parents)
       (omnigent-sessions-refresh-children parent))
     (when unknown
-      (omnigent-sessions-refresh))))
+      (omnigent-session-refresh))))
 
 (defun omnigent-sessions--watch ()
   "Reconcile WebSocket watches with the sessions known to this connection."
@@ -754,7 +754,7 @@ Signal a user error if ID already has a different live buffer or the
                   session)
           status
           body)
-         (omnigent-sessions-refresh)))
+         (omnigent-session-refresh)))
      '(("archived" . t) ("project_id" . "")))
     (omnigent-sessions--delete-empty-project id)))
 
@@ -775,9 +775,9 @@ Signal a user error if ID already has a different live buffer or the
            (remhash id omnigent-sessions--project-lists)
            (omnigent-sessions-invalidate-projects)
            (run-hooks 'omnigent-sessions-change-hook)
-           (omnigent-sessions-refresh))
+           (omnigent-session-refresh))
        (omnigent-sessions--error "Delete project" status body)
-       (omnigent-sessions-refresh)))))
+       (omnigent-session-refresh)))))
 
 (defun omnigent-sessions--apply-project-catalog (catalog)
   "Refresh displayed projects and loaded project lists from CATALOG."
@@ -1018,7 +1018,7 @@ With INSERT, use BODY to seed a missing row."
         (if parent
             (omnigent-sessions--refresh-children
              parent (omnigent-sessions-buffer parent))
-          (omnigent-sessions-refresh))))))
+          (omnigent-session-refresh))))))
 
 (defun omnigent-sessions--row-write
     (id fields send done &optional insert)
@@ -1131,11 +1131,11 @@ Pass the status and response body to CALLBACK when supplied."
   (omnigent-transport-start-session-updates
    #'omnigent-sessions--frame
    (lambda (error) (omnigent-sessions--error "Session updates" error))
-   #'omnigent-sessions-refresh))
+   #'omnigent-session-refresh))
 
 (defun omnigent-sessions-start ()
   "Fetch the session list and start live session updates."
-  (omnigent-sessions-refresh)
+  (omnigent-session-refresh)
   (setq omnigent-sessions-updates (omnigent-sessions--start-updates))
   (omnigent-sessions--watch))
 

@@ -13,7 +13,7 @@
                  (funcall callback
                           201
                           '((id . "fork") (title . "Fork")))))
-              ((symbol-function 'omnigent-sessions-refresh) #'ignore)
+              ((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent--created)
                (lambda (session) (setq opened session))))
       (with-temp-buffer
@@ -61,7 +61,7 @@
               ((symbol-function 'omnigent-sessions-launch-fork)
                (lambda (&rest _)
                  (ert-fail "Managed fork launched a host runner")))
-              ((symbol-function 'omnigent-sessions-refresh) #'ignore)
+              ((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent--created)
                (lambda (session) (setq opened session))))
       (with-temp-buffer
@@ -81,7 +81,7 @@
 (ert-deftest omnigent-sessions-fork-launch-failure ()
   "Report the created fork ID when runner launch fails."
   (let (reported)
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh) #'ignore)
+    (cl-letf (((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent-sessions--error)
                (lambda (action _status &optional _body)
                  (setq reported action)))
@@ -159,7 +159,7 @@
                (lambda (id method _path callback body)
                  (push (list id method body) updates)
                  (funcall callback 200 nil)))
-              ((symbol-function 'omnigent-sessions-refresh) #'ignore))
+              ((symbol-function 'omnigent-session-refresh) #'ignore))
       (omnigent-generate-session-title)
       (unwind-protect
           (progn
@@ -271,7 +271,7 @@
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
         (refreshes 0))
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh)
+    (cl-letf (((symbol-function 'omnigent-session-refresh)
                (lambda () (cl-incf refreshes))))
       (omnigent-sessions--frame
        '((type . "changed")
@@ -414,7 +414,7 @@
               ((symbol-function 'read-string) (lambda (&rest _) "")))
       (setq omnigent-sessions-open-hook
             (list (lambda (session) (setq created session))))
-      (omnigent-sessions-refresh)
+      (omnigent-session-refresh)
       (should omnigent-sessions-truncated)
       (should (= (length omnigent-sessions) 1))
       (omnigent-sessions-create)
@@ -876,7 +876,7 @@
                (lambda (_frame _error open)
                  (setq opened open)
                  'handle))
-              ((symbol-function 'omnigent-sessions-refresh)
+              ((symbol-function 'omnigent-session-refresh)
                (lambda () (cl-incf count))))
       (omnigent-sessions-start)
       (funcall opened)
@@ -884,23 +884,34 @@
       (should (= count 3)))))
 
 (ert-deftest omnigent-sessions-refresh-queues-one-follow-up ()
-  "Send one queued request after success, failure, or invalidation."
+  "Run one full follow-up refresh after success, failure, or invalidation."
   (dolist (result '(success failure invalidated))
     (let ((omnigent-sessions nil)
           (omnigent-sessions-truncated nil)
           (omnigent-sessions--refresh-number 0)
           (omnigent-sessions--refresh-state nil)
+          (omnigent-sessions--buffers
+           (list (cons "open" (current-buffer))))
           (omnigent-sessions-change-hook nil)
           (omnigent-sessions-error-hook (list #'ignore))
-          callbacks)
+          callbacks
+          children
+          resources)
       (cl-letf (((symbol-function 'omnigent-sessions-refresh-projects)
                  #'ignore)
                 ((symbol-function 'omnigent-transport-list-sessions)
-                 (lambda (callback) (push callback callbacks))))
-        (omnigent-sessions-refresh)
-        (omnigent-sessions-refresh)
-        (omnigent-sessions-refresh)
+                 (lambda (callback) (push callback callbacks)))
+                ((symbol-function 'omnigent-sessions-refresh-children)
+                 (lambda (id) (push id children)))
+                ((symbol-function
+                  'omnigent-session--refresh-resources)
+                 (lambda (force) (push force resources))))
+        (omnigent-session-refresh)
+        (omnigent-session-refresh)
+        (omnigent-session-refresh)
         (should (= (length callbacks) 1))
+        (should (equal children '("open")))
+        (should (equal resources '(t)))
         (when (eq result 'invalidated)
           ;; A confirmed session mutation invalidates the response.
           (cl-incf omnigent-sessions--refresh-number))
@@ -915,6 +926,8 @@
           (when (eq result 'success)
             '(((id . "first"))))))
         (should (= (length callbacks) 2))
+        (should (equal children '("open" "open")))
+        (should (equal resources '(t t)))
         (funcall (car callbacks) 200 '((data . [((id . "second"))])))
         (should (equal omnigent-sessions '(((id . "second")))))
         (should (= (length callbacks) 2))
@@ -942,7 +955,7 @@
               ((symbol-function
                 'omnigent-sessions--check-project-more)
                #'ignore))
-      (omnigent-sessions-refresh)
+      (omnigent-session-refresh)
       (omnigent-sessions--frame
        '((type . "changed")
          (items
@@ -1010,7 +1023,7 @@
                   ((symbol-function 'read-string)
                    (lambda (&rest _)
                      (ert-fail "Unexpected title prompt")))
-                  ((symbol-function 'omnigent-sessions-refresh)
+                  ((symbol-function 'omnigent-session-refresh)
                    (lambda () (ert-fail "Unexpected refresh"))))
           (omnigent-sessions-create)
           (should (equal requests '(("GET" "/v1/agents"))))
@@ -1061,7 +1074,7 @@
                  (lambda (&rest _) "Agent [agent-b]"))
                 ((symbol-function 'read-string)
                  (lambda (&rest _) "My session"))
-                ((symbol-function 'omnigent-sessions-refresh)
+                ((symbol-function 'omnigent-session-refresh)
                  (lambda () (cl-incf refreshes))))
         (omnigent-sessions-create)
         (should
@@ -1204,7 +1217,7 @@
                  (lambda (id callback)
                    (push id writes)
                    (funcall callback 204 nil)))
-                ((symbol-function 'omnigent-sessions-refresh)
+                ((symbol-function 'omnigent-session-refresh)
                  #'ignore))
         (funcall (if (eq operation 'delete)
                      #'omnigent-sessions-delete
@@ -1252,7 +1265,7 @@
                  (lambda (id callback)
                    (push id writes)
                    (funcall callback 403 "Denied")))
-                ((symbol-function 'omnigent-sessions-refresh)
+                ((symbol-function 'omnigent-session-refresh)
                  #'ignore))
         (omnigent-sessions-delete
          "root"
@@ -1286,7 +1299,7 @@
                        (setq
                         request (list method path data)
                         callback cb))))
-                  ((symbol-function 'omnigent-sessions-refresh)
+                  ((symbol-function 'omnigent-session-refresh)
                    (lambda () (cl-incf refreshes))))
           (let ((on-result
                  (lambda (result-status result-body)
@@ -1327,7 +1340,7 @@
                         ((symbol-function
                           'omnigent-transport-delete-session)
                          (lambda (_id cb) (setq callback cb)))
-                        ((symbol-function 'omnigent-sessions-refresh)
+                        ((symbol-function 'omnigent-session-refresh)
                          #'ignore))
                 (omnigent-sessions-delete "session" #'ignore)
                 (should (buffer-live-p buffer))
@@ -1363,7 +1376,7 @@
                           'omnigent-transport-set-session-archived)
                          (lambda (_id _archived callback)
                            (setq archive-callback callback)))
-                        ((symbol-function 'omnigent-sessions-refresh)
+                        ((symbol-function 'omnigent-session-refresh)
                          #'ignore))
                 (omnigent-sessions-toggle-archive "session" #'ignore)
                 (should (buffer-live-p buffer))
@@ -1389,7 +1402,7 @@
                        (funcall callback 200 `((archived . ,state)))
                      (setq payload (json-encode data))
                      (funcall callback 200 data))))
-                ((symbol-function 'omnigent-sessions-refresh)
+                ((symbol-function 'omnigent-session-refresh)
                  #'ignore))
         (omnigent-sessions-toggle-archive
          "session" (lambda (status _body) (setq result status)))
@@ -1662,7 +1675,7 @@
                    "Agent")))
               ((symbol-function 'read-string)
                (lambda (&rest _) "Async selection"))
-              ((symbol-function 'omnigent-sessions-refresh)
+              ((symbol-function 'omnigent-session-refresh)
                (lambda () (cl-incf refreshes))))
       (omnigent-sessions-create)
       (should (equal (cadar requests) "/v1/hosts"))
@@ -1988,7 +2001,7 @@
         errors)
     (setq omnigent-sessions-error-hook
           (list (lambda (error) (push error errors))))
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh) #'ignore)
+    (cl-letf (((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent-transport-request)
                (lambda (_method _path callback)
                  (funcall callback
@@ -2034,7 +2047,7 @@
                  #'ignore)
                 ((symbol-function 'omnigent-transport-list-sessions)
                  (lambda (cb) (setq callback cb))))
-        (omnigent-sessions-refresh)
+        (omnigent-session-refresh)
         (funcall callback 200 body)
         (should (equal omnigent-sessions '(((id . "keep")))))
         (should omnigent-sessions-truncated)
@@ -2067,8 +2080,7 @@
                  (lambda (&rest _)
                    (ert-fail
                     "Malformed data must not reach a prompt")))
-                ((symbol-function 'omnigent-sessions-refresh)
-                 #'ignore)
+                ((symbol-function 'omnigent-session-refresh) #'ignore)
                 ((symbol-function 'omnigent-transport--request)
                  (lambda (_session-id
                           _method _path cb &optional _data)
@@ -2146,7 +2158,7 @@
     (with-temp-buffer
       (setq omnigent-sessions--buffers
             (list (cons "watched" (current-buffer))))
-      (cl-letf (((symbol-function 'omnigent-sessions-refresh)
+      (cl-letf (((symbol-function 'omnigent-session-refresh)
                  #'ignore))
         (omnigent-sessions--frame
          '((type . "snapshot")
@@ -2532,7 +2544,7 @@
                 'omnigent-transport-set-session-archived)
                (lambda (_id _archived callback)
                  (setq response callback)))
-              ((symbol-function 'omnigent-sessions-refresh)
+              ((symbol-function 'omnigent-session-refresh)
                (lambda () (setq refreshed t))))
       (omnigent-sessions--write-archive "one" t #'ignore)
       (omnigent-sessions--frame
@@ -2563,7 +2575,7 @@
         detail
         deleted
         catalog)
-    (cl-letf (((symbol-function 'omnigent-sessions-refresh) #'ignore)
+    (cl-letf (((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent-transport-request)
                (lambda (method path callback &optional _body)
                  (pcase (list method path)
@@ -2782,7 +2794,7 @@
     (cl-letf (((symbol-function 'omnigent-transport--request)
                (lambda (_id _method _path callback &optional _data)
                  (setq confirm callback)))
-              ((symbol-function 'omnigent-sessions-refresh)
+              ((symbol-function 'omnigent-session-refresh)
                (lambda () (ert-fail "Unexpected root list request")))
               ((symbol-function 'omnigent-sessions-fetch-project)
                (lambda (key _limit) (push key projects)))
