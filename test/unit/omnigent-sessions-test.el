@@ -2435,7 +2435,9 @@
 (ert-deftest omnigent-sessions-project-refresh-updates-known-projects
     ()
   "Refresh known names, refetch loaded pages, and forget deleted projects."
-  (let ((omnigent-sessions '(((id . "one") (project_id . "gone"))))
+  (let ((omnigent-sessions
+         '(((id . "one") (project_id . "gone"))
+           ((id . "two") (project_id . "referenced"))))
         (omnigent-sessions-projects
          '(((id . "kept") (name . "Old"))
            ((id . "gone") (name . "Gone"))))
@@ -2463,8 +2465,20 @@
       (should response)
       (funcall response
                200
-               '((data . [((id . "kept") (name . "New"))])))
+               '((data
+                  .
+                  [((id . "unselected") (name . "Unselected"))
+                   ((id . "referenced") (name . "Referenced"))
+                   ((id . "kept") (name . "New"))])))
       (should (equal name "New"))
+      (should
+       (equal
+        omnigent-sessions-projects
+        '(((id . "kept") (name . "New"))
+          ((id . "referenced") (name . "Referenced")))))
+      (omnigent-sessions-read-projects
+       (lambda (catalog)
+         (should (equal "unselected" (alist-get 'id (car catalog))))))
       (should-not (gethash "gone" omnigent-sessions--project-lists))
       (should
        (eq

@@ -781,17 +781,30 @@ Signal a user error if ID already has a different live buffer or the
        (omnigent-sessions-refresh)))))
 
 (defun omnigent-sessions--apply-project-catalog (catalog)
-  "Apply CATALOG and refresh loaded project lists."
-  (let ((ids
-         (mapcar (lambda (project) (alist-get 'id project)) catalog)))
-    (dolist (project omnigent-sessions-projects)
+  "Refresh displayed projects and loaded project lists from CATALOG."
+  (let ((by-id (make-hash-table :test 'equal))
+        (displayed
+         (mapcar
+          (lambda (row) (alist-get 'id row))
+          omnigent-sessions-projects))
+        (referenced
+         (mapcar
+          (lambda (row) (alist-get 'project_id row))
+          omnigent-sessions)))
+    (seq-doseq (project catalog)
       (let ((id (alist-get 'id project)))
-        (unless (member id ids)
-          (puthash id t omnigent-sessions--missing-projects)
-          (remhash id omnigent-sessions--project-lists))))
-    (dolist (id ids)
-      (remhash id omnigent-sessions--missing-projects)))
-  (setq omnigent-sessions-projects (append catalog nil))
+        (puthash id project by-id)
+        (remhash id omnigent-sessions--missing-projects)))
+    (dolist (id displayed)
+      (unless (gethash id by-id)
+        (puthash id t omnigent-sessions--missing-projects)
+        (remhash id omnigent-sessions--project-lists)))
+    (setq omnigent-sessions-projects
+          (delq
+           nil
+           (mapcar
+            (lambda (id) (gethash id by-id))
+            (delete-dups (append displayed referenced))))))
   (maphash
    (lambda (key entry)
      (when (> (car entry) 0)

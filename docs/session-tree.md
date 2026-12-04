@@ -204,11 +204,13 @@ state changes.
 
 ### Project freshness
 
-Use the project catalog to refresh known names and remove deleted projects.
-Refresh it on `projects_changed`, after local project creation or deletion,
-and during periodic, manual, and reconnect reconciliation. Refresh loaded
-project pages when their project changes. Use the current name in requests
-that filter by project name.
+Refresh the project catalog on `projects_changed`, after local project
+changes, and during periodic, manual, and reconnect reconciliation.
+Use the catalog to refresh known names and remove deleted projects.
+Keep projects the user has shown and add projects referenced by root
+sessions. The project picker offers every project in the catalog.
+Refresh loaded project pages when their project changes. Use the
+current name in requests that filter by project name.
 
 Project catalog and detail requests belong to the current project generation.
 Project changes advance that generation and trigger a replacement catalog
