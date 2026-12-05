@@ -2313,19 +2313,24 @@ CONTINUATIONS holds later messages in the same response block."
            (displayed (make-hash-table :test 'equal))
            (tool-groups (make-hash-table :test 'equal))
            (tool-parents (make-hash-table :test 'equal))
+           (response-tools (make-hash-table :test 'equal))
            tool-group
            display-order)
       (dolist (id omnigent-conversation--order)
         (let* ((item (gethash id omnigent-conversation--items))
                (type (alist-get 'type item))
-               (response-id
-                (and (equal type "message")
-                     (equal (alist-get 'role item) "assistant")
-                     (not (eq (alist-get 'is_meta item) t))
-                     (alist-get 'response_id item)))
-               (first-id
+               (response-id (alist-get 'response_id item))
+               (message-key
                 (and response-id
-                     (gethash response-id response-starts))))
+                     (equal type "message")
+                     (equal (alist-get 'role item) "assistant")
+                     (cons
+                      response-id
+                      (equal
+                       (alist-get 'phase item) "final_answer"))))
+               (first-id
+                (and message-key
+                     (gethash message-key response-starts))))
           (cond
            ((equal type "function_call_output")
             (puthash (alist-get 'call_id item) item outputs))
@@ -2335,22 +2340,59 @@ CONTINUATIONS holds later messages in the same response block."
                      (omnigent-conversation--tool-turn-diff-p item)))
             nil)
            ((equal type "function_call")
-            (unless tool-group
-              (setq tool-group (list 'tools id))
-              (puthash tool-group t displayed)
-              (push tool-group display-order))
-            (push item (gethash tool-group tool-groups))
-            (puthash id tool-group tool-parents)
-            (puthash id t displayed)
-            (push id display-order))
+            (let ((group
+                   (if response-id
+                       (gethash response-id response-tools)
+                     tool-group)))
+              (unless group
+                (setq group (list 'tools id))
+                (if response-id
+                    (puthash response-id group response-tools)
+                  (setq tool-group group))
+                (puthash group t displayed)
+                (push group display-order))
+              (push id (gethash group tool-groups))
+              (puthash id group tool-parents)
+              (puthash id t displayed)))
            (t
             (setq tool-group nil)
             (if first-id
                 (push item (gethash first-id continuations))
-              (when response-id
-                (puthash response-id id response-starts))
+              (when message-key
+                (puthash message-key id response-starts))
               (puthash id t displayed)
               (push id display-order))))))
+      ;; A final message can arrive before some of its response's tool calls.
+      ;; Place the complete group immediately above that message.
+      (setq display-order
+            (mapcan
+             (lambda (id)
+               (let* ((calls (gethash id tool-groups))
+                      (item
+                       (gethash
+                        (or (car calls) id)
+                        omnigent-conversation--items))
+                      (response-id (alist-get 'response_id item))
+                      (final-id
+                       (and response-id
+                            (gethash
+                             (cons response-id t) response-starts))))
+                 (cond
+                  (calls
+                   (unless final-id
+                     (cons id (reverse calls))))
+                  ((and (equal id final-id)
+                        (gethash response-id response-tools))
+                   (let ((group (gethash response-id response-tools)))
+                     (cons
+                      group
+                      (append
+                       (reverse
+                        (gethash group tool-groups))
+                       (list id)))))
+                  (t
+                   (list id)))))
+             (nreverse display-order)))
       (maphash
        (lambda (id block)
          (unless (gethash id displayed)
@@ -2358,7 +2400,7 @@ CONTINUATIONS holds later messages in the same response block."
            (remhash id omnigent-conversation--blocks)))
        omnigent-conversation--blocks)
       (goto-char (point-min))
-      (dolist (id (nreverse display-order))
+      (dolist (id display-order)
         (let* ((item (gethash id omnigent-conversation--items))
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
@@ -2372,7 +2414,11 @@ CONTINUATIONS holds later messages in the same response block."
                 (if group
                     (list
                      (omnigent-conversation--tool-group-heading
-                      group)
+                      (mapcar
+                       (lambda
+                         (call)
+                         (gethash call omnigent-conversation--items))
+                       group))
                      (gethash id omnigent-conversation--folds))
                   (cons
                    hidden

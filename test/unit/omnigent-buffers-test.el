@@ -1068,6 +1068,40 @@ ls -la
     (search-forward "pwd")
     (should-not (invisible-p (match-beginning 0)))))
 
+(ert-deftest omnigent-conversation-groups-tools-before-final-answer ()
+  "Show one tool summary between commentary and final text for a response."
+  (omnigent-conversation-test--buffer
+    (dolist (item
+             '(((id . "progress")
+                (type . "message")
+                (role . "assistant")
+                (phase . "commentary")
+                (content . "First update"))
+               ((id . "one")
+                (type . "function_call")
+                (name . "shell"))
+               ((id . "update")
+                (type . "message")
+                (role . "assistant")
+                (phase . "commentary")
+                (content . "Second update"))
+               ((id . "final")
+                (type . "message")
+                (role . "assistant")
+                (phase . "final_answer")
+                (content . "Final answer"))
+               ((id . "two")
+                (type . "function_call")
+                (name . "shell"))))
+      (omnigent-conversation--event
+       "response.output_item.done"
+       `((item . ((response_id . "response") ,@item)))))
+    (goto-char (point-min))
+    (should (= 1 (how-many "^▶ Ran " (point-min) (point-max))))
+    (should (search-forward "Second update" nil t))
+    (should (search-forward "Ran 2 commands" nil t))
+    (should (search-forward "Final answer" nil t))))
+
 (ert-deftest omnigent-conversation-tool-heading-precedence ()
   "Prefer descriptions, then MCP summaries, then generic headings."
   (omnigent-conversation-test--buffer
