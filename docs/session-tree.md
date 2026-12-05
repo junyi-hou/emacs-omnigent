@@ -74,18 +74,26 @@ omitted title lets the server derive one.
 #### Execution host and workspace
 
 When the draft omits `host_type`, the server uses `"external"`.
-For quick creation from a session row, list worktrees for the selected
-workspace with `GET /v1/hosts/{id}/worktrees?path=...`. Start a new
-runner on the same host in the checkout on the `main` branch. Stop
-with an error if the host cannot list the worktrees or none is on
-`main`.  Quick creation from a file uses its workspace in place.
+Quick creation from a session row or conversation buffer uses the
+source session's host. This includes the `/new` command. List worktrees
+for the source workspace with this request.
+
+```text
+GET /v1/hosts/{id}/worktrees?path=...
+```
+
+Start a new runner in the existing checkout on the `main` branch.  Use
+the source directory if the host reports that it is outside a Git
+repository. Stop with an error if the lookup fails for another reason
+or the repository has no checkout on `main`. Quick creation from a
+file uses its workspace in place.
 
 The creation menu starts with the selected session's workspace on that
 host, including an existing managed sandbox. The menu lets the user
 request a worktree. If the configured host type is `"managed"`, the
 menu starts with a managed sandbox draft and skips the row
-location. If the row lacks the host or workspace and creation needs
-the row location, fetch the current session details.
+location. If creation needs the source location and the client lacks
+the host or workspace, fetch the current session details.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point

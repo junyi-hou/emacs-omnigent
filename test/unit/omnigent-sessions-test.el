@@ -647,18 +647,78 @@
            :type 'user-error)
           (should-not submitted))))))
 
+(ert-deftest omnigent-sessions-create-from-conversation-uses-main ()
+  "Use the source checkout's main worktree with or without location defaults."
+  (let ((omnigent-session-default-host-type "external")
+        (omnigent-session-default-host nil)
+        (omnigent-session-default-workspace nil)
+        (status 200)
+        (workspace "/feature")
+        lookup
+        payload)
+    (cl-letf
+        (((symbol-function 'omnigent-sessions--read-agent)
+          (lambda (_generation callback &rest _)
+            (funcall callback '((id . "agent")))))
+         ((symbol-function 'omnigent-transport-request)
+          (lambda (method path callback &optional data)
+            (pcase method
+              ("GET"
+               (setq lookup path)
+               (funcall
+                callback
+                status
+                (if (= status 200)
+                    '((data . [((branch . "main") (path . "/main"))]))
+                  '((detail
+                     .
+                     "worktree listing failed: not a git repository: /feature")))))
+              ("POST" (setq payload data))))))
+      (with-temp-buffer
+        (setq
+         major-mode 'omnigent-conversation-mode
+         omnigent-conversation-session-id "source"
+         omnigent-conversation-host-id "host"
+         omnigent-conversation-header-data (list (cons 'workspace workspace)))
+        (omnigent-sessions-create)
+        (should
+         (equal lookup "/v1/hosts/host/worktrees?path=%2Ffeature"))
+        (should (equal (cdr (assoc "workspace" payload)) "/main"))
+        (setq status 400)
+        (omnigent-sessions-create)
+        (should (equal (cdr (assoc "workspace" payload)) workspace))
+        (setq
+         lookup nil
+         status 200
+         omnigent-session-default-host "configured-host"
+         omnigent-session-default-workspace "/configured")
+        (omnigent-sessions-create)
+        (should
+         (equal lookup "/v1/hosts/host/worktrees?path=%2Ffeature"))
+        (should (equal (cdr (assoc "workspace" payload)) "/main"))))))
+
+
 (ert-deftest omnigent-sessions-create-prefix-uses-same-defaults ()
   "Use the same draft for quick creation and the menu."
   (let ((omnigent-session-default-agent "configured")
         quick
         menu)
-    (cl-letf (((symbol-function 'omnigent--create-resolve)
-               (lambda (draft &optional session menu)
-                 (should-not session)
-                 (should menu)
-                 (setq quick draft)))
-              ((symbol-function 'omnigent--create-menu)
-               (lambda () (setq menu omnigent--create-draft))))
+    (cl-letf
+        (((symbol-function 'omnigent--create-resolve)
+          (lambda (draft &optional session menu)
+            (should-not session)
+            (should menu)
+            (setq quick draft)))
+         ((symbol-function 'omnigent-transport-request)
+          (lambda (_method _path callback &optional _data)
+            (funcall
+             callback
+             400
+             '((detail
+                .
+                "worktree listing failed: not a git repository: /repo")))))
+         ((symbol-function 'omnigent--create-menu)
+          (lambda () (setq menu omnigent--create-draft))))
       (with-temp-buffer
         (setq
          major-mode 'omnigent-conversation-mode

@@ -299,7 +299,23 @@
                (should
                 (equal
                  (omnigent-integration--pull-request-numbers source)
-                 '(42)))))
+                 '(42)))
+               (omnigent-conversation-open source)
+               (setq created nil)
+               (with-current-buffer (omnigent-sessions-buffer source)
+                 (omnigent-integration--wait
+                  #'omnigent-conversation-ready-p)
+                 (goto-char (point-max))
+                 (insert "/new")
+                 (omnigent-conversation-send))
+               (omnigent-integration--wait (lambda () created))
+               (should
+                (file-equal-p
+                 main
+                 (alist-get
+                  'workspace
+                  (omnigent-integration--get-json
+                   (omnigent-transport--session-path created)))))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-pull-request-test.el ends here
