@@ -18,6 +18,7 @@ def validate(review):
         key, title, body = (issue[field] for field in ("key", "title", "body"))
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", key) or key in keys:
             raise ValueError(f"Invalid or duplicate issue key: {key!r}")
+        version(issue["release_tag"])
         normalized_title = title.strip().casefold()
         if not normalized_title or normalized_title in titles or len(title) > 256 or "\n" in title or "\r" in title:
             raise ValueError("Issue titles must be unique, nonempty, and on one line.")
@@ -40,7 +41,7 @@ def preview(path):
     summary(review["report"])
     summary("\n## Issue drafts")
     for issue in review["issues"]:
-        summary(f"\n### {issue['title']}\n\n{issue['body']}\n")
+        summary(f"\n### {issue['title']}\n\nLabel: `{issue['release_tag']}`\n\n{issue['body']}\n")
     if not review["coverage_complete"]:
         summary("\nCoverage is incomplete. Publication and tag update are skipped.")
         return
@@ -92,22 +93,49 @@ def publish(path):
     if version(start) > version(current):
         sys.exit(f"Cannot advance from {current}: this review starts after {start}.")
 
+    for issue in review["issues"]:
+        if not version(start) < version(issue["release_tag"]) <= version(end):
+            sys.exit(f"Release label outside the review range: {issue['release_tag']}")
+
     pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues?state=all&per_page=100"))
     existing = [issue for page in pages for issue in page if "pull_request" not in issue]
+    labels = set()
+    if review["issues"]:
+        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/labels?per_page=100"))
+        labels = {label["name"].casefold() for page in pages for label in page}
+
     for issue in review["issues"]:
         marker = f"<!-- upstream-review:{issue['key']} -->"
         title = issue["title"].strip()
-        if any(
-            marker in (item["body"] or "") or item["title"].strip().casefold() == title.casefold()
-            for item in existing
-        ):
+        label = issue["release_tag"]
+        previous = next((item for item in existing if marker in (item["body"] or "")), None)
+        if previous is None and any(item["title"].strip().casefold() == title.casefold() for item in existing):
             summary(f"Skipped existing issue: {title}")
             continue
-        result = gh(
+
+        if label.casefold() not in labels:
+            gh(
+                "api", "--method", "POST", f"repos/{repo}/labels", "--input", "-",
+                payload={"name": label, "color": "0366d6"},
+            )
+            labels.add(label.casefold())
+
+        if previous is not None:
+            if not any(item["name"].casefold() == label.casefold() for item in previous["labels"]):
+                gh(
+                    "api", "--method", "POST", f"repos/{repo}/issues/{previous['number']}/labels",
+                    "--input", "-", payload={"labels": [label]},
+                )
+            summary(f"Skipped existing issue: {title}")
+            continue
+
+        result = json.loads(gh(
             "api", "--method", "POST", f"repos/{repo}/issues", "--input", "-",
-            payload={"title": title, "body": f"{issue['body']}\n\n{marker}"},
-        )
-        summary(f"Created {json.loads(result)['html_url']}")
+            payload={"title": title, "body": f"{issue['body']}\n\n{marker}", "labels": [label]},
+        ))
+        if not any(item["name"].casefold() == label.casefold() for item in result["labels"]):
+            sys.exit(f"GitHub did not apply {label} to {result['html_url']}.")
+        summary(f"Created {result['html_url']} with label `{label}`.")
 
     gh("variable", "set", name, "--repo", repo, "--body", end, token=token)
     summary(f"Saved `{name}` as `{end}`.")
