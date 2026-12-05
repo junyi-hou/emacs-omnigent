@@ -1026,9 +1026,7 @@
            (output . "done"))))))
     (let ((text (buffer-string)))
       (should (string-match-p "ls -la" text))
-      (should
-       (string-search
-        "Arguments:\n{\n  \"command\": \"ls -la\"\n}" text))
+      (should (string-search "```sh\nls -la\n```" text))
       (should (string-match-p "edit src/a.el" text))
       (should (string-match-p "read src/a.el" text))
       (should (= 3 (how-many "▶ " (point-min) (point-max)))))))
@@ -1063,6 +1061,76 @@
           (concat
            "^▶ .* " (regexp-quote heading) "$")
           (buffer-string)))))))
+
+(ert-deftest omnigent-conversation-native-tool-dispatch ()
+  "Render native tool folds with adapter-specific arguments."
+  (omnigent-conversation-test--buffer
+    (dolist
+        (call
+         '(("shell"
+            "{\"command\":\"/bin/zsh -lc 'pwd'\",\"cwd\":\"/repo\"}"
+            "pwd"
+            "cwd: /repo\n\n```sh\npwd\n```\n\nOutput:\n```\nresult\n```")
+           ("Bash"
+            "{\"command\":\"python -c 'print(1)'\",\"description\":\"Run Python\"}"
+            "Run Python"
+            "```python\nprint(1)\n```")
+           ("web_search"
+            "{\"query\":\"codex\"}"
+            "Web Search"
+            "{\"query\":\"codex\"}")
+           ("WebSearch"
+            "{\"query\":\"claude\"}"
+            "Web Search"
+            "{\"query\":\"claude\"}")
+           ("WebFetch"
+            "{\"url\":\"https://example.test\"}"
+            "Web Fetch"
+            "{\"url\":\"https://example.test\"}")
+           ("apply_patch"
+            "{\"changes\":[{\"path\":\"a.el\"},{\"path\":\"b.el\"}]}"
+            "edit a.el, b.el"
+            "Arguments:")
+           ("Edit"
+            "{\"file_path\":\"/repo/edit.el\"}"
+            "edit /repo/edit.el"
+            "Arguments:")
+           ("Write"
+            "{\"file_path\":\"/repo/write.el\"}"
+            "edit /repo/write.el"
+            "Arguments:")
+           ("Read"
+            "{\"file_path\":\"/repo/read.el\",\"offset\":2}"
+            "Read /repo/read.el"
+            "Arguments:\n{\"file_path\":\"/repo/read.el\",\"offset\":2}\n\nOutput:\nresult")
+           ("turn_diff" "{}" nil nil)))
+      (pcase-let* ((`(,name ,arguments ,heading ,body) call)
+                   (item
+                    `((name . ,name)
+                      (arguments . ,arguments)
+                      (call_id . ,name)))
+                   (outputs (make-hash-table :test 'equal))
+                   (inhibit-read-only t)
+                   (start (point)))
+        (puthash name '((output . "result")) outputs)
+        (puthash name t omnigent-conversation--folds)
+        (omnigent-conversation--tool-dispatch name item outputs)
+        (let ((text (buffer-substring start (point))))
+          (if heading
+              (progn
+                (should
+                 (string-prefix-p
+                  (concat "▼ \uf14a " heading "\n" body) text))
+                (when (member name '("shell" "Bash"))
+                  (let ((fence (string-search "```" text)))
+                    (should (get-text-property fence 'face text))))
+                (when (member
+                       name '("web_search" "WebSearch" "WebFetch"))
+                  (should
+                   (equal
+                    text
+                    (concat "▼ \uf14a " heading "\n" body "\n\n")))))
+            (should (string-empty-p text))))))))
 
 (ert-deftest omnigent-conversation-shell-heading-prefers-description
     ()

@@ -1482,8 +1482,10 @@ Signal an error if point is not in a foldable block."
              open)
       (button-activate button))))
 
-(defun omnigent-conversation--fold (id heading body &optional face)
-  "Insert a fold for ID with HEADING, BODY, and optional FACE."
+(defun omnigent-conversation--fold
+    (id heading body &optional face markdown)
+  "Insert a fold for ID with HEADING, BODY, and optional FACE.
+When MARKDOWN is non-nil, fontify the open body as Markdown."
   (let ((open (gethash id omnigent-conversation--folds)))
     (insert-text-button (if open
                             "▼"
@@ -1505,32 +1507,31 @@ Signal an error if point is not in a foldable block."
     (insert " " heading)
     (let ((start (point)))
       (insert "\n" body)
-      (put-text-property
-       start (point) 'invisible
-       (unless open
-         'omnigent-conversation-fold))
+      (cond
+       ((not open)
+        (put-text-property
+         start (point) 'invisible 'omnigent-conversation-fold))
+       (markdown
+        (with-silent-modifications
+          (omnigent-conversation--markdown-apply
+           (1+ start) (point) nil))))
       (when face
         (put-text-property start (point) 'face face)))
     (insert "\n\n")))
 
-(defun omnigent-conversation--tool-render (id item outputs fallback)
-  "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading."
+(defun omnigent-conversation--tool-output (output)
+  "Return bounded display text for the tool result item OUTPUT."
+  (omnigent-conversation--bounded-output
+   (omnigent-conversation--string
+    (or (alist-get 'output output) (alist-get 'content output) ""))))
+
+(defun omnigent-conversation--tool-render
+    (id item outputs fallback &optional heading body markdown)
+  "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading.
+HEADING and BODY override the defaults.  MARKDOWN fontifies the open body."
   (let* ((output (gethash (alist-get 'call_id item) outputs))
          (arguments (alist-get 'arguments item))
          (args (omnigent-conversation--string arguments))
-         (body-args
-          (if (stringp arguments)
-              (condition-case nil
-                  (progn
-                    (json-parse-string arguments)
-                    (with-temp-buffer
-                      (insert (string-trim arguments))
-                      (let ((json-encoding-default-indentation "  "))
-                        (json-pretty-print (point-min) (point-max)))
-                      (buffer-string)))
-                (json-error
-                 args))
-            args))
          (status
           (cond
            ((or (eq (alist-get 'is_error output) t)
@@ -1555,18 +1556,31 @@ Signal an error if point is not in a foldable block."
       (truncate-string-to-width
        (replace-regexp-in-string
         "\n" " "
-        (or (and (stringp description) description)
+        (or heading
+            (and (stringp description) description)
             (omnigent-conversation--mcp-heading name parsed)
             fallback
             (concat name " " args)))
        80 nil nil "…"))
-     (concat
-      "Arguments:\n" body-args "\n\nOutput:\n"
-      (omnigent-conversation--bounded-output
-       (omnigent-conversation--string
-        (or (alist-get 'output output)
-            (alist-get 'content output)
-            "")))))))
+     (or
+      body
+      (concat
+       "Arguments:\n"
+       (if (stringp arguments)
+           (condition-case nil
+               (progn
+                 (json-parse-string arguments)
+                 (with-temp-buffer
+                   (insert (string-trim arguments))
+                   (let ((json-encoding-default-indentation "  "))
+                     (json-pretty-print (point-min) (point-max)))
+                   (buffer-string)))
+             (json-error
+              args))
+         args)
+       "\n\nOutput:\n" (omnigent-conversation--tool-output output)))
+     nil
+     markdown)))
 
 (defun omnigent-conversation--tool-arguments (item)
   "Parse the JSON arguments of tool ITEM."
@@ -1668,12 +1682,13 @@ Signal an error if point is not in a foldable block."
 
 (defun omnigent-conversation--tool-shell-p (item)
   "Return non-nil when ITEM is a shell call."
-  (member (alist-get 'name item) '("shell" "bash")))
+  (member (alist-get 'name item) '("shell" "bash" "Bash")))
 
 (defun omnigent-conversation--tool-patch-p (item)
   "Return non-nil when ITEM is a file patch or read call."
   (member
-   (alist-get 'name item) '("apply_patch" "edit" "write" "read")))
+   (alist-get 'name item)
+   '("apply_patch" "Edit" "Write" "edit" "write" "read")))
 
 (defun omnigent-conversation--tool-turn-diff-p (item)
   "Return non-nil when ITEM is a turn diff."
@@ -1705,27 +1720,123 @@ Signal an error if point is not in a foldable block."
      (t
       command))))
 
+(defun omnigent-conversation--tool-code-block (language text)
+  "Fence TEXT as Markdown with LANGUAGE and preserve its line breaks."
+  (let ((fence "```"))
+    (while (string-search fence text)
+      (setq fence (concat fence "`")))
+    (concat
+     fence language "\n" text
+     (unless (string-suffix-p "\n" text)
+       "\n")
+     fence)))
+
+(defun omnigent-conversation--tool-script (command)
+  "Return the language and script text to display for COMMAND.
+Unwrap only quoted scripts that need no shell escape or expansion handling."
+  (let ((script command)
+        (language "sh")
+        (literal "\\(?:'\\([^']*\\)'\\|\"\\([^\"\\\\$`!]*\\)\"\\)"))
+    (when (string-match
+           (concat
+            "\\`/bin/\\(?:ba\\|da\\|z\\|k\\)?sh -l?c " literal "\\'")
+           script)
+      (setq script
+            (or (match-string 1 script) (match-string 2 script))))
+    (when (string-match
+           (concat
+            "\\`\\(?:/[^[:space:]]*/\\)?python[0-9.]* -c "
+            literal
+            "\\'")
+           script)
+      (setq
+       language "python"
+       script (or (match-string 1 script) (match-string 2 script))))
+    (cons language script)))
+
 (defun omnigent-conversation--tool-shell (id item outputs)
   "Render shell ITEM and OUTPUTS for ID."
-  (let ((command
+  (let* ((arguments (omnigent-conversation--tool-arguments item))
+         (command (alist-get 'command arguments))
+         (cwd (alist-get 'cwd arguments)))
+    (if (not (stringp command))
+        (omnigent-conversation--tool-default id item outputs)
+      (pcase-let* ((`(,language . ,script)
+                    (omnigent-conversation--tool-script command))
+                   (output
+                    (omnigent-conversation--tool-output
+                     (gethash (alist-get 'call_id item) outputs))))
+        (omnigent-conversation--tool-render
+         id
+         item
+         outputs
+         (omnigent-conversation--unwrap-shell-command command)
+         nil
+         (concat
+          (when (and (stringp cwd)
+                     (not (string-empty-p cwd)))
+            (concat
+             "cwd: "
+             (replace-regexp-in-string "\n" "\\\\n" cwd)
+             "\n\n"))
+          (omnigent-conversation--tool-code-block language script)
+          (unless (string-empty-p output)
+            (concat
+             "\n\nOutput:\n"
+             (omnigent-conversation--tool-code-block "" output))))
+         t)))))
+
+(defun omnigent-conversation--tool-web-p (item)
+  "Return non-nil when ITEM is a web search or fetch call."
+  (member
+   (alist-get 'name item) '("web_search" "WebSearch" "WebFetch")))
+
+(defun omnigent-conversation--tool-web (id item outputs)
+  "Render the raw web arguments of ITEM for ID with status from OUTPUTS."
+  (omnigent-conversation--tool-render id item outputs nil
+                                      (if (equal
+                                           (alist-get
+                                            'name item)
+                                           "WebFetch")
+                                          "Web Fetch"
+                                        "Web Search")
+                                      (omnigent-conversation--string
+                                       (alist-get 'arguments item))))
+
+(defun omnigent-conversation--tool-read-p (item)
+  "Return non-nil when ITEM is a Claude Read call."
+  (equal (alist-get 'name item) "Read"))
+
+(defun omnigent-conversation--tool-read (id item outputs)
+  "Render Claude Read ITEM and its raw arguments and OUTPUTS for ID."
+  (let ((path
          (alist-get
-          'command (omnigent-conversation--tool-arguments item))))
+          'file_path (omnigent-conversation--tool-arguments item)))
+        (output (gethash (alist-get 'call_id item) outputs)))
     (omnigent-conversation--tool-render
-     id item outputs
-     (when (stringp command)
-       (omnigent-conversation--unwrap-shell-command command)))))
+     id item outputs nil
+     (if (stringp path)
+         (concat "Read " path)
+       "Read")
+     (concat
+      "Arguments:\n"
+      (omnigent-conversation--string (alist-get 'arguments item))
+      "\n\nOutput:\n"
+      (omnigent-conversation--tool-output output)))))
 
 (defun omnigent-conversation--tool-patch (id item outputs)
   "Render patch or read ITEM and OUTPUTS for ID."
   (let* ((arguments (omnigent-conversation--tool-arguments item))
+         (path
+          (or (alist-get 'file_path arguments)
+              (alist-get 'path arguments)))
          (paths
           (or (delq
                nil
                (mapcar
                 (lambda (change) (alist-get 'path change))
                 (append (alist-get 'changes arguments) nil)))
-              (and (stringp (alist-get 'path arguments))
-                   (list (alist-get 'path arguments)))))
+              (and (stringp path) (list path))))
          (verb
           (if (equal (alist-get 'name item) "read")
               "read"
@@ -1748,6 +1859,10 @@ Signal an error if point is not in a foldable block."
      . omnigent-conversation--tool-turn-diff)
     (omnigent-conversation--tool-shell-p
      . omnigent-conversation--tool-shell)
+    (omnigent-conversation--tool-web-p
+     . omnigent-conversation--tool-web)
+    (omnigent-conversation--tool-read-p
+     . omnigent-conversation--tool-read)
     (omnigent-conversation--tool-patch-p
      . omnigent-conversation--tool-patch)
     (omnigent-conversation--tool-any-p
