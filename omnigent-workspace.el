@@ -19,9 +19,9 @@
     (setq omnigent-workspace--host-records
           (cons generation (append hosts nil)))))
 
-(defun omnigent-workspace-host-mapping (context)
-  "Return the local marker or SSH prefix for host CONTEXT.
-CONTEXT is a session or host alist with a host_id."
+(defun omnigent-workspace-host-address (context)
+  "Return the configured address for the session or host in CONTEXT.
+CONTEXT is an alist with a host_id."
   (let* ((host-id (alist-get 'host_id context))
          (host
           (when (eql
@@ -44,9 +44,15 @@ CONTEXT is a session or host alist with a host_id."
       (when (equal address "localhost")
         (setq address
               (url-host (url-generic-parse-url omnigent-server-url))))
-      (if (member address '("localhost" "127.0.0.1" "::1" "[::1]"))
-          'local
-        (format "/ssh:%s:" address)))))
+      address)))
+
+(defun omnigent-workspace-host-mapping (context)
+  "Return the local marker or SSH prefix for host CONTEXT.
+CONTEXT is a session or host alist with a host_id."
+  (let ((address (omnigent-workspace-host-address context)))
+    (if (member address '("localhost" "127.0.0.1" "::1" "[::1]"))
+        'local
+      (format "/ssh:%s:" address))))
 
 (defun omnigent-workspace--path (session-id suffix)
   "Return the environment resource path for SESSION-ID and SUFFIX."

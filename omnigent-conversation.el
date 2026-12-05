@@ -14,6 +14,7 @@
 (require 'subr-x)
 (require 'omnigent-options)
 (require 'omnigent-sessions)
+(require 'omnigent-workspace)
 
 (defvar omnigent-conversation--session-id nil
   "Major mode initialization clears buffer-local variables.
@@ -2367,6 +2368,11 @@ CONTINUATIONS holds later messages in the same response block."
 (defun omnigent-conversation--header-line ()
   "Update the header from the current session settings and context usage."
   (let* ((data omnigent-conversation-header-data)
+         (host
+          (and omnigent-conversation-host-id
+               (ignore-errors
+                 (omnigent-workspace-host-address
+                  omnigent-conversation--workspace-context))))
          (workspace (alist-get 'workspace data))
          (folder
           (and (stringp workspace)
@@ -2374,19 +2380,16 @@ CONTINUATIONS holds later messages in the same response block."
                (file-name-nondirectory
                 (directory-file-name workspace)))))
     (setq header-line-format
-          (propertize (format " %s%s | %s | %s | %s | %s"
+          (propertize (format " %s [%s] | %s | %s | %s | %s"
                               (if (and folder
                                        (not (string-empty-p folder)))
                                   folder
                                 (if (equal workspace "/")
                                     "/"
                                   "unknown"))
-                              (pcase (alist-get
-                                      'permission_level data)
-                                (1 " [R]")
-                                (2 " [E]")
-                                ((or 3 4) " [M]")
-                                (_ ""))
+                              (replace-regexp-in-string
+                               "%" "%%"
+                               (or host "unknown"))
                               (or (alist-get 'llm_model data)
                                   "unknown")
                               (or (alist-get 'reasoning_effort data)

@@ -110,6 +110,13 @@
                  (omnigent-integration--wait
                   (lambda ()
                     (and header-line-format (not buffer-read-only))))
+                 (should
+                  (string-search
+                   (format
+                    " [%s] | "
+                    (url-host
+                     (url-generic-parse-url omnigent-server-url)))
+                   header-line-format))
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")

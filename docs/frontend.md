@@ -201,10 +201,12 @@ for error headings and interrupt markers. Apply Markdown to ready messages and
 highlight composer text according to [markdown-rendering.md](markdown-rendering.md).
 Do not add a plan panel in v1.
 
-Show the workspace folder name, role, model, reasoning effort, access mode, and context
-window usage in the conversation header. Do not show the harness or session name in the
-header. The buffer name shows the session name. Show unknown values when the server does
-not report them. Update the header from session snapshots and stream events.
+Show the workspace folder name and the host name in brackets, followed by the
+model, reasoning effort, access mode, and context window usage. Get the host
+address from `omnigent-host-address-function` using the session's host ID and
+available fields. The buffer name shows the session name. Omit the harness and
+session name from the header. Show unknown values when they are unavailable.
+Update the header from session snapshots and stream events.
 
 ## Elicitations
 

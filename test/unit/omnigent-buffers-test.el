@@ -327,7 +327,9 @@
 (ert-deftest omnigent-conversation-header-tracks-session-data ()
   "Show snapshot settings and update them from partial stream events."
   (omnigent-conversation-test--buffer
-    (should (string-prefix-p " unknown | unknown" header-line-format))
+    (should
+     (string-prefix-p
+      " unknown [unknown] | unknown" header-line-format))
     (should
      (eq (get-text-property 0 'face header-line-format) 'diff-header))
     (should
@@ -336,36 +338,42 @@
        #'omnigent-conversation--token-count
        '(10 1000 1001 1200 1000000 1050001))
       '("10" "1k" "1.1k" "1.2k" "1m" "1.1m")))
-    (omnigent-conversation--snapshot
-     200
-     '((title . "Test session")
-       (workspace . "/srv/project/")
-       (harness . "codex-native")
-       (llm_model . "model-a")
-       (reasoning_effort . "high")
-       (labels
-        . ((omnigent.codex_native.approval_mode . "read-only")))
-       (last_total_tokens . 100)
-       (context_window . 1000)
-       (items . [])
-       (pending_inputs . [])
-       (pending_elicitations . [])))
-    (should
-     (equal
-      header-line-format
-      " project | model-a | high | read-only | 100 / 1k (10%%)"))
-    (omnigent-conversation--event
-     "session.model" '((model . "model-b")))
-    (omnigent-conversation--event
-     "session.reasoning_effort" '((reasoning_effort . "low")))
-    (omnigent-conversation--event
-     "session.codex_approval_mode" '((approval_mode . "full-access")))
-    (omnigent-conversation--event
-     "session.usage" '((context_tokens . 250)))
-    (should
-     (equal
-      header-line-format
-      " project | model-b | low | full-access | 250 / 1k (25%%)"))
+    (let ((omnigent-host-address-function
+           (lambda (context)
+             (should (equal (alist-get 'host_id context) "runner-id"))
+             "runner.example")))
+      (omnigent-conversation--snapshot
+       200
+       '((title . "Test session")
+         (workspace . "/srv/project/")
+         (host_id . "runner-id")
+         (harness . "codex-native")
+         (llm_model . "model-a")
+         (reasoning_effort . "high")
+         (labels
+          . ((omnigent.codex_native.approval_mode . "read-only")))
+         (last_total_tokens . 100)
+         (context_window . 1000)
+         (items . [])
+         (pending_inputs . [])
+         (pending_elicitations . [])))
+      (should
+       (equal
+        header-line-format
+        " project [runner.example] | model-a | high | read-only | 100 / 1k (10%%)"))
+      (omnigent-conversation--event
+       "session.model" '((model . "model-b")))
+      (omnigent-conversation--event
+       "session.reasoning_effort" '((reasoning_effort . "low")))
+      (omnigent-conversation--event
+       "session.codex_approval_mode"
+       '((approval_mode . "full-access")))
+      (omnigent-conversation--event
+       "session.usage" '((context_tokens . 250)))
+      (should
+       (equal
+        header-line-format
+        " project [runner.example] | model-b | low | full-access | 250 / 1k (25%%)")))
     (omnigent-conversation--event
      "response.completed"
      '((response
@@ -794,7 +802,8 @@
        (pending_inputs . [])
        (pending_elicitations . [])))
     (should buffer-read-only)
-    (should (string-prefix-p " unknown [R] |" header-line-format))
+    (should
+     (string-prefix-p " unknown [unknown] |" header-line-format))
     (should-error (insert "more") :type 'buffer-read-only)
     (should-error (omnigent-conversation-send) :type 'user-error)
     (should-error (omnigent-conversation-interrupt) :type 'user-error)
@@ -807,7 +816,8 @@
        (pending_inputs . [])
        (pending_elicitations . [])))
     (should-not buffer-read-only)
-    (should (string-prefix-p " unknown [E] |" header-line-format))
+    (should
+     (string-prefix-p " unknown [unknown] |" header-line-format))
     (should
      (equal
       (buffer-substring-no-properties
@@ -819,7 +829,8 @@
        (items . [])
        (pending_inputs . [])
        (pending_elicitations . [])))
-    (should (string-prefix-p " unknown [M] |" header-line-format))))
+    (should
+     (string-prefix-p " unknown [unknown] |" header-line-format))))
 
 (ert-deftest
     omnigent-conversation-transcript-stream-preserves-composer-and-fold
