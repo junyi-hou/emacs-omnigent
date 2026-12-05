@@ -998,7 +998,7 @@
       (should (= (length (split-string bounded "\n")) 801)))))
 
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
-  "Render concise headings for Pi tool names bash, read, and edit."
+  "Group Pi tool calls and preserve their independently expanded bodies."
   (omnigent-conversation-test--buffer
     (dolist (tool
              '(("bash" . "{\"command\":\"ls -la\"}")
@@ -1024,12 +1024,49 @@
            (call_id
             . ,(concat "c-" (car tool)))
            (output . "done"))))))
-    (let ((text (buffer-string)))
-      (should (string-match-p "ls -la" text))
-      (should (string-search "```sh\nls -la\n```" text))
-      (should (string-match-p "edit src/a.el" text))
-      (should (string-match-p "read src/a.el" text))
-      (should (= 3 (how-many "▶ " (point-min) (point-max)))))))
+    (goto-char (point-min))
+    (should (looking-at "▶ Ran 1 command, Read 1 file, Made 1 edit"))
+    (search-forward "ls -la")
+    (should (invisible-p (match-beginning 0)))
+    (goto-char (point-min))
+    (omnigent-conversation-fold-at-point t)
+    (search-forward "ls -la")
+    (goto-char (match-beginning 0))
+    (should-not (invisible-p (point)))
+    (omnigent-conversation-fold-at-point t)
+    (search-forward "ls -la")
+    (should-not (invisible-p (match-beginning 0)))
+    (goto-char (point-min))
+    (omnigent-conversation-fold-at-point nil)
+    (search-forward "ls -la")
+    (should (invisible-p (match-beginning 0)))
+    (goto-char (point-min))
+    (omnigent-conversation-fold-at-point t)
+    (search-forward
+     "```sh
+ls -la
+```")
+    (should-not (invisible-p (match-beginning 0)))
+    (should (string-match-p "edit src/a.el" (buffer-string)))
+    (should (string-match-p "read src/a.el" (buffer-string)))
+    (omnigent-conversation--event
+     "response.output_item.added"
+     '((item
+        .
+        ((id . "next-call")
+         (type . "function_call")
+         (call_id . "next")
+         (name . "bash")
+         (arguments . "{\"command\":\"pwd\"}")))))
+    (goto-char (point-min))
+    (should (looking-at "▼ Ran 2 commands, Read 1 file, Made 1 edit"))
+    (search-forward
+     "```sh
+ls -la
+```")
+    (should-not (invisible-p (match-beginning 0)))
+    (search-forward "pwd")
+    (should-not (invisible-p (match-beginning 0)))))
 
 (ert-deftest omnigent-conversation-tool-heading-precedence ()
   "Prefer descriptions, then MCP summaries, then generic headings."

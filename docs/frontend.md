@@ -183,16 +183,20 @@ is needed.
 
 Group assistant messages that share a `response_id` in one block.  Place the block at
 the first message and display the messages in transcript order. An assistant message
-without a response ID has its own block. Tool calls and user messages keep their own
-blocks.
+without a response ID has its own block.
 
-Separate blocks with a blank line. Use distinct headings and faces for error and
-elicitation blocks, without literal borders. A fold has a `▶` or `▼` header followed by
-its body. Bodies are flush left in v1. Reasoning and tool folds start collapsed; only
-the user changes their fold state. Use the `invisible` text property for folded bodies
-and reapply it when streamed text is appended. Use the smallest folding implementation
-that works, following agent-shell's approach. Show running, done, or failed in the tool
-header. No nested folds or isearch fold integration in v1.
+Group consecutive tool calls under a summary such as `Ran 2 commands, Read 1
+file`.  Opening the group shows the individual call folds in transcript
+order. A call keeps its fold state when the group closes.
+
+Separate blocks with a blank line. Use distinct headings and faces for error
+and elicitation blocks, without literal borders. A fold has a `▶` or `▼`
+header followed by its body. Bodies are flush left. Reasoning, tool groups,
+and individual calls start collapsed. Only the user changes their fold
+state. Use the `invisible` text property for folded bodies and reapply it when
+streamed text is appended. Use the smallest folding implementation that works,
+following agent-shell's approach. Show running, done, or failed in the tool
+header. Incremental search uses its default fold behavior.
 
 Bound tool output for display: lines longer than 32,768 characters retain 200
 characters at each end and show the omitted count. Outputs longer than 1,000
@@ -265,8 +269,8 @@ Updates can target any existing item, including an earlier message. Compare
 rendering inputs for each block. An update to any message in a grouped reply
 can change that reply's block. Replace the affected block at its existing
 position. Function-call rendering inputs include the output matched by call
-ID, so late tool output updates its earlier call block. Fold changes also
-affect only their block.
+ID, so late tool output updates its earlier call block. Opening or closing a
+tool group changes the visibility of its calls.
 
 The conversation layer decides whether to accept an event. Committed items
 reject added-item events and text deltas. A later final full item or snapshot
