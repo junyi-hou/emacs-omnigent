@@ -1115,7 +1115,17 @@
    (equal
     (omnigent-conversation--unwrap-shell-command
      "/bin/zsh -lc \"echo \\\"\"'foo\"")
-    "echo \\\"\"'foo")))
+    "echo \\\"\"'foo"))
+  (should
+   (equal
+    (omnigent-conversation--unwrap-shell-command
+     "/bin/zsh -lc \"python3 - <<'PY'\nprint(\\\"<\"'!doctype")
+    "/bin/zsh -lc \"python3 - <<'PY'\nprint(\\\"<\"'!doctype"))
+  (should
+   (equal
+    (omnigent-conversation--unwrap-shell-command
+     "/bin/zsh -lc \"python3 - <<'PY'\nprint(\\\"<\"'!doctype\nPY'")
+    "python3 - <<'PY'\nprint(\\\"<!doctype\nPY")))
 
 (ert-deftest
     omnigent-conversation-inline-forms-survive-output-and-failure

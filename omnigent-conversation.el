@@ -1685,11 +1685,25 @@ Signal an error if point is not in a foldable block."
 
 (defun omnigent-conversation--unwrap-shell-command (command)
   "Return COMMAND without its /bin/sh and -lc wrapper."
-  (if (string-match
+  (let
+      ((quoted-segment
+        "\\(?:'[^']*'\\|\"\\(?:[^\"\\\\]\\|\\\\\\(?:.\\|\n\\)\\)*\"\\)"))
+    (cond
+     ((string-match
        "\\`/bin/[^/]+sh -lc \\(['\"]\\)\\(\\(?:.\\|\n\\)*\\)\\1\\'"
        command)
-      (match-string 2 command)
-    command))
+      (match-string 2 command))
+     ((string-match
+       (concat
+        "\\`/bin/[^/]+sh -lc \\(" quoted-segment "+\\)\\'")
+       command)
+      (replace-regexp-in-string quoted-segment
+                                (lambda (segment)
+                                  (substring segment 1 -1))
+                                (match-string 1 command)
+                                t t))
+     (t
+      command))))
 
 (defun omnigent-conversation--tool-shell (id item outputs)
   "Render shell ITEM and OUTPUTS for ID."
