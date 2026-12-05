@@ -74,13 +74,18 @@ omitted title lets the server derive one.
 #### Execution host and workspace
 
 When the draft omits `host_type`, the server uses `"external"`.
-Creating from a session row with a host ID and workspace starts a new
-runner on that host in the same workspace. This also applies to an
-existing managed sandbox. If the row lacks the host or workspace,
-fetch the current session details. Quick creation from a row or file
-uses that workspace in place.  The creation menu lets the user request
-a worktree. If the configured host type is `"managed"`, the menu
-starts with a managed sandbox draft and skips the row location.
+For quick creation from a session row, list worktrees for the selected
+workspace with `GET /v1/hosts/{id}/worktrees?path=...`. Start a new
+runner on the same host in the checkout on the `main` branch. Stop
+with an error if the host cannot list the worktrees or none is on
+`main`.  Quick creation from a file uses its workspace in place.
+
+The creation menu starts with the selected session's workspace on that
+host, including an existing managed sandbox. The menu lets the user
+request a worktree. If the configured host type is `"managed"`, the
+menu starts with a managed sandbox draft and skips the row
+location. If the row lacks the host or workspace and creation needs
+the row location, fetch the current session details.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point

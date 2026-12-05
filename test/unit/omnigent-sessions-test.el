@@ -500,7 +500,7 @@
         (should-not (assoc "project_id" payload))))))
 
 (ert-deftest omnigent-sessions-create-from-linked-pr-workspace ()
-  "Reuse the workspace and exclude source PRs on the new session."
+  "Use the main checkout even when the source has linked PRs."
   (let ((omnigent-session-default-host-type "external")
         (omnigent-session-default-host nil)
         (omnigent-session-default-workspace nil)
@@ -512,6 +512,9 @@
             (workspace . "/pr-checkout")
             (project_id . "project")
             (pull_request (url . "https://example.com/pr/42")))))
+        (worktrees
+         [((path . "/pr-checkout") (branch . "feature") (is_main . t))
+          ((path . "/main-checkout") (branch . "main"))])
         (status 201)
         payload
         unlinks)
@@ -527,22 +530,30 @@
               ((symbol-function 'omnigent-sessions--created) #'ignore)
               ((symbol-function 'omnigent-transport--request)
                (lambda (id method path callback &optional data)
-                 (if (equal method "POST")
-                     (progn
-                       (should (equal path "/v1/sessions"))
-                       (setq payload data)
-                       (funcall callback status '((id . "new"))))
-                   (should (equal method "DELETE"))
-                   (should (equal id "new"))
-                   (push path unlinks)
-                   (funcall callback 200 nil)))))
+                 (pcase method
+                   ("GET"
+                    (should
+                     (equal
+                      path
+                      "/v1/hosts/host/worktrees?path=%2Fpr-checkout"))
+                    (funcall callback
+                             200
+                             (list (cons 'data worktrees))))
+                   ("POST"
+                    (should (equal path "/v1/sessions"))
+                    (setq payload data)
+                    (funcall callback status '((id . "new"))))
+                   ("DELETE"
+                    (should (equal id "new"))
+                    (push path unlinks)
+                    (funcall callback 200 nil))))))
       (with-temp-buffer
         (setq major-mode 'omnigent-session-mode)
         (insert (propertize "Source" 'omnigent-session-id "source"))
         (goto-char (point-min))
         (omnigent-sessions-create)
         (should
-         (equal (cdr (assoc "workspace" payload)) "/pr-checkout"))
+         (equal (cdr (assoc "workspace" payload)) "/main-checkout"))
         (should (equal (cdr (assoc "project_id" payload)) "project"))
         (should-not (assoc "excluded_pull_requests" payload))
         (should
@@ -554,7 +565,12 @@
          unlinks nil
          status 500)
         (omnigent-sessions-create)
-        (should-not unlinks)))))
+        (should-not unlinks)
+        (setq
+         payload nil
+         worktrees [])
+        (omnigent-sessions-create)
+        (should-not payload)))))
 
 (ert-deftest omnigent-sessions-create-from-file-uses-buffer-workspace
     ()
@@ -2682,7 +2698,7 @@
         (alist-get 'archived (omnigent-sessions-row "child")))))))
 
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
-  "Reuse the row for quick creation and honor the managed default in the menu."
+  "Use the main checkout and honor the managed default in the menu."
   (let ((omnigent-sessions
          '(((id . "external")
             (host_id . "remote-host")
@@ -2725,6 +2741,13 @@
                                 .
                                 [((id . "agent")
                                   (name . "Agent"))]))))
+                   (`("GET" ,(pred (string-match-p "/worktrees?")))
+                    (funcall callback
+                             200
+                             '((data
+                                .
+                                [((branch . "main")
+                                  (path . "/main"))]))))
                    ('("GET" "/v1/info") (funcall callback 200 nil))
                    ('("POST" "/v1/sessions") (setq payload data))
                    (_ (ert-fail (list method path)))))))
@@ -2750,10 +2773,7 @@
              (equal
               (cdr (assoc "host_id" payload))
               (alist-get 'host_id location)))
-            (should
-             (equal
-              (cdr (assoc "workspace" payload))
-              (alist-get 'workspace location)))
+            (should (equal (cdr (assoc "workspace" payload)) "/main"))
             (should-not (assoc "runner_id" payload))
             (should-not (assoc "git" payload))
             (should-not (assoc "sandbox_profile_id" payload))

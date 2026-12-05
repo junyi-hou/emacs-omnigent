@@ -191,7 +191,19 @@
                     (omnigent-integration--wait
                      (lambda ()
                        (omnigent-integration--session-row id))))
-                   (omnigent-sessions-create))
+                   (let ((omnigent-session-default-host-type
+                          "external"))
+                     (cl-letf (((symbol-function
+                                 'omnigent--create-menu)
+                                #'ignore))
+                       (omnigent-sessions-create '(4))
+                       (omnigent-integration--wait
+                        (lambda ()
+                          (equal
+                           (alist-get
+                            'workspace (cdr omnigent--create-draft))
+                           workspace))))
+                     (omnigent--create-submit)))
                  (omnigent-integration--wait (lambda () created))
                  (let ((session
                         (omnigent-integration--get-json

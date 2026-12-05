@@ -111,9 +111,42 @@
            (progn
              (omnigent-integration--stub-gh run)
              (omnigent-connect omnigent-server-url)
-             (let* ((source
-                     (omnigent-integration--mock-session
-                      run "Source PR"))
+             (let* ((root (omnigent-integration-run-root run))
+                    (main (expand-file-name "main-checkout" root))
+                    (feature
+                     (expand-file-name "feature-checkout" root))
+                    (source
+                     (progn
+                       (make-directory main)
+                       (let ((default-directory
+                              (file-name-as-directory main)))
+                         (dolist (args
+                                  `(("init" "-b" "main")
+                                    ("-c"
+                                     "user.name=Test"
+                                     "-c"
+                                     "user.email=test@example.com"
+                                     "-c"
+                                     "commit.gpgsign=false"
+                                     "commit"
+                                     "--allow-empty"
+                                     "-m"
+                                     "Initial commit")
+                                    ("worktree"
+                                     "add"
+                                     "-b"
+                                     "feature"
+                                     ,feature)))
+                           (should
+                            (zerop
+                             (apply #'process-file
+                                    "git"
+                                    nil
+                                    nil
+                                    nil
+                                    args)))))
+                       (omnigent-integration--mock-session
+                        run "Source PR" nil feature)))
                     (session
                      (omnigent-integration--get-json
                       (omnigent-transport--session-path source)))
@@ -122,7 +155,7 @@
                     (omnigent-session-agent-overrides
                      '(("codex-native-ui" .
                         ((model_override . "mock-model")
-                         (title . "Same workspace")))))
+                         (title . "Main checkout")))))
                     (omnigent-sessions-open-hook
                      (list
                       (lambda (row)
@@ -153,8 +186,8 @@
                  (omnigent-sessions-create))
                (omnigent-integration--wait (lambda () created))
                (should
-                (equal
-                 (alist-get 'workspace session)
+                (file-equal-p
+                 main
                  (alist-get
                   'workspace
                   (omnigent-integration--get-json
