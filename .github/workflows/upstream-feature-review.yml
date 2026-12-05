@@ -62,8 +62,11 @@ jobs:
         id: claude_review
         uses: anthropics/claude-code-action@v1
         env:
-          ANTHROPIC_BASE_URL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && 'https://openrouter.ai/api' || '' }}
-          ANTHROPIC_MODEL: ${{ vars.UPSTREAM_REVIEW_MODEL || (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' || 'anthropic/claude-sonnet-4.6') }}
+          ANTHROPIC_BASE_URL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' &&
+            'https://openrouter.ai/api' || '' }}
+          ANTHROPIC_MODEL: ${{ vars.UPSTREAM_REVIEW_MODEL ||
+            (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' ||
+            'anthropic/claude-sonnet-5.5') }}
         with:
           anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.OPENROUTER_API_KEY || '' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -169,8 +172,11 @@ jobs:
         if: steps.approval.outputs.approved == 'true'
         uses: anthropics/claude-code-action@v1
         env:
-          ANTHROPIC_BASE_URL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && 'https://openrouter.ai/api' || '' }}
-          ANTHROPIC_MODEL: ${{ vars.IMPLEMENTATION_MODEL || (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' || 'anthropic/claude-sonnet-4.6') }}
+          ANTHROPIC_BASE_URL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' &&
+            'https://openrouter.ai/api' || '' }}
+          ANTHROPIC_MODEL: ${{ vars.IMPLEMENTATION_MODEL ||
+            (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' ||
+            'anthropic/claude-sonnet-5.5') }}
         with:
           anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.OPENROUTER_API_KEY || '' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

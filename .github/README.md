@@ -29,7 +29,7 @@ the Actions run summary. A maintainer can file a proposal and use
 | `IMPLEMENTATION_MODEL` | Model for `/implement`. |
 
 With OpenRouter, use a full OpenRouter model ID. Both jobs default to
-`anthropic/claude-sonnet-4.6`. With OAuth, use a Claude Code model name or
+`anthropic/claude-sonnet-5.5`. With OAuth, use a Claude Code model name or
 alias. Both jobs default to `sonnet`.
 
 ## Run and review a scan
