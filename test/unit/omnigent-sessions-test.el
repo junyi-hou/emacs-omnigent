@@ -500,7 +500,7 @@
         (should-not (assoc "project_id" payload))))))
 
 (ert-deftest omnigent-sessions-create-from-linked-pr-workspace ()
-  "Use the main checkout even when the source has linked PRs."
+  "Reuse the workspace and exclude source PRs on the new session."
   (let ((omnigent-session-default-host-type "external")
         (omnigent-session-default-host nil)
         (omnigent-session-default-workspace nil)
@@ -512,9 +512,6 @@
             (workspace . "/pr-checkout")
             (project_id . "project")
             (pull_request (url . "https://example.com/pr/42")))))
-        (worktrees
-         [((path . "/pr-checkout") (branch . "feature") (is_main . t))
-          ((path . "/main-checkout") (branch . "main"))])
         (status 201)
         payload
         unlinks)
@@ -530,30 +527,22 @@
               ((symbol-function 'omnigent-sessions--created) #'ignore)
               ((symbol-function 'omnigent-transport--request)
                (lambda (id method path callback &optional data)
-                 (pcase method
-                   ("GET"
-                    (should
-                     (equal
-                      path
-                      "/v1/hosts/host/worktrees?path=%2Fpr-checkout"))
-                    (funcall callback
-                             200
-                             (list (cons 'data worktrees))))
-                   ("POST"
-                    (should (equal path "/v1/sessions"))
-                    (setq payload data)
-                    (funcall callback status '((id . "new"))))
-                   ("DELETE"
-                    (should (equal id "new"))
-                    (push path unlinks)
-                    (funcall callback 200 nil))))))
+                 (if (equal method "POST")
+                     (progn
+                       (should (equal path "/v1/sessions"))
+                       (setq payload data)
+                       (funcall callback status '((id . "new"))))
+                   (should (equal method "DELETE"))
+                   (should (equal id "new"))
+                   (push path unlinks)
+                   (funcall callback 200 nil)))))
       (with-temp-buffer
         (setq major-mode 'omnigent-session-mode)
         (insert (propertize "Source" 'omnigent-session-id "source"))
         (goto-char (point-min))
         (omnigent-sessions-create)
         (should
-         (equal (cdr (assoc "workspace" payload)) "/main-checkout"))
+         (equal (cdr (assoc "workspace" payload)) "/pr-checkout"))
         (should (equal (cdr (assoc "project_id" payload)) "project"))
         (should-not (assoc "excluded_pull_requests" payload))
         (should
@@ -565,12 +554,7 @@
          unlinks nil
          status 500)
         (omnigent-sessions-create)
-        (should-not unlinks)
-        (setq
-         payload nil
-         worktrees [])
-        (omnigent-sessions-create)
-        (should-not payload)))))
+        (should-not unlinks)))))
 
 (ert-deftest omnigent-sessions-create-from-file-uses-buffer-workspace
     ()
@@ -647,78 +631,18 @@
            :type 'user-error)
           (should-not submitted))))))
 
-(ert-deftest omnigent-sessions-create-from-conversation-uses-main ()
-  "Use the source checkout's main worktree with or without location defaults."
-  (let ((omnigent-session-default-host-type "external")
-        (omnigent-session-default-host nil)
-        (omnigent-session-default-workspace nil)
-        (status 200)
-        (workspace "/feature")
-        lookup
-        payload)
-    (cl-letf
-        (((symbol-function 'omnigent-sessions--read-agent)
-          (lambda (_generation callback &rest _)
-            (funcall callback '((id . "agent")))))
-         ((symbol-function 'omnigent-transport-request)
-          (lambda (method path callback &optional data)
-            (pcase method
-              ("GET"
-               (setq lookup path)
-               (funcall
-                callback
-                status
-                (if (= status 200)
-                    '((data . [((branch . "main") (path . "/main"))]))
-                  '((detail
-                     .
-                     "worktree listing failed: not a git repository: /feature")))))
-              ("POST" (setq payload data))))))
-      (with-temp-buffer
-        (setq
-         major-mode 'omnigent-conversation-mode
-         omnigent-conversation-session-id "source"
-         omnigent-conversation-host-id "host"
-         omnigent-conversation-header-data (list (cons 'workspace workspace)))
-        (omnigent-sessions-create)
-        (should
-         (equal lookup "/v1/hosts/host/worktrees?path=%2Ffeature"))
-        (should (equal (cdr (assoc "workspace" payload)) "/main"))
-        (setq status 400)
-        (omnigent-sessions-create)
-        (should (equal (cdr (assoc "workspace" payload)) workspace))
-        (setq
-         lookup nil
-         status 200
-         omnigent-session-default-host "configured-host"
-         omnigent-session-default-workspace "/configured")
-        (omnigent-sessions-create)
-        (should
-         (equal lookup "/v1/hosts/host/worktrees?path=%2Ffeature"))
-        (should (equal (cdr (assoc "workspace" payload)) "/main"))))))
-
-
 (ert-deftest omnigent-sessions-create-prefix-uses-same-defaults ()
   "Use the same draft for quick creation and the menu."
   (let ((omnigent-session-default-agent "configured")
         quick
         menu)
-    (cl-letf
-        (((symbol-function 'omnigent--create-resolve)
-          (lambda (draft &optional session menu)
-            (should-not session)
-            (should menu)
-            (setq quick draft)))
-         ((symbol-function 'omnigent-transport-request)
-          (lambda (_method _path callback &optional _data)
-            (funcall
-             callback
-             400
-             '((detail
-                .
-                "worktree listing failed: not a git repository: /repo")))))
-         ((symbol-function 'omnigent--create-menu)
-          (lambda () (setq menu omnigent--create-draft))))
+    (cl-letf (((symbol-function 'omnigent--create-resolve)
+               (lambda (draft &optional session menu)
+                 (should-not session)
+                 (should menu)
+                 (setq quick draft)))
+              ((symbol-function 'omnigent--create-menu)
+               (lambda () (setq menu omnigent--create-draft))))
       (with-temp-buffer
         (setq
          major-mode 'omnigent-conversation-mode
@@ -2758,7 +2682,7 @@
         (alist-get 'archived (omnigent-sessions-row "child")))))))
 
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
-  "Use the main checkout and honor the managed default in the menu."
+  "Reuse the row for quick creation and honor the managed default in the menu."
   (let ((omnigent-sessions
          '(((id . "external")
             (host_id . "remote-host")
@@ -2801,13 +2725,6 @@
                                 .
                                 [((id . "agent")
                                   (name . "Agent"))]))))
-                   (`("GET" ,(pred (string-match-p "/worktrees?")))
-                    (funcall callback
-                             200
-                             '((data
-                                .
-                                [((branch . "main")
-                                  (path . "/main"))]))))
                    ('("GET" "/v1/info") (funcall callback 200 nil))
                    ('("POST" "/v1/sessions") (setq payload data))
                    (_ (ert-fail (list method path)))))))
@@ -2833,7 +2750,10 @@
              (equal
               (cdr (assoc "host_id" payload))
               (alist-get 'host_id location)))
-            (should (equal (cdr (assoc "workspace" payload)) "/main"))
+            (should
+             (equal
+              (cdr (assoc "workspace" payload))
+              (alist-get 'workspace location)))
             (should-not (assoc "runner_id" payload))
             (should-not (assoc "git" payload))
             (should-not (assoc "sandbox_profile_id" payload))
