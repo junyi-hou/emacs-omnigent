@@ -2,9 +2,10 @@ name: Upstream feature review
 
 on:
   schedule:
-    - cron: '23 16 * * 1'
+    - cron: "0 7 * * 6"
+      timezone: "America/Los_Angeles"
   issue_comment:
-    types: [created]
+    types: [ created ]
   workflow_dispatch:
     inputs:
       from_tag:
@@ -25,6 +26,10 @@ jobs:
     if: github.event_name != 'issue_comment'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      from_tag: ${{ steps.sources.outputs.from_tag }}
+      through_tag: ${{ steps.sources.outputs.through_tag }}
+      publishable: ${{ steps.preview.outputs.publishable }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,15 +73,14 @@ jobs:
             (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' ||
             'anthropic/claude-sonnet-5.5') }}
         with:
-          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.OPENROUTER_API_KEY || '' }}
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' &&
+            secrets.OPENROUTER_API_KEY || '' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           claude_args: >-
-            --permission-mode default
-            --tools Read,Glob,Grep
-            --strict-mcp-config
-            --allowedTools Read,Glob,Grep
-            --json-schema '{"type":"object","properties":{"report":{"type":"string"}},"required":["report"],"additionalProperties":false}'
+            --permission-mode default --tools Read,Glob,Grep --strict-mcp-config
+            --allowedTools Read,Glob,Grep --json-schema
+            '{"type":"object","properties":{"report":{"type":"string"},"coverage_complete":{"type":"boolean"},"issues":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["key","title","body"],"additionalProperties":false}}},"required":["report","coverage_complete","issues"],"additionalProperties":false}'
           prompt: |
             Review upstream Omnigent releases for features that emacs-omnigent
             could support. Review the range from ${{ steps.sources.outputs.from_tag }}
@@ -101,36 +105,70 @@ jobs:
             State which dependencies you verified and which remain open.
             A UI release date does not establish a minimum server version.
 
-            Return a Markdown report in the report field with these sections:
-            - Coverage. List reviewed releases, source links, and any gaps.
-            - Proposed issues. For each distinct gap, give a title phrased as a
-              user action, the upstream release and change link, current Emacs
-              behavior with local evidence, one observable acceptance criterion,
-              server dependencies, related issues, and a triage recommendation.
-              Use Small for a well-defined change with understood dependencies.
-              Use Needs design when a maintainer must choose a design.
-              Use Verify first when evidence or compatibility is uncertain.
-            - Skipped or already covered. Give a reason for each plausible
-              candidate you skipped, such as an existing equivalent, duplicate,
-              desktop-only behavior, or a server change the client gets as is.
+            Put release coverage and skipped candidates in the Markdown
+            report field. Set coverage_complete to false if any release lacks
+            source material needed for a reliable review.
 
-            Review and report only. Do not modify files or publish anything.
+            Return each publishable proposal in issues. Use a stable key such
+            as upstream PR number plus capability slug. Use a concise title
+            and a Markdown issue body with the upstream release and link,
+            current Emacs behavior with local evidence, an acceptance
+            criterion, server dependencies, and triage. Return an empty
+            issues array if there are no distinct gaps. Review and report
+            only. Do not modify files or publish anything.
 
-      - name: Add report to the run summary
+      - name: Add report and exact issue drafts to the run summary
+        id: preview
         if: steps.sources.outputs.through_tag != ''
         env:
-          THROUGH_TAG: ${{ steps.sources.outputs.through_tag }}
           REVIEW_RESULT: ${{ steps.claude_review.outputs.structured_output }}
         run: |
-          jq -er '.report | strings | select(length > 0)' <<< "$REVIEW_RESULT" >> "$GITHUB_STEP_SUMMARY"
-          printf '\n\nAfter reviewing coverage, set `UPSTREAM_LAST_REVIEWED_TAG` to `%s`.\n' \
-            "$THROUGH_TAG" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/publish-upstream-review.py preview "$RUNNER_TEMP/review.json"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.preview.outputs.publishable == 'true'
+        with:
+          name: upstream-review-drafts
+          path: ${{ runner.temp }}/review.json
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: review
+    if: needs.review.outputs.publishable == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ github.event_name == 'workflow_dispatch' &&
+      'upstream-review-manual' || 'upstream-review-scheduled' }}
+    concurrency:
+      group: upstream-review-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-review-drafts
+          path: ${{ runner.temp }}
+
+      - name: Publish issue drafts and save the reviewed tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REVIEW_TAG_UPDATE_TOKEN: ${{ secrets.UPSTREAM_REVIEW_TAG_UPDATE_TOKEN }}
+          FROM_TAG: ${{ needs.review.outputs.from_tag }}
+          THROUGH_TAG: ${{ needs.review.outputs.through_tag }}
+        run: |
+          python3 .github/scripts/publish-upstream-review.py publish "$RUNNER_TEMP/review.json"
 
   implement:
     if: >-
-      github.event_name == 'issue_comment' &&
-      !github.event.issue.pull_request &&
-      github.event.issue.state == 'open' &&
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request
+      && github.event.issue.state == 'open' &&
       startsWith(github.event.comment.body, '/implement') &&
       github.event.comment.user.type == 'User'
     concurrency:
@@ -178,14 +216,14 @@ jobs:
             (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'sonnet' ||
             'anthropic/claude-sonnet-5.5') }}
         with:
-          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.OPENROUTER_API_KEY || '' }}
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' &&
+            secrets.OPENROUTER_API_KEY || '' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           claude_args: >-
-            --permission-mode default
-            --tools Read,Glob,Grep,Edit,Write,Bash
-            --strict-mcp-config
-            --allowedTools 'Read,Glob,Grep,Edit,Write,Bash(make format),Bash(make unit-test)'
+            --permission-mode default --tools Read,Glob,Grep,Edit,Write,Bash
+            --strict-mcp-config --allowedTools
+            'Read,Glob,Grep,Edit,Write,Bash(make format),Bash(make unit-test)'
           prompt: |
             Read implementation-issue.json in RUNNER_TEMP. A maintainer
             approved implementation of the feature described there.
