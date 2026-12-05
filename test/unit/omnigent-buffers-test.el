@@ -974,7 +974,9 @@
          (output . "workspace")))))
     (should (= (how-many "▶ \uf14a shell" (point-min) (point-max)) 1))
     (should (string-match-p "\uf14a shell pwd" (buffer-string)))
-    (should (string-match-p "Output:\nworkspace" (buffer-string)))
+    (should
+     (string-match-p
+      "Arguments:\npwd\n\nOutput:\nworkspace" (buffer-string)))
     (let* ((line (make-string 33000 ?x))
            (text
             (mapconcat #'identity (cons line (make-list 1100 "short"))
@@ -1013,6 +1015,9 @@
            (output . "done"))))))
     (let ((text (buffer-string)))
       (should (string-match-p "ls -la" text))
+      (should
+       (string-search
+        "Arguments:\n{\n  \"command\": \"ls -la\"\n}" text))
       (should (string-match-p "edit src/a.el" text))
       (should (string-match-p "read src/a.el" text))
       (should (= 3 (how-many "▶ " (point-min) (point-max)))))))

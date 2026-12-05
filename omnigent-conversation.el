@@ -7,6 +7,7 @@
 
 (require 'cl-lib)
 (require 'comint)
+(require 'json)
 (require 'wid-edit)
 (require 'markdown-mode)
 (require 'subr-x)
@@ -1513,8 +1514,21 @@ Signal an error if point is not in a foldable block."
 (defun omnigent-conversation--tool-render (id item outputs command)
   "Render tool ITEM and OUTPUTS for ID with optional COMMAND heading."
   (let* ((output (gethash (alist-get 'call_id item) outputs))
-         (args
-          (omnigent-conversation--string (alist-get 'arguments item)))
+         (arguments (alist-get 'arguments item))
+         (args (omnigent-conversation--string arguments))
+         (body-args
+          (if (stringp arguments)
+              (condition-case nil
+                  (progn
+                    (json-parse-string arguments)
+                    (with-temp-buffer
+                      (insert (string-trim arguments))
+                      (let ((json-encoding-default-indentation "  "))
+                        (json-pretty-print (point-min) (point-max)))
+                      (buffer-string)))
+                (json-error
+                 args))
+            args))
          (status
           (cond
            ((or (eq (alist-get 'is_error output) t)
@@ -1538,7 +1552,7 @@ Signal an error if point is not in a foldable block."
         "\n" " " (or command (concat name " " args)))
        80 nil nil "…"))
      (concat
-      "Arguments:\n" args "\n\nOutput:\n"
+      "Arguments:\n" body-args "\n\nOutput:\n"
       (omnigent-conversation--bounded-output
        (omnigent-conversation--string
         (or (alist-get 'output output)
