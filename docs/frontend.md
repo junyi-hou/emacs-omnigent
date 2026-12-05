@@ -175,11 +175,16 @@ is needed.
 | Item | Presentation |
 |------|--------------|
 | User message | `You:` label, Markdown when ready, no fold. |
-| Assistant message | Agent name label, plain text while streaming, Markdown when ready, no fold. |
+| Assistant message | Agent name label, plain text while streaming, Markdown when ready, no fold. Group messages by response ID as described below. |
 | Reasoning | Foldable `Thinking` block with reasoning text. |
 | Function call | Foldable block with tool name, argument summary, and status in the header; full arguments and output in the body. |
 | Function call output | Merge into its function-call block. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
+
+Group assistant messages that share a `response_id` in one block.  Place the block at
+the first message and display the messages in transcript order. An assistant message
+without a response ID has its own block. Tool calls and user messages keep their own
+blocks.
 
 Separate blocks with a blank line. Use distinct headings and faces for error and
 elicitation blocks, without literal borders. A fold has a `▶` or `▼` header followed by
@@ -187,7 +192,7 @@ its body. Bodies are flush left in v1. Reasoning and tool folds start collapsed;
 the user changes their fold state. Use the `invisible` text property for folded bodies
 and reapply it when streamed text is appended. Use the smallest folding implementation
 that works, following agent-shell's approach. Show running, done, or failed in the tool
-header. No groups, nested folds, or isearch fold integration in v1.
+header. No nested folds or isearch fold integration in v1.
 
 Bound tool output for display: lines longer than 32,768 characters retain 200
 characters at each end and show the omitted count. Outputs longer than 1,000
@@ -247,18 +252,21 @@ transcript updates without forced recentering.
 
 Keep unchanged transcript blocks in the buffer, including their display
 properties. Append new blocks and replace only blocks whose rendering inputs
-change. Track boundary markers and rendering inputs by item ID. Reconcile
-snapshot removals and ordering against the server state. This strategy applies
-to both stream updates and snapshots. The first snapshot in an empty buffer
-inserts all blocks; later snapshots preserve unchanged blocks. A stream update
-can replace the current block without rebuilding the full transcript. Stream
-updates remain batched at 50 ms intervals while a response is active.
+change. Track boundary markers and rendering inputs by item ID. For a grouped
+reply, use the first message's item ID and include all messages in its
+rendering inputs. Reconcile snapshot removals and ordering against the server
+state.  This strategy applies to both stream updates and snapshots. The first
+snapshot in an empty buffer inserts all blocks; later snapshots preserve
+unchanged blocks. A stream update can replace the current block without
+rebuilding the full transcript. Stream updates remain batched at 50 ms
+intervals while a response is active.
 
 Updates can target any existing item, including an earlier message. Compare
-rendering inputs by item ID rather than assuming that only the last item can
-change. Replace the affected block at its existing position. Function-call
-rendering inputs include the output matched by call ID, so late tool output
-updates its earlier call block. Fold changes also affect only their block.
+rendering inputs for each block. An update to any message in a grouped reply
+can change that reply's block. Replace the affected block at its existing
+position. Function-call rendering inputs include the output matched by call
+ID, so late tool output updates its earlier call block. Fold changes also
+affect only their block.
 
 The conversation layer decides whether to accept an event. Committed items
 reject added-item events and text deltas. A later final full item or snapshot

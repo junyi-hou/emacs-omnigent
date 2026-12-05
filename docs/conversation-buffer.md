@@ -15,10 +15,10 @@ conversation buffer. Submitted messages are read-only.
 
 Facts come from the server API document and the installed server.
 
-- A session snapshot (`GET /v1/sessions/{id}`) returns committed `items` in order. Item
-  types: `message` (user or assistant), `function_call`, `function_call_output`, and
-  `reasoning`. Each item has a stable server `id`. A `function_call` and its
-  `function_call_output` share a `call_id`.
+- The session items endpoint returns committed transcript items in pages. Item
+  types: `message` (user or assistant), `function_call`,
+  `function_call_output`, and `reasoning`. Each item has a stable server
+  `id`. A `function_call` and its `function_call_output` share a `call_id`.
 - The SSE stream (`GET /v1/sessions/{id}/stream`) is a live tail with no replay.
   Relevant events:
   - `response.output_item.added` / `response.output_item.done` with the full item
@@ -67,29 +67,34 @@ Buffer-local state:
   items. Track server identifiers for reconciliation.
 
 The conversation buffer holds the client-side transcript state while it is open. The
-server remains authoritative for persisted session state. Mode activation calls
-`omnigent-transport-start-session-stream` with the buffer-local session ID. The
-transport starts the SSE stream and requests `GET /v1/sessions/{id}` on each stream
-connection or reconnection attempt. The snapshot contains committed `items` and
-`pending_elicitations`. The conversation layer owns reconciliation and deduplication;
-transport forwards parsed data and the snapshot callback. Follow the web frontend's
-approach to reconciling snapshot items and stream events: use item IDs to avoid
-duplicate transcript entries, and reconcile pending inputs with their server IDs. Buffer
-stream events while the snapshot is in flight. After installing the snapshot, discard
-buffered text and reasoning deltas whose overlap with committed text is unknown. Apply
-other buffered events in arrival order. Reconcile full items by ID and update existing
-blocks rather than rendering duplicates. Added items and later deltas cannot change
-committed snapshot or final items. A final full item replaces its partial
-representation. Partial text can remain incomplete until that full item arrives.
-Reconcile elicitation requests and resolutions by elicitation ID.
+server remains authoritative for persisted session state. Mode activation
+calls `omnigent-transport-start-session-stream` with the buffer-local session
+ID. The transport starts the SSE stream and builds a snapshot on each
+connection attempt.  The snapshot contains session metadata, including
+`pending_elicitations`, and committed `items` in chronological order. See the
+[transport design](transport.md#session-stream-a-curl-subprocess) for how the
+transport assembles the snapshot. The conversation layer owns reconciliation
+and deduplication. Follow the web frontend's approach to reconciling snapshot
+items and stream events: use item IDs to avoid duplicate transcript entries,
+and reconcile pending inputs with their server IDs. Buffer stream events while
+the snapshot is in flight. After installing the snapshot, discard buffered
+text and reasoning deltas whose overlap with committed text is unknown. Apply
+other buffered events in arrival order. Reconcile full items by ID and update
+existing blocks rather than rendering duplicates. Added items and later deltas
+cannot change committed snapshot or final items. A final full item replaces
+its partial representation. Partial text can remain incomplete until that full
+item arrives.  Reconcile elicitation requests and resolutions by elicitation
+ID.
 
-Use the official web frontend as a reference for snapshot and stream reconciliation. Do
-not copy a FIFO fallback that can remove an unrelated pending message when replaying an
-event already represented in the snapshot. If the stream or snapshot fails, report the
-error; do not silently present an empty transcript as complete. Follow
-[reconnection.md](reconnection.md) for read-only recovery state and snapshot-failure
-invalidation. A failed snapshot stops recovery until the user closes and reopens the
-conversation; it does not trigger an automatic read retry.
+Use the official web frontend as a reference for snapshot and stream
+reconciliation. Do not copy a FIFO fallback that can remove an unrelated
+pending message when replaying an event already represented in the
+snapshot. If the stream or snapshot fails, report the error; do not silently
+present an empty transcript as complete. Follow
+[reconnection.md](reconnection.md) for read-only recovery state and
+snapshot-failure invalidation. The conversation layer retries temporary
+snapshot failures with capped backoff. If recovery invalidates the buffer, the
+user must close and reopen it to try again.
 
 A snapshot refresh replaces transcript state with server state. The presentation
 layer reconciles that state with existing blocks by item ID. Keep unchanged
@@ -188,17 +193,17 @@ a potentially accepted message automatically.
 - **Refresh and recovery**: the server is the single source of truth. On a
   successful snapshot refresh, replace committed history and pending-input data
   with server state, then reconcile buffered live events. Update displayed
-  transcript blocks by item ID; replacing data state does not require replacing
-  unchanged text. Render snapshot pending inputs with `[queued]` labels in
-  server order. Do not merge unmatched local submission records back into the
-  recovered queue. A previously queued message can appear as committed history
-  or be absent from the recovered state. Full recovery of earlier client state
-  is not required. Preserve composer text across refreshes in an open buffer. If
-  a snapshot fails, retain the visible state and drafts as read-only, stop
-  recovery, and report the error. Ask the user to copy drafts before closing and
-  reopening the conversation to try again. Do not automatically retry the
-  snapshot or apply further live events to the invalid buffer. Reopening a
-  buffer restores only server state, not local drafts.
+  transcript blocks by item ID; replacing data state does not require
+  replacing unchanged text. Render snapshot pending inputs with `[queued]`
+  labels in server order. Do not merge unmatched local submission records back
+  into the recovered queue. A previously queued message can appear as
+  committed history or be absent from the recovered state. Full recovery of
+  earlier client state is not required. Preserve composer text across
+  refreshes in an open buffer.  Keep the visible state and drafts read-only
+  during automatic snapshot retries.  If recovery invalidates the buffer, stop
+  applying live events and report the error. Ask the user to copy drafts
+  before closing and reopening the conversation. Reopening a buffer restores
+  only server state, not local drafts.
 - **Uncertain sends**: keep the composer draft and show a persistent warning that the
   server may have accepted it. Do not automatically resend it. A failed or uncertain
   send must not appear as confirmed queued input.

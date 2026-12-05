@@ -87,6 +87,16 @@ and capped backoff for failed connects. Idle conversations wait for a prompt
 or a manual reconnect. The snapshot callback runs after each connection
 starts. The conversation layer reconciles snapshot items and stream events.
 
+The transport builds the session snapshot in this order:
+
+1. Fetch session metadata with `GET /v1/sessions/{id}?include_items=false`.
+2. If a side chat or subagent has no `host_id`, follow its parent chain with
+   metadata requests. Use the first host ID found. If the lookup fails or finds
+   no host ID, continue with the host unknown.
+3. If the caller requests history, fetch pages from `/v1/sessions/{id}/items`
+   up to `omnigent-transport-history-limit`. Return items in chronological
+   order. If the caller skips history, return an empty items array.
+
 ### Session updates: the session-updates WebSocket
 
 Provide a subscription to `WS /v1/sessions/updates`. The session-management component
