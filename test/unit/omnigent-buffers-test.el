@@ -1520,6 +1520,44 @@ ls -la
         (json-parse-string (json-encode payload) :object-type 'alist)
         '((_meta . ((persist . "always"))) (action . "accept")))))))
 
+(ert-deftest omnigent-conversation-command-remember-approval ()
+  "Send the remember response that matches the server's approval fields."
+  (dolist (case
+           '((nil . ((execpolicy_amendment . ["git" "switch"])))
+             ("fingerprint" .
+              ((remember . t)
+               (request_fingerprint . "fingerprint")))))
+    (omnigent-conversation-test--buffer
+      (omnigent-conversation--event
+       "response.elicitation_request"
+       `((elicitation_id . "command")
+         (params
+          .
+          ((policy_name . "codex_native_command_approval")
+           (execpolicy_amendment . ["git" "switch"]) ,@
+           (when (car case)
+             `((approval_request_fingerprint . ,(car case))))))))
+      (let ((button
+             (cl-find-if
+              (lambda (widget)
+                (string-prefix-p
+                 "Approve and remember"
+                 (widget-get widget :approval-choice)))
+              (seq-filter
+               (lambda (widget) (widget-get widget :approval-choice))
+               omnigent-conversation--widgets)))
+            payload)
+        (should button)
+        (cl-letf (((symbol-function 'omnigent-transport--request)
+                   (lambda (_session _method _path _callback data)
+                     (setq payload data))))
+          (widget-apply button :action))
+        (should
+         (equal
+          (json-parse-string (json-encode payload)
+                             :object-type 'alist)
+          `((content . ,(cdr case)) (action . "accept"))))))))
+
 (ert-deftest omnigent-conversation-legacy-question-uses-question-text
     ()
   "Render legacy questions and send answers under their question text."

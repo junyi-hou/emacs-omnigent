@@ -1018,12 +1018,20 @@ unanswered.  The frontend must use the setter to change this table."
              (format "Always allow commands starting with %s" pattern)
            "Always allow")
          '("_meta" . ((persist . "always")))))
-      (when (and (> (length prefix) 0) fingerprint)
+      (when (and (> (length prefix) 0)
+                 (or fingerprint
+                     (equal
+                      (alist-get 'policy_name params)
+                      "codex_native_command_approval")))
         (list
          (format "Approve and remember commands starting with %s"
                  (json-encode prefix))
-         `("content" .
-           ((remember . t) (request_fingerprint . ,fingerprint)))))
+         (cons
+          "content"
+          (if fingerprint
+              `((remember . t) (request_fingerprint . ,fingerprint))
+            ;; Omnigent v0.22.0 checks the returned prefix against Codex's offer.
+            `((execpolicy_amendment . ,prefix))))))
       (when (> (length (alist-get 'permission_directories params)) 0)
         '("Approve and allow directories for this session"
           ("content" . ((allow_directories . t)))))
@@ -2745,14 +2753,12 @@ OMIT-HEADING continues an assistant response after its tool group."
               "Reconnecting session…")
              (t
               (pcase stage
-                ("failed"
-                 (format "Sandbox provisioning failed%s"
+                ("failed" (format "Sandbox provisioning failed%s"
                          (if-let* ((err (alist-get 'error status)))
-                             (format " (%s)" err)
+                           (format " (%s)" err)
                            "")))
                 ("ready" nil)
-                ("action_required"
-                 (or (alist-get 'details status)
+                ("action_required" (or (alist-get 'details status)
                      "Sandbox provisioning needs your attention"))
                 ("cloning" "Cloning repositories…")
                 ("starting" "Connecting host…")
