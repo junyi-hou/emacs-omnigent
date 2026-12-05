@@ -2397,6 +2397,75 @@ ls -la
             'face
             (cdr entry))))))))
 
+(ert-deftest omnigent-session-diff-workspace-row ()
+  "Show the workspace patch when d runs on a session row."
+  (with-temp-buffer
+    (omnigent-session-mode)
+    (let (opened)
+      (cl-letf (((symbol-function 'omnigent-workspace-diff)
+                 (lambda () (setq opened t))))
+        (call-interactively (key-binding (kbd "d")))
+        (should opened)))))
+
+(ert-deftest omnigent-session-pr-commit-diff ()
+  "Select a PR commit by title and fetch its patch by full SHA."
+  (let* ((url "https://github.com/example/project/pull/42")
+         (head (make-string 40 ?a))
+         (sha (make-string 40 ?b))
+         (omnigent-session--pull-requests
+          (make-hash-table :test 'equal))
+         (current-prefix-arg '(4))
+         (query (concat "?pr_url=" (url-hexify-string url)))
+         (responses
+          (list
+           (cons (concat query) `((pr (head_sha . ,head))))
+           (cons
+            (concat "/commits" query "&head_sha=" head)
+            `((data . [((sha . ,sha) (title . "Fix parser"))])))
+           (cons
+            (concat
+             "/commit-diff" query "&commit_sha=" sha)
+            '((patch . "Commit patch")))))
+         displayed)
+    (puthash
+     "items" `(((url . ,url))) omnigent-session--pull-requests)
+    (with-temp-buffer
+      (insert
+       (propertize "PR #42"
+                   'omnigent-session-resource
+                   (cons "items" url)))
+      (omnigent-session-mode)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (id method path callback)
+                   (should (equal (list id method) '("items" "GET")))
+                   (let ((response (pop responses)))
+                     (should
+                      (equal
+                       path
+                       (concat
+                        "/v1/sessions/items/resources/github"
+                        (car response))))
+                     (funcall callback 200 (cdr response)))))
+                ((symbol-function 'completing-read)
+                 (lambda (_prompt choices _predicate require-match)
+                   (should require-match)
+                   (let ((choice "bbbbbbb Fix parser"))
+                     (should (equal (cdr (assoc choice choices)) sha))
+                     choice)))
+                ((symbol-function 'omnigent--diff-result)
+                 (lambda (id target status patch)
+                   (setq displayed (list id target status patch)))))
+        (call-interactively (key-binding (kbd "d")))
+        (should-not responses)
+        (should
+         (equal
+          displayed
+          (list
+           "items"
+           (concat url "/commits/" sha)
+           200
+           "Commit patch")))))))
+
 (ert-deftest omnigent-session-pr-diff ()
   "Use the owning session on a PR row and fetch the PR patch with d."
   (let ((omnigent-session--pull-requests

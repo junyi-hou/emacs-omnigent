@@ -3561,9 +3561,41 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
        id
        (apply-partially #'omnigent--action-result "Delete" title)))))
 
-(defun omnigent-session-pull-request-diff ()
-  "Fetch and display the diff for the linked PR at point."
-  (interactive)
+(defun omnigent-session-diff-at-point (commit)
+  "Show the workspace or PR diff at point.
+With prefix argument COMMIT on a PR row, select one commit to view."
+  (interactive "P")
+  (if (get-text-property
+       (line-beginning-position) 'omnigent-session-resource)
+      (omnigent-session-pull-request-diff commit)
+    (omnigent-workspace-diff)))
+
+(defun omnigent-session--read-pr-commit (commits)
+  "Read a commit from COMMITS and return its full SHA, or nil on quit."
+  (let ((choices
+         (mapcar
+          (lambda (commit)
+            (let ((sha (alist-get 'sha commit)))
+              (cons
+               (format "%s %s"
+                       (substring sha 0 7)
+                       (alist-get 'title commit))
+               sha)))
+          commits)))
+    (if choices
+        (condition-case nil
+            (cdr
+             (assoc
+              (completing-read "PR commit: " choices nil t) choices))
+          (quit
+           nil))
+      (message "No commits available for this PR")
+      nil)))
+
+(defun omnigent-session-pull-request-diff (&optional commit)
+  "Show the diff for the linked PR at point.
+With prefix argument COMMIT, select one commit and show its diff."
+  (interactive "P")
   (pcase-let ((`(,id . ,url)
                (or (get-text-property
                     (line-beginning-position)
@@ -3571,28 +3603,73 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
                    (user-error "No pull request at point")))
               (buffer (current-buffer))
               (generation omnigent-transport--generation))
-    (omnigent-transport--request
-     id "GET"
-     (omnigent-transport--session-path
-      id
-      (concat
-       "/resources/github/diff?pr_url=" (url-hexify-string url)))
-     (lambda (status body)
-       (when (and (= generation omnigent-transport--generation)
-                  (buffer-live-p buffer)
-                  (cl-find
-                   url
-                   (gethash id omnigent-session--pull-requests)
-                   :key (lambda (pr) (alist-get 'url pr))
-                   :test #'equal))
-         (if (and (omnigent-transport-success-p status)
-                  (listp body)
-                  (stringp (alist-get 'patch body)))
-             (omnigent--diff-result
-              id url status (alist-get 'patch body))
-           (message "%s"
-                    (omnigent-transport-error-message
-                     "Fetch PR diff" status body))))))))
+    (cl-labels
+     ((linked-p
+       () "Return non-nil if the original PR is still linked."
+       (and (= generation omnigent-transport--generation)
+            (buffer-live-p buffer)
+            (cl-find
+             url
+             (gethash id omnigent-session--pull-requests)
+             :key (lambda (pr) (alist-get 'url pr))
+             :test #'equal)))
+      (request
+       (route query action callback)
+       "Read ROUTE with QUERY for ACTION and pass the result to CALLBACK."
+       (when (linked-p)
+         (omnigent-transport--request
+          id "GET"
+          (omnigent-transport--session-path
+           id
+           (concat
+            "/resources/github"
+            route
+            "?pr_url="
+            (url-hexify-string url)
+            query))
+          (lambda (status body)
+            (when (linked-p)
+              (unless (and (omnigent-transport-success-p status)
+                           (listp body)
+                           (funcall callback status body))
+                (message "%s"
+                         (omnigent-transport-error-message
+                          action status body))))))))
+      (show-diff
+       (route query target action)
+       "Read the patch at ROUTE and QUERY for ACTION and display TARGET."
+       (request
+        route query action
+        (lambda (status body)
+          (let ((patch (alist-get 'patch body)))
+            (when (stringp patch)
+              (omnigent--diff-result id target status patch)
+              t))))))
+     (if commit
+         (request
+          "" nil "Fetch PR head"
+          (lambda (_status body)
+            (when-let* ((pr (alist-get 'pr body))
+                        (head (alist-get 'head_sha pr)))
+              (request
+               "/commits"
+               (concat "&head_sha=" (url-hexify-string head))
+               "Fetch PR commits"
+               (lambda (_status body)
+                 (let ((commits (alist-get 'data body)))
+                   (when (vectorp commits)
+                     (when-let* ((sha
+                                  (omnigent-session--read-pr-commit
+                                   commits)))
+                       (show-diff
+                        "/commit-diff"
+                        (concat
+                         "&commit_sha=" (url-hexify-string sha))
+                        (concat url "/commits/" sha)
+                        "Fetch commit diff"))
+                     t))))
+              t)))
+       (show-diff "/diff" nil url "Fetch PR diff")))))
 
 (defun omnigent-workspace--session-at-point ()
   "Return the conversation's session ID or the session ID at point."

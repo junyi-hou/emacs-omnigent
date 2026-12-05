@@ -140,7 +140,7 @@ periodically.
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
 | `A` | `omnigent-session-toggle-archived-sessions` | Switch between your sessions and archived sessions. |
 | `a` | `omnigent-session-archive-at-point` | Toggle archive on the selected session. |
-| `d` | `omnigent-session-pull-request-diff` | Open the diff for the linked PR at point. |
+| `d` | `omnigent-session-diff-at-point` | Open the workspace or PR diff at point. |
 | `k` | `omnigent-session-delete-at-point` | Delete the selected session or project. |
 
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
@@ -188,9 +188,11 @@ See [session creation](docs/session-tree.md#session-creation) for more details.
 
 ### Workspace and pull request diffs
 
-Press `C-c C-g` on a session or in its conversation to open the combined
-workspace diff. On a linked PR row in the session list, press `RET` to open the
-PR in your browser or `d` to view its diff in Emacs.
+Press `d` on a session row to open its workspace diff. You can also press
+`C-c C-g` on a session row or in its conversation. On a linked PR row,
+press `RET` to open the PR in your browser or `d` to view the full PR diff
+in Emacs. Press `C-u d` on a PR row to select a commit by short SHA and
+subject and view its diff.
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
