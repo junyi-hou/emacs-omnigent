@@ -292,8 +292,11 @@ not make each update constant-time.
 
 Show each linked PR under the session that owns it, at the same indentation
 as child sessions. Use the format `PR #42 [open]` and omit the brackets
-when the status is unavailable. Press `RET` or click the row to open the PR
-in the browser. Press `d` on the PR row to display its full patch. Press
+when the status is unavailable. Show open drafts as `PR #42 [draft]` with
+the `shadow` face. Show merged and closed PRs with the
+`omnigent-pr-resolved` face, which uses `shadow` and strike-through. Press
+`RET` or click the row to open the PR in the browser. Press `d` on the PR
+row to display its full patch. Press
 `C-u d` to select a commit by short SHA and subject and display its
 patch. The commit picker uses the PR head to fetch the commit list and the
 selected full SHA to fetch the patch.
@@ -307,6 +310,15 @@ sidebar is visible. Limit automatic sidebar checks to one per session
 every 30 seconds. Use `g` in the sidebar to refresh on demand. Refresh PRs
 when the session stream reports terminal status. Keep cached rows on request
 failure.
+
+On each refresh, fetch check results for open GitHub PRs from
+`GET /v1/sessions/{id}/resources/github?pr_url=...`. Add `checks failed`
+if any check failed, `checks running` if any check is pending, or
+`checks passed` if at least one check passed and the rest passed or were
+skipped. Show the PR state alone if the check results are unavailable
+or have none of these outcomes. Keep the `shadow` face for drafts. Use
+`error`, `warning`, and `success` for the respective check outcomes on
+other open PRs.
 
 Display PR diffs through Emacs window selection rules. Reuse one diff
 buffer per session and PR, with a separate buffer for each selected

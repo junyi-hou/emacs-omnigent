@@ -2023,6 +2023,9 @@ The caller must obtain confirmation first."
 (defface omnigent-session-archived '((t :inherit shadow))
   "Face for archived sessions."
   :group 'omnigent)
+(defface omnigent-pr-resolved '((t :inherit shadow :strike-through t))
+  "Face for merged and closed pull requests."
+  :group 'omnigent)
 (defface omnigent-session-attention '((t :inherit warning))
   "Face for the pending elicitation marker."
   :group 'omnigent)
@@ -2434,22 +2437,33 @@ Use FACE for the full button label."
        'omnigent-session-attention))
     (unless folded
       (dolist (pr (gethash id omnigent-session--pull-requests))
-        (let* ((state (alist-get 'state pr))
+        (let* ((state (downcase (or (alist-get 'state pr) "")))
                (status
-                (when state
-                  (downcase state)))
+                (cond
+                 ((and (equal state "open")
+                       (eq (alist-get 'is_draft pr) t))
+                  "draft")
+                 ((not (string-empty-p state))
+                  state)))
+               (checks
+                (and (equal state "open") (alist-get 'checks pr)))
                (face
                 (pcase status
-                  ("open" 'success)
-                  ("merged" 'omnigent-session-archived)
-                  ("closed" 'error)
+                  ("open" (pcase checks
+                     ("failed" 'error)
+                     ("running" 'warning)
+                     (_ 'success)))
+                  ("draft" 'shadow)
+                  ((or "merged" "closed") 'omnigent-pr-resolved)
                   (_ 'link))))
           (omnigent-session--insert-resource-row
            id (alist-get 'url pr)
            (concat
             (format "PR #%s" (alist-get 'number pr))
             (when status
-              (format " [%s]" status)))
+              (if checks
+                  (format " [%s · checks %s]" status checks)
+                (format " [%s]" status))))
            (+ indent 4) line-width project face)))
       (dolist (child children)
         (omnigent-session--insert-session-row
@@ -2474,6 +2488,37 @@ Use FACE for the full button label."
   (when omnigent-session--resource-timer
     (cancel-timer omnigent-session--resource-timer)
     (setq omnigent-session--resource-timer nil)))
+
+(defun omnigent-session--refresh-pr-checks (id pr)
+  "Fetch check results for GitHub PR in session ID."
+  (let ((url (alist-get 'url pr)))
+    (omnigent-transport--request
+     id "GET"
+     (omnigent-transport--session-path
+      id (concat "/resources/github?pr_url=" (url-hexify-string url)))
+     (lambda (status body)
+       (when (memq pr (gethash id omnigent-session--pull-requests))
+         (let* ((details
+                 (and (omnigent-transport-success-p status)
+                      (alist-get 'pr body)))
+                (checks
+                 (when (and (equal url (alist-get 'url details))
+                            (eq
+                             (alist-get 'checks_supported details) t))
+                   (alist-get 'checks details)))
+                (result
+                 (when checks
+                   (cond
+                    ((> (alist-get 'failing checks 0) 0)
+                     "failed")
+                    ((> (alist-get 'pending checks 0) 0)
+                     "running")
+                    ((and (> (alist-get 'passing checks 0) 0)
+                          (= (alist-get 'cancelled checks 0) 0))
+                     "passed")))))
+           (unless (equal result (alist-get 'checks pr))
+             (setf (alist-get 'checks pr) result)
+             (omnigent-session-render))))))))
 
 (defun omnigent-session--pull-request-page
     (id token entries &optional after)
@@ -2505,23 +2550,46 @@ Use FACE for the full button label."
            (when (and (omnigent-transport-success-p status)
                       (vectorp data)
                       (not (eq (alist-get 'has_more body) t)))
-             (let ((prs
-                    (cl-remove-if-not
-                     (lambda (pr)
-                       (let ((url (alist-get 'url pr)))
-                         (and (stringp url)
-                              (string-match-p "\\`https?://" url))))
-                     (mapcar
+             (let* ((previous
+                     (gethash id omnigent-session--pull-requests))
+                    (prs
+                     (cl-remove-if-not
                       (lambda (pr)
-                        (mapcar
-                         (lambda (key) (assq key pr))
-                         '(url number state)))
-                      (append entries data nil)))))
-               (unless (equal
-                        prs
-                        (gethash id omnigent-session--pull-requests))
-                 (puthash id prs omnigent-session--pull-requests)
-                 (omnigent-session-render))))))))))
+                        (let ((url (alist-get 'url pr)))
+                          (and (stringp url)
+                               (string-match-p "\\`https?://" url))))
+                      (mapcar
+                       (lambda (pr)
+                         (mapcar
+                          (lambda (key) (assq key pr))
+                          '(url number state is_draft provider)))
+                       (append entries data nil))))
+                    (check-prs
+                     (seq-filter
+                      (lambda (pr)
+                        (and (equal
+                              (alist-get 'provider pr) "github")
+                             (equal
+                              (downcase
+                               (or (alist-get 'state pr) ""))
+                              "open")))
+                      prs)))
+               (dolist (pr check-prs)
+                 (let ((old
+                        (seq-find
+                         (lambda (entry)
+                           (equal
+                            (alist-get 'url entry)
+                            (alist-get 'url pr)))
+                         previous)))
+                   (nconc
+                    pr
+                    (list (cons 'checks (alist-get 'checks old))))))
+               (puthash id prs omnigent-session--pull-requests)
+               (unless (equal prs previous)
+                 (omnigent-session-render))
+               (dolist (pr check-prs)
+                 (omnigent-session--refresh-pr-checks id pr))))))))))
 
 (defun omnigent-session--refresh-pull-requests (id)
   "Refresh ID's linked PRs unless a request is already in flight."

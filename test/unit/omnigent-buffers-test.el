@@ -2402,37 +2402,130 @@ ls -la
          (car (gethash "test" omnigent-session--pull-requests)))
         "merged")))))
 
+(ert-deftest omnigent-session-pr-checks-follow-the-current-list ()
+  "Refresh checks for open GitHub PRs and ignore superseded replies."
+  (let ((omnigent-session--pull-requests
+         (make-hash-table :test 'equal))
+        (omnigent-session--pull-requests-pending
+         (make-hash-table :test 'equal))
+        (url "https://github.com/example/project/pull/42")
+        (state "OPEN")
+        callbacks)
+    (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
+              ((symbol-function 'omnigent-transport--request)
+               (lambda (id method path callback &optional _)
+                 (should (equal (list id method) '("test" "GET")))
+                 (if (equal path "/v1/sessions/test/pull-requests")
+                     (funcall callback
+                              200
+                              `((data
+                                 .
+                                 [((url . ,url)
+                                   (number . 42)
+                                   (state . ,state)
+                                   (provider . "github"))])))
+                   (should
+                    (equal
+                     path
+                     (concat
+                      "/v1/sessions/test/resources/github?pr_url="
+                      (url-hexify-string url))))
+                   (push callback callbacks)))))
+      (omnigent-session--refresh-pull-requests "test")
+      (omnigent-session--refresh-pull-requests "test")
+      (should (= (length callbacks) 2))
+      (funcall (car callbacks)
+               200
+               `((pr
+                  .
+                  ((url . ,url)
+                   (checks_supported . t)
+                   (checks . ((failing . 1) (pending . 1)))))))
+      (funcall (cadr callbacks)
+               200
+               `((pr
+                  .
+                  ((url . ,url)
+                   (checks_supported . t)
+                   (checks . ((passing . 1)))))))
+      (should
+       (equal
+        (alist-get
+         'checks
+         (car (gethash "test" omnigent-session--pull-requests)))
+        "failed"))
+      (setq state "MERGED")
+      (omnigent-session--refresh-pull-requests "test")
+      (should (= (length callbacks) 2))
+      (should-not
+       (alist-get
+        'checks
+        (car (gethash "test" omnigent-session--pull-requests)))))))
+
 (ert-deftest omnigent-session-pr-status-faces ()
   "Apply the status face to the full clickable PR label."
   (let ((omnigent-session--pull-requests
          (make-hash-table :test 'equal))
         (url "https://github.com/example/project/pull/42"))
-    (dolist (entry
-             '(("OPEN" . success)
-               ("MERGED" . omnigent-session-archived)
-               ("CLOSED" . error)))
+    (pcase-dolist (`(,state ,draft ,checks ,status ,face)
+                   '(("OPEN" :json-false nil "open" success)
+                     ("OPEN"
+                      nil
+                      "passed"
+                      "open · checks passed"
+                      success)
+                     ("OPEN"
+                      nil
+                      "failed"
+                      "open · checks failed"
+                      error)
+                     ("OPEN"
+                      nil
+                      "running"
+                      "open · checks running"
+                      warning)
+                     ("OPEN" t nil "draft" shadow)
+                     ("OPEN"
+                      t
+                      "passed"
+                      "draft · checks passed"
+                      shadow)
+                     ("OPEN"
+                      t
+                      "failed"
+                      "draft · checks failed"
+                      shadow)
+                     ("OPEN"
+                      t
+                      "running"
+                      "draft · checks running"
+                      shadow)
+                     ("MERGED" nil nil "merged" omnigent-pr-resolved)
+                     ("CLOSED" t nil "closed" omnigent-pr-resolved)))
       (puthash
        "items"
-       `(((url . ,url) (number . 42) (state . ,(car entry))))
+       `(((url . ,url)
+          (number . 42)
+          (state . ,state)
+          (is_draft . ,draft)
+          (checks . ,checks)))
        omnigent-session--pull-requests)
       (with-temp-buffer
         (setq omnigent-session--expanded-sessions '("items"))
         (omnigent-session--insert-session-row
          '((id . "items") (title . "Fix parser")) 80 0 nil)
         (goto-char (point-min))
-        (search-forward (format "PR #42 [%s]" (downcase (car entry))))
-        (let ((button (button-at (1- (point)))))
-          (should button)
-          (should
-           (equal
-            (button-label button)
-            (format "PR #42 [%s]" (downcase (car entry)))))
-          (should-not
-           (text-property-not-all
-            (button-start button)
-            (button-end button)
-            'face
-            (cdr entry))))))))
+        (let ((label (format "PR #42 [%s]" status)))
+          (search-forward label)
+          (let ((button (button-at (1- (point)))))
+            (should button)
+            (should (equal (button-label button) label))
+            (should-not
+             (text-property-not-all
+              (button-start button)
+              (button-end button)
+              'face
+              face))))))))
 
 (ert-deftest omnigent-session-diff-workspace-row ()
   "Show the workspace patch when d runs on a session row."
