@@ -2077,8 +2077,10 @@
        (omnigent-conversation-set-permission "plan")
        :type 'user-error))))
 
-(ert-deftest omnigent-conversation-groups-messages-by-response ()
-  "Render one assistant block per response as transcript items change."
+(ert-deftest
+    omnigent-conversation-keeps-response-heading-across-blocks
+    ()
+  "Keep one assistant heading per response without reordering its blocks."
   (with-temp-buffer
     (cl-letf (((symbol-function
                 'omnigent-transport-start-session-stream)
@@ -2118,8 +2120,9 @@
       (omnigent-conversation--transcript-render))
     (goto-char (point-min))
     (should (= 3 (how-many "^Codex:")))
-    (should (search-forward "Codex:\nFirst\n\nSecond" nil t))
+    (should (search-forward "Codex:\nFirst" nil t))
     (should (search-forward "Thinking" nil t))
+    (should (search-forward "Second" nil t))
     (should (search-forward "You:\nSteer" nil t))
     (should (search-forward "Codex:\nNext" nil t))
     (should (search-forward "Codex:\nLegacy" nil t))
@@ -2127,7 +2130,8 @@
       (setf (alist-get 'content second) "Updated"))
     (omnigent-conversation--transcript-render)
     (goto-char (point-min))
-    (should (search-forward "Codex:\nFirst\n\nUpdated" nil t))
+    (should (search-forward "Thinking" nil t))
+    (should (search-forward "Updated" nil t))
     (setq omnigent-conversation--order
           (delete "second" omnigent-conversation--order))
     (remhash "second" omnigent-conversation--items)

@@ -142,9 +142,10 @@ server reset, close the conversation buffers; their unsent drafts are lost.
 
 ## Transcript state
 
-Merge function calls and outputs by `call_id`. Group calls by response ID, or
-by adjacency when they lack a response ID. Each call keeps its own fold inside
-the group. See [frontend.md](frontend.md) for display and output size limits.
+Merge function calls and outputs by `call_id`. Group consecutive calls when their
+response IDs match or when all lack a response ID. Keep each group at its position in
+the transcript. Each call keeps its own fold inside the group.  See
+[frontend.md](frontend.md) for display and output size limits.
 
 Unknown stream events are ignored. Ignore is better than error: the server adds event
 types faster than any client tracks them.

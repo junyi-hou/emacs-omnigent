@@ -1117,9 +1117,11 @@ ls -la
     (search-forward "pwd")
     (should-not (invisible-p (match-beginning 0)))))
 
-(ert-deftest omnigent-conversation-groups-tools-before-final-answer ()
-  "Show one tool summary between commentary and final text for a response."
+(ert-deftest omnigent-conversation-keeps-tools-in-transcript-order ()
+  "Keep consecutive tool calls between their surrounding messages."
   (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.created" '((response . ((id . "response")))))
     (dolist (item
              '(((id . "progress")
                 (type . "message")
@@ -1129,28 +1131,63 @@ ls -la
                ((id . "one")
                 (type . "function_call")
                 (name . "shell"))
+               ((id . "two")
+                (type . "function_call")
+                (name . "shell"))
                ((id . "update")
                 (type . "message")
                 (role . "assistant")
                 (phase . "commentary")
                 (content . "Second update"))
-               ((id . "final")
-                (type . "message")
-                (role . "assistant")
-                (phase . "final_answer")
-                (content . "Final answer"))
-               ((id . "two")
+               ((id . "three")
                 (type . "function_call")
                 (name . "shell"))))
       (omnigent-conversation--event
        "response.output_item.done"
        `((item . ((response_id . "response") ,@item)))))
+    (dolist (event
+             '(("response.output_item.added" .
+                ((item
+                  .
+                  ((id . "final")
+                   (type . "message")
+                   (role . "assistant")
+                   (phase . "final_answer")
+                   (response_id . "response")))))
+               ("response.output_text.delta"
+                .
+                ((item_id . "final") (delta . "Final answer")))
+               ("response.output_item.done" .
+                ((item
+                  .
+                  ((id . "final")
+                   (type . "message")
+                   (role . "assistant")
+                   (phase . "final_answer")
+                   (response_id . "response")
+                   (content . "Final answer")))))
+               ("response.completed"
+                .
+                ((response . ((id . "response")))))))
+      (omnigent-conversation--transcript-flush (current-buffer))
+      (goto-char (point-min))
+      (should (= 2 (how-many "^▶ Ran " (point-min) (point-max))))
+      (dolist (label
+               '("First update"
+                 "Ran 2 commands"
+                 "Second update"
+                 "Ran 1 command"))
+        (should (search-forward label nil t)))
+      (omnigent-conversation--event (car event) (cdr event)))
     (goto-char (point-min))
     (should (= 1 (how-many "^Agent:$" (point-min) (point-max))))
-    (should (= 1 (how-many "^▶ Ran " (point-min) (point-max))))
-    (should (search-forward "Second update" nil t))
-    (should (search-forward "Ran 2 commands" nil t))
-    (should (search-forward "Final answer" nil t))))
+    (dolist (label
+             '("First update"
+               "Ran 2 commands"
+               "Second update"
+               "Ran 1 command"
+               "Final answer"))
+      (should (search-forward label nil t)))))
 
 (ert-deftest omnigent-conversation-tool-heading-precedence ()
   "Prefer descriptions, then MCP summaries, then generic headings."
