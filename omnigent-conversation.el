@@ -2410,6 +2410,9 @@ OMIT-HEADING continues an assistant response after its tool group."
                 (and parent
                      (not
                       (gethash parent omnigent-conversation--folds))))
+               (keep-separator
+                (and hidden
+                     (equal id (car (gethash parent tool-groups)))))
                (response-id (alist-get 'response_id item))
                (omit-heading
                 (and response-id
@@ -2429,7 +2432,7 @@ OMIT-HEADING continues an assistant response after its tool group."
                        group))
                      (gethash id omnigent-conversation--folds))
                   (cons
-                   (list hidden omit-heading)
+                   (list hidden keep-separator omit-heading)
                    (omnigent-conversation--block-signature
                     id item outputs messages)))))
           (if (and block
@@ -2448,12 +2451,17 @@ OMIT-HEADING continues an assistant response after its tool group."
                 (omnigent-conversation--item id item outputs
                                              messages
                                              omit-heading))
-              (when hidden
+              ;; End a closed group with its last child's visible separator.
+              ;; This keeps the next line from taking a hidden child's prefix.
+              (when (or hidden (and group (not (cadr signature))))
                 (put-text-property
-                 start
-                 (point)
-                 'invisible
-                 'omnigent-conversation-fold))
+                 (if group
+                     (- (point) 2)
+                   start)
+                 (if keep-separator
+                     (- (point) 2)
+                   (point))
+                 'invisible 'omnigent-conversation-fold))
               (add-text-properties
                start (point)
                (list
@@ -2484,7 +2492,7 @@ OMIT-HEADING continues an assistant response after its tool group."
                  (if group
                      signature
                    (cons
-                    (list hidden omit-heading)
+                    (list hidden keep-separator omit-heading)
                     (omnigent-conversation--block-signature
                      id item outputs messages))))
                 (copy-marker start (< start (point)))

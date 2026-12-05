@@ -963,6 +963,38 @@
              "▶ Thinking\n\n▶ Thinking\n\n")
            "You:\nhello\n\nError:\nfailed\n\n")))))))
 
+(ert-deftest
+    omnigent-conversation-closed-tool-group-ends-before-separator
+    ()
+  "Keep hidden tool text off the next paragraph and composer lines."
+  (dolist (follow-up '(nil t))
+    (omnigent-conversation-test--buffer
+      (omnigent-conversation--snapshot
+       200
+       `((items
+          .
+          ,(vconcat
+            '(((id . "call")
+               (type . "function_call")
+               (name . "shell")))
+            (when follow-up
+              '(((id . "message")
+                 (content . "Follow-up paragraph"))))))
+         (pending_inputs . []) (pending_elicitations . [])))
+      (let ((boundary
+             (if follow-up
+                 (nth
+                  1 (gethash "message" omnigent-conversation--blocks))
+               omnigent-conversation--composer-label)))
+        (should (invisible-p (- boundary 3)))
+        (should
+         (equal
+          (buffer-substring-no-properties
+           (- boundary 2) boundary)
+          "\n\n"))
+        (should-not (invisible-p (- boundary 2)))
+        (should-not (invisible-p (1- boundary)))))))
+
 (ert-deftest omnigent-conversation-tool-output-merges-and-bounds ()
   "Merge tool outputs into one fold and apply both deterministic size limits."
   (omnigent-conversation-test--buffer
