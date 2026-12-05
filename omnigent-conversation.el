@@ -1640,8 +1640,10 @@ Signal an error if point is not in a foldable block."
           omnigent-conversation--tool-handlers)))
     (funcall (cdr handler) id item outputs)))
 
-(defun omnigent-conversation--item (id item outputs)
-  "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID."
+(defun omnigent-conversation--item
+    (id item outputs &optional continuations)
+  "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
+CONTINUATIONS holds later messages in the same response block."
   (let ((type (alist-get 'type item))
         (text (omnigent-conversation--text item)))
     (when-let* ((previous (alist-get 'omnigent-previous-id item))
@@ -1691,7 +1693,18 @@ Signal an error if point is not in a foldable block."
           (if (omnigent-conversation--message-complete-p id item)
               (propertize text 'omnigent-conversation-markdown id)
             text)
-          "\n\n"))))))
+          "\n\n")
+         (dolist (message continuations)
+           (let ((message-id (alist-get 'id message))
+                 (body (omnigent-conversation--text message)))
+             (insert
+              (if (omnigent-conversation--message-complete-p
+                   message-id message)
+                  (propertize body
+                              'omnigent-conversation-markdown
+                              message-id)
+                body)
+              "\n\n"))))))))
 
 (defun omnigent-conversation--message-complete-p (id item)
   "Return non-nil when message ID and ITEM are ready for Markdown display."
@@ -1980,14 +1993,22 @@ Signal an error if point is not in a foldable block."
   (set-marker (nth 1 block) nil)
   (set-marker (nth 2 block) nil))
 
-(defun omnigent-conversation--block-signature (id item outputs)
-  "Return the rendering inputs for ID, ITEM and tool OUTPUTS."
+(defun omnigent-conversation--block-signature
+    (id item outputs continuations)
+  "Return the rendering inputs for ID, ITEM, OUTPUTS and CONTINUATIONS."
   (list
    item
    (gethash (alist-get 'call_id item) outputs)
    (gethash id omnigent-conversation--folds)
    omnigent-conversation-agent-name
-   (omnigent-conversation--message-complete-p id item)))
+   (omnigent-conversation--message-complete-p id item)
+   (mapcar
+    (lambda (message)
+      (list
+       message
+       (omnigent-conversation--message-complete-p
+        (alist-get 'id message) message)))
+    continuations)))
 
 (defvar-local omnigent-conversation--history-positioned nil
   "Non-nil after the first nonempty transcript receives its window position.")
@@ -2010,24 +2031,44 @@ Signal an error if point is not in a foldable block."
              (get-buffer-window-list (current-buffer) nil t)))
            (inhibit-read-only t)
            (buffer-undo-list t)
-           (outputs (make-hash-table :test 'equal)))
+           (outputs (make-hash-table :test 'equal))
+           (response-starts (make-hash-table :test 'equal))
+           (continuations (make-hash-table :test 'equal))
+           (displayed (make-hash-table :test 'equal))
+           display-order)
       (dolist (id omnigent-conversation--order)
-        (let ((item (gethash id omnigent-conversation--items)))
-          (when (equal (alist-get 'type item) "function_call_output")
-            (puthash (alist-get 'call_id item) item outputs))))
+        (let* ((item (gethash id omnigent-conversation--items))
+               (type (alist-get 'type item))
+               (response-id
+                (and (equal type "message")
+                     (equal (alist-get 'role item) "assistant")
+                     (not (eq (alist-get 'is_meta item) t))
+                     (alist-get 'response_id item)))
+               (first-id
+                (and response-id
+                     (gethash response-id response-starts))))
+          (when (equal type "function_call_output")
+            (puthash (alist-get 'call_id item) item outputs))
+          (if first-id
+              (push item (gethash first-id continuations))
+            (when response-id
+              (puthash response-id id response-starts))
+            (puthash id t displayed)
+            (push id display-order))))
       (maphash
        (lambda (id block)
-         (unless (gethash id omnigent-conversation--items)
+         (unless (gethash id displayed)
            (omnigent-conversation--block-remove block)
            (remhash id omnigent-conversation--blocks)))
        omnigent-conversation--blocks)
       (goto-char (point-min))
-      (dolist (id omnigent-conversation--order)
+      (dolist (id (nreverse display-order))
         (let* ((item (gethash id omnigent-conversation--items))
+               (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
                (signature
                 (omnigent-conversation--block-signature
-                 id item outputs)))
+                 id item outputs messages)))
           (if (and block
                    (= (point) (nth 1 block))
                    (equal signature (car block)))
@@ -2035,7 +2076,7 @@ Signal an error if point is not in a foldable block."
             (when block
               (omnigent-conversation--block-remove block))
             (let ((start (point)))
-              (omnigent-conversation--item id item outputs)
+              (omnigent-conversation--item id item outputs messages)
               (add-text-properties
                start (point)
                (list
@@ -2057,7 +2098,7 @@ Signal an error if point is not in a foldable block."
                (list
                 (copy-tree
                  (omnigent-conversation--block-signature
-                  id item outputs))
+                  id item outputs messages))
                 (copy-marker start (< start (point)))
                 (copy-marker (point)))
                omnigent-conversation--blocks)))))
