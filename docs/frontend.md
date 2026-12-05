@@ -181,9 +181,9 @@ is needed.
 | Function call output | Merge into its function-call block. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
 
-Group assistant messages by response ID and keep final answers in a separate
-block.  Place each message block at its first message. A message without a
-response ID has its own block.
+Show each assistant response under one heading. Show commentary first, the
+tool summary next, and the final answer last. A message without a response ID
+has its own heading.
 
 Group tool calls with the same response ID under one summary. Place the
 summary before the final answer when one is available. Group consecutive calls

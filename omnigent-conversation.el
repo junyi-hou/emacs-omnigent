@@ -1884,9 +1884,10 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
     (funcall (cdr handler) id item outputs)))
 
 (defun omnigent-conversation--item
-    (id item outputs &optional continuations)
+    (id item outputs &optional continuations omit-heading)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
-CONTINUATIONS holds later messages in the same response block."
+CONTINUATIONS holds later messages in the same response block.
+OMIT-HEADING continues an assistant response after its tool group."
   (let ((type (alist-get 'type item))
         (text (omnigent-conversation--text item)))
     (when-let* ((previous (alist-get 'omnigent-previous-id item))
@@ -1913,26 +1914,28 @@ CONTINUATIONS holds later messages in the same response block."
         (or (alist-get 'message item) text) "\n\n"))
       (_
        (let ((user (equal (alist-get 'role item) "user")))
+         (unless omit-heading
+           (insert
+            (propertize (if user
+                            "You:\n"
+                          (concat
+                           (or (alist-get 'agent_name item)
+                               omnigent-conversation-agent-name
+                               (alist-get
+                                'agent_name
+                                (cl-find
+                                 omnigent-conversation-session-id
+                                 (omnigent-sessions-visible)
+                                 :key
+                                 (lambda (row) (alist-get 'id row))
+                                 :test #'equal))
+                               "Agent")
+                           ":\n"))
+                        'face
+                        'omnigent-conversation-prompt
+                        'font-lock-face
+                        'omnigent-conversation-prompt)))
          (insert
-          (propertize (if user
-                          "You:\n"
-                        (concat
-                         (or (alist-get 'agent_name item)
-                             omnigent-conversation-agent-name
-                             (alist-get
-                              'agent_name
-                              (cl-find
-                               omnigent-conversation-session-id
-                               (omnigent-sessions-visible)
-                               :key
-                               (lambda (row) (alist-get 'id row))
-                               :test #'equal))
-                             "Agent")
-                         ":\n"))
-                      'face
-                      'omnigent-conversation-prompt
-                      'font-lock-face
-                      'omnigent-conversation-prompt)
           (if (omnigent-conversation--message-complete-p id item)
               (propertize text 'omnigent-conversation-markdown id)
             text)
@@ -2410,6 +2413,14 @@ CONTINUATIONS holds later messages in the same response block."
                 (and parent
                      (not
                       (gethash parent omnigent-conversation--folds))))
+               (response-id (alist-get 'response_id item))
+               (omit-heading
+                (and response-id
+                     (equal
+                      id
+                      (gethash (cons response-id t) response-starts))
+                     (gethash (cons response-id nil) response-starts)
+                     t))
                (signature
                 (if group
                     (list
@@ -2421,7 +2432,7 @@ CONTINUATIONS holds later messages in the same response block."
                        group))
                      (gethash id omnigent-conversation--folds))
                   (cons
-                   hidden
+                   (list hidden omit-heading)
                    (omnigent-conversation--block-signature
                     id item outputs messages)))))
           (if (and block
@@ -2434,7 +2445,8 @@ CONTINUATIONS holds later messages in the same response block."
               (if group
                   (omnigent-conversation--fold id (car signature) nil)
                 (omnigent-conversation--item id item outputs
-                                             messages))
+                                             messages
+                                             omit-heading))
               (when hidden
                 (put-text-property
                  start
@@ -2464,7 +2476,7 @@ CONTINUATIONS holds later messages in the same response block."
                  (if group
                      signature
                    (cons
-                    hidden
+                    (list hidden omit-heading)
                     (omnigent-conversation--block-signature
                      id item outputs messages))))
                 (copy-marker start (< start (point)))

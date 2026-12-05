@@ -1097,6 +1097,7 @@ ls -la
        "response.output_item.done"
        `((item . ((response_id . "response") ,@item)))))
     (goto-char (point-min))
+    (should (= 1 (how-many "^Agent:$" (point-min) (point-max))))
     (should (= 1 (how-many "^▶ Ran " (point-min) (point-max))))
     (should (search-forward "Second update" nil t))
     (should (search-forward "Ran 2 commands" nil t))
