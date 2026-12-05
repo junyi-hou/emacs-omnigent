@@ -8,6 +8,7 @@
 (require 'cl-lib)
 (require 'comint)
 (require 'json)
+(require 'seq)
 (require 'wid-edit)
 (require 'markdown-mode)
 (require 'subr-x)
@@ -1511,8 +1512,8 @@ Signal an error if point is not in a foldable block."
         (put-text-property start (point) 'face face)))
     (insert "\n\n")))
 
-(defun omnigent-conversation--tool-render (id item outputs command)
-  "Render tool ITEM and OUTPUTS for ID with optional COMMAND heading."
+(defun omnigent-conversation--tool-render (id item outputs fallback)
+  "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading."
   (let* ((output (gethash (alist-get 'call_id item) outputs))
          (arguments (alist-get 'arguments item))
          (args (omnigent-conversation--string arguments))
@@ -1539,7 +1540,10 @@ Signal an error if point is not in a foldable block."
             "done")
            (t
             "running")))
-         (name (or (alist-get 'name item) "Tool")))
+         (name (or (alist-get 'name item) "Tool"))
+         (parsed (omnigent-conversation--tool-arguments item))
+         (description
+          (and (listp parsed) (alist-get 'description parsed))))
     (omnigent-conversation--fold
      id
      (concat
@@ -1549,7 +1553,11 @@ Signal an error if point is not in a foldable block."
         (_ "\uf14a "))
       (truncate-string-to-width
        (replace-regexp-in-string
-        "\n" " " (or command (concat name " " args)))
+        "\n" " "
+        (or (and (stringp description) description)
+            (omnigent-conversation--mcp-heading name parsed)
+            fallback
+            (concat name " " args)))
        80 nil nil "…"))
      (concat
       "Arguments:\n" body-args "\n\nOutput:\n"
@@ -1567,6 +1575,95 @@ Signal an error if point is not in a foldable block."
                          :object-type 'alist)
     (error
      nil)))
+
+(defun omnigent-conversation--tool-words (identifier)
+  "Split IDENTIFIER into lowercase words."
+  (let ((case-fold-search nil))
+    (split-string (downcase
+                   (replace-regexp-in-string
+                    "\\([A-Z]+\\)\\([A-Z][a-z]\\)" "\\1 \\2"
+                    (replace-regexp-in-string
+                     "\\([a-z0-9]\\)\\([A-Z]\\)"
+                     "\\1 \\2"
+                     identifier)))
+                  "[[:space:]_.-]+" t)))
+
+(defun omnigent-conversation--mcp-argument-summary (key value)
+  "Return a short summary of VALUE under argument KEY."
+  (let* ((words (omnigent-conversation--tool-words (symbol-name key)))
+         (last-word (car (last words))))
+    (unless (or (seq-intersection
+                 words
+                 '("apikey"
+                   "auth"
+                   "authorization"
+                   "bearer"
+                   "cookie"
+                   "credential"
+                   "credentials"
+                   "key"
+                   "passphrase"
+                   "passwd"
+                   "password"
+                   "pat"
+                   "private"
+                   "secret"
+                   "signature"
+                   "token"))
+                (member
+                 last-word
+                 '("attributes"
+                   "columns"
+                   "expand"
+                   "fields"
+                   "properties"
+                   "select")))
+      (cond
+       ((stringp value)
+        (let ((trimmed (string-trim value)))
+          (when (and (<= 1 (length trimmed) 200)
+                     (not (string-match-p "\n" trimmed)))
+            trimmed)))
+       ((and (numberp value)
+             (member last-word '("id" "number" "num" "pid" "port")))
+        (number-to-string value))
+       ((and (vectorp value) (> (length value) 0))
+        (if (and (<= (length value) 3)
+                 (seq-every-p
+                  (lambda (entry)
+                    (and (stringp entry) (<= (length entry) 40)))
+                  value))
+            (mapconcat #'identity value ", ")
+          (format "%d items" (length value))))))))
+
+(defun omnigent-conversation--mcp-heading (name arguments)
+  "Summarize a qualified MCP tool NAME and its parsed ARGUMENTS."
+  (let ((bare (string-remove-prefix "mcp__" name))
+        (case-fold-search nil))
+    (when
+        (string-match
+         "\\`\\([A-Za-z0-9]\\(?:[A-Za-z0-9_-]*?[A-Za-z0-9]\\)?\\)__\\([A-Za-z0-9].*\\)\\'"
+         bare)
+      (let ((server (match-string 1 bare))
+            (tool (match-string 2 bare)))
+        (or (and (equal server "omnigent")
+                 (omnigent-conversation--mcp-heading tool arguments))
+            (let* ((words (omnigent-conversation--tool-words tool))
+                   (label (string-join words " "))
+                   parts)
+              (dolist (entry (and (listp arguments) arguments))
+                (when (< (length parts) 3)
+                  (when-let*
+                      ((part
+                        (omnigent-conversation--mcp-argument-summary
+                         (car entry) (cdr entry))))
+                    (push part parts))))
+              (concat
+               (upcase (substring label 0 1)) (substring label 1)
+               (when parts
+                 (concat " · " (string-join (nreverse parts) " · ")))
+               (unless (equal server "omnigent")
+                 (concat " [" server "]")))))))))
 
 (defun omnigent-conversation--tool-shell-p (item)
   "Return non-nil when ITEM is a shell call."
@@ -1595,16 +1692,13 @@ Signal an error if point is not in a foldable block."
 
 (defun omnigent-conversation--tool-shell (id item outputs)
   "Render shell ITEM and OUTPUTS for ID."
-  (let* ((arguments (omnigent-conversation--tool-arguments item))
-         (description (alist-get 'description arguments))
-         (command (alist-get 'command arguments)))
+  (let ((command
+         (alist-get
+          'command (omnigent-conversation--tool-arguments item))))
     (omnigent-conversation--tool-render
      id item outputs
-     (cond
-      ((stringp description)
-       description)
-      ((stringp command)
-       (omnigent-conversation--unwrap-shell-command command))))))
+     (when (stringp command)
+       (omnigent-conversation--unwrap-shell-command command)))))
 
 (defun omnigent-conversation--tool-patch (id item outputs)
   "Render patch or read ITEM and OUTPUTS for ID."
