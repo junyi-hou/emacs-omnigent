@@ -21,7 +21,7 @@
        "#!/bin/sh\n"
        "case \"$1 $2 $3 $4 $5\" in\n"
        "  'pr view 42 -R github.com/example/repo')\n"
-       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}';;\n"
+       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"isDraft\":true,\"statusCheckRollup\":[{\"name\":\"Fixture check\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}],\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}';;\n"
        "  'pr diff 42 -R github.com/example/repo')\n"
        "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
        "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+after';;\n"
@@ -219,12 +219,20 @@
                  (omnigent-integration--pull-request-numbers created)
                  '(42)))
                (with-current-buffer "*omnigent-sessions*"
+                 (omnigent-session--refresh-resources t)
                  (goto-char
                   (omnigent-integration--wait
                    (lambda ()
-                     (omnigent-session--refresh-resources t)
-                     (omnigent-integration--pull-request-row
-                      created 42))))
+                     (when-let*
+                         ((row
+                           (omnigent-integration--pull-request-row
+                            created 42)))
+                       (save-excursion
+                         (goto-char row)
+                         (when
+                             (looking-at-p
+                              " *PR #42 \\[draft · checks passed\\]")
+                           row))))))
                  (omnigent-session-pull-request-diff))
                (let ((diff
                       (omnigent-integration--wait
