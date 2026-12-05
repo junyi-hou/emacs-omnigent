@@ -2026,7 +2026,8 @@ The caller must obtain confirmation first."
 (defface omnigent-pr-resolved '((t :inherit shadow :strike-through t))
   "Face for merged and closed pull requests."
   :group 'omnigent)
-(defface omnigent-session-attention '((t :inherit warning))
+(defface omnigent-session-attention
+  '((t :inherit warning :weight bold))
   "Face for the pending elicitation marker."
   :group 'omnigent)
 (defface omnigent-session-project
@@ -2365,21 +2366,24 @@ Use FACE for the full button label."
           (+ indent 2
              (if busy
                  2
-               0)
-             (if pending
-                 2
                0)))
          (title (alist-get 'title session))
          (face (omnigent-session--session-face session))
          (age (omnigent--session-age (alist-get 'updated_at session)))
          (updated-at
-          (if (and age
-                   (eq face 'omnigent-session-idle)
-                   (not busy)
-                   (not (eq (alist-get 'busy session) t))
-                   (omnigent-session--updated-since-visit-p session))
-              (concat "• " age)
-            age))
+          (cond
+           (pending
+            (if age
+                (concat "! " age)
+              "!"))
+           ((and age
+                 (eq face 'omnigent-session-idle)
+                 (not busy)
+                 (not (eq (alist-get 'busy session) t))
+                 (omnigent-session--updated-since-visit-p session))
+            (concat "• " age))
+           (t
+            age)))
          (title
           (if (and (stringp title) (not (string-empty-p title)))
               (replace-regexp-in-string "[\n\r]" " " title)
@@ -2401,8 +2405,6 @@ Use FACE for the full button label."
          overlay 'display
          (aref omnigent--busy-frames omnigent-session--busy-frame))
         (push overlay omnigent-session--busy-overlays)))
-    (when pending
-      (insert "! "))
     (insert
      (truncate-string-to-width
       title
@@ -2431,8 +2433,8 @@ Use FACE for the full button label."
       face))
     (when pending
       (put-text-property
-       (+ start prefix-width -2)
-       (+ start prefix-width -1)
+       (- (point) 1 (length updated-at))
+       (- (point) (length updated-at))
        'face
        'omnigent-session-attention))
     (unless folded

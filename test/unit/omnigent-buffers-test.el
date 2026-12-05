@@ -190,16 +190,27 @@
           (omnigent-session-mode)
           (omnigent-session-render)
           (goto-char (point-min))
-          (search-forward "! First")
+          (search-forward "First")
           (beginning-of-line)
-          (should (looking-at "    | ! First"))
+          (should (looking-at "    | First ! "))
+          (should
+           (equal
+            (buffer-substring-no-properties
+             (+ (point) 14) (line-end-position))
+            (omnigent--session-age "2025-01-01")))
           (should
            (eq
-            (get-text-property (+ (point) 6) 'face)
+            (get-text-property (+ (point) 12) 'face)
             'omnigent-session-attention))
           (should
            (eq
-            (get-text-property (+ (point) 8) 'face)
+            (face-attribute
+             'omnigent-session-attention
+             :weight)
+            'bold))
+          (should
+           (eq
+            (get-text-property (+ (point) 6) 'face)
             'omnigent-session-idle))
           (let* ((spinner (car omnigent-session--busy-overlays))
                  (frame (overlay-get spinner 'display)))
@@ -3696,20 +3707,20 @@ ls -la
               (pending_elicitations_count . 1)))
            omnigent-sessions--children)
           (omnigent-session-render)
-          (should (string-match-p "▸ ! Parent" (buffer-string)))
+          (should (string-match-p "▸ Parent !" (buffer-string)))
           (should-not (string-match-p "Child" (buffer-string)))
           (omnigent-session-toggle-tree)
-          (should (string-match-p "▸ ! Child" (buffer-string)))
+          (should (string-match-p "▸ Child !" (buffer-string)))
           (should-not (string-match-p "Grandchild" (buffer-string)))
           (forward-line 1)
           (omnigent-session-toggle-tree)
           (should
-           (string-match-p "^        ! Grandchild" (buffer-string)))
+           (string-match-p "^        Grandchild !" (buffer-string)))
           (forward-line -1)
           (omnigent-session-toggle-tree)
           (should
            (equal (omnigent-session--session-id-at-point) "parent"))
-          (should (string-match-p "▸ ! Parent" (buffer-string)))
+          (should (string-match-p "▸ Parent !" (buffer-string)))
           (should-not (string-match-p "Grandchild" (buffer-string)))
           (setq omnigent-sessions--watched-ids nil)
           (omnigent-session-render)
