@@ -32,21 +32,36 @@ With OpenRouter, use a full OpenRouter model ID. Both jobs default to
 `anthropic/claude-sonnet-5.5`. With OAuth, use a Claude Code model name or
 alias. Both jobs default to `sonnet`.
 
+## Set up issue publication
+
+1. Set the repository variable `UPSTREAM_LAST_REVIEWED_TAG` to the last
+   upstream release you reviewed. Use `v0.21.0` to start from that baseline.
+2. In **Settings → Environments**, create `upstream-review-manual` and add
+   required reviewers. Create `upstream-review-scheduled` without required
+   reviewers. Restrict both environments to your default branch.
+3. Create a fine-grained GitHub token scoped to this repository with
+   **Variables: Read and write**. Add it as the environment secret
+   `UPSTREAM_REVIEW_TAG_UPDATE_TOKEN` in both environments.
+
+The publication job uses the workflow token to create issues and the
+environment token to read and update the review tag.
+
 ## Run and review a scan
 
-For a first run, go to **Actions → Upstream feature review → Run workflow**.
-The manual defaults review the range from `v0.21.0` (exclusive) through
-`v0.22.0` (inclusive). Change both tags as needed for a backfill.
+Go to **Actions → Upstream feature review → Run workflow**. The defaults
+review from `v0.21.0` (exclusive) through `v0.22.0` (inclusive). Inspect the
+exact issue drafts in the run summary, then approve the publication job
+through **Review deployments**.
 
-The weekly scan is scheduled for Mondays at 16:23 UTC. It reviews all stable
-releases after `UPSTREAM_LAST_REVIEWED_TAG`. If there is no newer stable
-release, the run skips Claude Code.
+The weekly scan is scheduled for Saturdays at 7:00 a.m. Pacific time. It
+skips Claude Code if there is no newer stable release. When the scan produces a
+complete report, publication starts automatically.
 
-Open the run summary and check the coverage and proposals. File issues
-for the proposals you want to track. When you finish reviewing the range,
-set `UPSTREAM_LAST_REVIEWED_TAG` to the last release you reviewed. You update
-this variable manually. If a run fails or its coverage is incomplete, keep
-the old tag and rerun the range after you resolve the problem.
+The publication job advances `UPSTREAM_LAST_REVIEWED_TAG` after every
+draft has been filed or matched to an existing issue. A complete review
+with no drafts also advances the tag. Incomplete coverage or a failed
+issue creation leaves the tag in place. A retry checks existing issues
+for matching keys or titles.
 
 ## Request an implementation
 
