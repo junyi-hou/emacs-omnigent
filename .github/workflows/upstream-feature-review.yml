@@ -1,9 +1,10 @@
 name: Upstream feature review
 
 on:
-  schedule:
-    - cron: "0 7 * * 6"
-      timezone: "America/Los_Angeles"
+  # Weekly schedule paused. Uncomment to resume Saturdays at 7 a.m. Pacific.
+  # schedule:
+  #   - cron: "0 7 * * 6"
+  #     timezone: "America/Los_Angeles"
   issue_comment:
     types: [ created ]
   workflow_dispatch:
@@ -80,7 +81,7 @@ jobs:
           claude_args: >-
             --permission-mode default --tools Read,Glob,Grep --strict-mcp-config
             --allowedTools Read,Glob,Grep --json-schema
-            '{"type":"object","properties":{"report":{"type":"string"},"coverage_complete":{"type":"boolean"},"issues":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["key","title","body"],"additionalProperties":false}}},"required":["report","coverage_complete","issues"],"additionalProperties":false}'
+            '{"type":"object","properties":{"report":{"type":"string"},"coverage_complete":{"type":"boolean"},"issues":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"release_tag":{"type":"string"}},"required":["key","title","body","release_tag"],"additionalProperties":false}}},"required":["report","coverage_complete","issues"],"additionalProperties":false}'
           prompt: |
             Review upstream Omnigent releases for features that emacs-omnigent
             could support. Review the range from ${{ steps.sources.outputs.from_tag }}
@@ -110,8 +111,11 @@ jobs:
             source material needed for a reliable review.
 
             Return each publishable proposal in issues. Use a stable key such
-            as upstream PR number plus capability slug. Use a concise title
-            and a Markdown issue body with the upstream release and link,
+            as upstream PR number plus capability slug. Use a concise title.
+            Set release_tag to the exact upstream release tag that introduced
+            the proposed capability, for example v0.22.0. The publisher uses
+            this field as a GitHub label. Include the upstream release and
+            link in the Markdown issue body, along with
             current Emacs behavior with local evidence, an acceptance
             criterion, server dependencies, and triage. Return an empty
             issues array if there are no distinct gaps. Review and report
