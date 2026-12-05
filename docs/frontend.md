@@ -181,13 +181,14 @@ is needed.
 | Function call output | Merge into its function-call block. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
 
-Group assistant messages that share a `response_id` in one block.  Place the block at
-the first message and display the messages in transcript order. An assistant message
-without a response ID has its own block.
+Group assistant messages by response ID and keep final answers in a separate
+block.  Place each message block at its first message. A message without a
+response ID has its own block.
 
-Group consecutive tool calls under a summary such as `Ran 2 commands, Read 1
-file`.  Opening the group shows the individual call folds in transcript
-order. A call keeps its fold state when the group closes.
+Group tool calls with the same response ID under one summary. Place the
+summary before the final answer when one is available. Group consecutive calls
+that lack a response ID.  Opening the group shows the individual call folds in
+transcript order. A call keeps its fold state when the group closes.
 
 Separate blocks with a blank line. Use distinct headings and faces for error
 and elicitation blocks, without literal borders. A fold has a `▶` or `▼`
