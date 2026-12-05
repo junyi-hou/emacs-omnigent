@@ -181,14 +181,14 @@ is needed.
 | Function call output | Merge into its function-call block. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
 
-Show each assistant response under one heading. Show commentary first, the
-tool summary next, and the final answer last. A message without a response ID
-has its own heading.
+Show each assistant response under one heading. Keep commentary, tool groups, and final
+text in transcript order during streaming and after completion. A message without a
+response ID has its own heading.
 
-Group tool calls with the same response ID under one summary. Place the
-summary before the final answer when one is available. Group consecutive calls
-that lack a response ID.  Opening the group shows the individual call folds in
-transcript order. A call keeps its fold state when the group closes.
+Group consecutive tool calls with the same response ID under one summary.  Group
+consecutive calls that lack a response ID in the same way. A visible transcript item
+ends the current group. Opening the group shows the individual call folds in transcript
+order. A call keeps its fold state when the group closes.
 
 Separate blocks with a blank line. Use distinct headings and faces for error
 and elicitation blocks, without literal borders. A fold has a `▶` or `▼`

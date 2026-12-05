@@ -1884,7 +1884,7 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
     (id item outputs &optional continuations omit-heading)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
 CONTINUATIONS holds later messages in the same response block.
-OMIT-HEADING continues an assistant response after its tool group."
+OMIT-HEADING continues an assistant response in a new block."
   (let ((type (alist-get 'type item))
         (text (omnigent-conversation--text item)))
     (when-let* ((previous (alist-get 'omnigent-previous-id item))
@@ -2313,8 +2313,7 @@ OMIT-HEADING continues an assistant response after its tool group."
            (displayed (make-hash-table :test 'equal))
            (tool-groups (make-hash-table :test 'equal))
            (tool-parents (make-hash-table :test 'equal))
-           (response-tools (make-hash-table :test 'equal))
-           tool-group
+           previous-message-key
            display-order)
       (dolist (id omnigent-conversation--order)
         (let* ((item (gethash id omnigent-conversation--items))
@@ -2328,9 +2327,7 @@ OMIT-HEADING continues an assistant response after its tool group."
                       response-id
                       (equal
                        (alist-get 'phase item) "final_answer"))))
-               (first-id
-                (and message-key
-                     (gethash message-key response-starts))))
+               (previous-id (car display-order)))
           (cond
            ((equal type "function_call_output")
             (puthash (alist-get 'call_id item) item outputs))
@@ -2340,58 +2337,39 @@ OMIT-HEADING continues an assistant response after its tool group."
                      (omnigent-conversation--tool-turn-diff-p item)))
             nil)
            ((equal type "function_call")
-            (let ((group
-                   (if response-id
-                       (gethash response-id response-tools)
-                     tool-group)))
-              (unless group
-                (setq group (list 'tools id))
-                (if response-id
-                    (puthash response-id group response-tools)
-                  (setq tool-group group))
-                (puthash group t displayed)
-                (push group display-order))
+            (setq previous-message-key nil)
+            (let* ((previous-calls (gethash previous-id tool-groups))
+                   (previous-call
+                    (gethash
+                     (car previous-calls)
+                     omnigent-conversation--items))
+                   (group
+                    (if (and previous-calls
+                             (equal
+                              response-id
+                              (alist-get 'response_id previous-call)))
+                        previous-id
+                      (let ((group (list 'tools id)))
+                        (puthash group t displayed)
+                        (push group display-order)
+                        group))))
               (push id (gethash group tool-groups))
               (puthash id group tool-parents)
               (puthash id t displayed)))
            (t
-            (setq tool-group nil)
-            (if first-id
-                (push item (gethash first-id continuations))
-              (when message-key
-                (puthash message-key id response-starts))
+            (if (and message-key
+                     (equal message-key previous-message-key))
+                (push item (gethash previous-id continuations))
+              (when (and message-key
+                         (not (gethash response-id response-starts)))
+                (puthash response-id id response-starts))
               (puthash id t displayed)
-              (push id display-order))))))
-      ;; A final message can arrive before some of its response's tool calls.
-      ;; Place the complete group immediately above that message.
+              (push id display-order))
+            (setq previous-message-key message-key)))))
       (setq display-order
             (mapcan
              (lambda (id)
-               (let* ((calls (gethash id tool-groups))
-                      (item
-                       (gethash
-                        (or (car calls) id)
-                        omnigent-conversation--items))
-                      (response-id (alist-get 'response_id item))
-                      (final-id
-                       (and response-id
-                            (gethash
-                             (cons response-id t) response-starts))))
-                 (cond
-                  (calls
-                   (unless final-id
-                     (cons id (reverse calls))))
-                  ((and (equal id final-id)
-                        (gethash response-id response-tools))
-                   (let ((group (gethash response-id response-tools)))
-                     (cons
-                      group
-                      (append
-                       (reverse
-                        (gethash group tool-groups))
-                       (list id)))))
-                  (t
-                   (list id)))))
+               (cons id (reverse (gethash id tool-groups))))
              (nreverse display-order)))
       (maphash
        (lambda (id block)
@@ -2416,11 +2394,11 @@ OMIT-HEADING continues an assistant response after its tool group."
                (response-id (alist-get 'response_id item))
                (omit-heading
                 (and response-id
-                     (equal
-                      id
-                      (gethash (cons response-id t) response-starts))
-                     (gethash (cons response-id nil) response-starts)
-                     t))
+                     (equal (alist-get 'type item) "message")
+                     (equal (alist-get 'role item) "assistant")
+                     (not
+                      (equal
+                       id (gethash response-id response-starts)))))
                (signature
                 (if group
                     (list
@@ -2745,14 +2723,12 @@ OMIT-HEADING continues an assistant response after its tool group."
               "Reconnecting session…")
              (t
               (pcase stage
-                ("failed"
-                 (format "Sandbox provisioning failed%s"
+                ("failed" (format "Sandbox provisioning failed%s"
                          (if-let* ((err (alist-get 'error status)))
-                             (format " (%s)" err)
+                           (format " (%s)" err)
                            "")))
                 ("ready" nil)
-                ("action_required"
-                 (or (alist-get 'details status)
+                ("action_required" (or (alist-get 'details status)
                      "Sandbox provisioning needs your attention"))
                 ("cloning" "Cloning repositories…")
                 ("starting" "Connecting host…")
