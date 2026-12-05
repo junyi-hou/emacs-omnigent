@@ -528,61 +528,9 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
        (alist-get 'git (cdr draft)) nil)
       t)))
 
-(defun omnigent--create-from-main (draft)
-  "Create a session from the main checkout for DRAFT's workspace.
-Use a workspace outside a Git repository in place."
-  (let* ((fields (cdr draft))
-         (host (alist-get 'host_id fields))
-         (workspace (alist-get 'workspace fields)))
-    (omnigent-transport-request
-     "GET"
-     (concat
-      "/v1/hosts/"
-      (url-hexify-string host)
-      "/worktrees?path="
-      (url-hexify-string workspace))
-     (lambda (status body)
-       (when (and (eq draft omnigent--create-draft)
-                  (= (car draft) omnigent-transport--generation))
-         (cond
-          ((omnigent-transport-success-p status)
-           (let* ((worktrees
-                   (and (listp body) (alist-get 'data body)))
-                  (main
-                   (and (vectorp worktrees)
-                        (seq-find
-                         (lambda (row)
-                           (and (listp row)
-                                (equal (alist-get 'branch row) "main")
-                                (stringp (alist-get 'path row))
-                                (not
-                                 (string-empty-p
-                                  (alist-get 'path row)))))
-                         worktrees))))
-             (if main
-                 (progn
-                   (setf
-                    (alist-get 'workspace fields)
-                    (alist-get 'path main)
-                    (alist-get 'git fields) nil)
-                   (omnigent--create-submit))
-               (omnigent-sessions--error
-                "Create session"
-                nil
-                "No checkout on the main branch"))))
-          ((and (eql status 400)
-                (listp body) (stringp (alist-get 'detail body))
-                (string-prefix-p
-                 "worktree listing failed: not a git repository: "
-                 (alist-get 'detail body)))
-           (omnigent--create-submit))
-          (t
-           (omnigent-sessions--error
-            "Read repository worktrees" status body))))))))
-
 ;;;###autoload
 (defun omnigent-sessions-create (&optional edit)
-  "Create a session in the source workspace's main checkout when applicable.
+  "Create a session at the selected row location when it is available.
 Otherwise use configured and server defaults.
 With a prefix argument EDIT, open the session creation menu.
 If the configured host type is managed, start the menu with a managed draft."
@@ -609,15 +557,10 @@ If the configured host type is managed, start the menu with a managed draft."
          (fields (omnigent--create-default-fields))
          (configured-host (alist-get 'host_id fields))
          (row-id (and (derived-mode-p 'omnigent-session-mode) id))
-         (source-id
-          (or row-id
-              (and (not edit)
-                   (derived-mode-p 'omnigent-conversation-mode)
-                   omnigent-conversation-session-id)))
-         (source-location
-          (if row-id
-              session
-            `((host_id . ,host) (workspace . ,workspace)))))
+         (finish
+          (if edit
+              #'omnigent--create-menu
+            #'omnigent--create-submit)))
     (when (stringp project)
       (setf (alist-get 'project_id fields) project))
     (when (and id (derived-mode-p 'omnigent-session-mode))
@@ -637,38 +580,24 @@ If the configured host type is managed, start the menu with a managed draft."
                  (or (not configured-host)
                      (equal configured-host host)))
         (setf (alist-get 'workspace fields) workspace)))
-    (let* ((draft (cons omnigent-transport--generation fields))
-           (finish
-            (cond
-             (edit
-              #'omnigent--create-menu)
-             (source-id
-              (lambda () (omnigent--create-from-main draft)))
-             (t
-              #'omnigent--create-submit))))
+    (let ((draft (cons omnigent-transport--generation fields)))
       (setq
        omnigent--create-draft draft
        omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
-      (if (and source-id
+      (if (and row-id
                (not (and edit (omnigent--create-managed-p)))
                (not
-                (omnigent--create-use-row-location
-                 draft source-location)))
+                (omnigent--create-use-row-location draft session)))
           (omnigent-transport-get-session
-           source-id
+           row-id
            (lambda (status body)
              (when (and (eq draft omnigent--create-draft)
                         (= (car draft)
                            omnigent-transport--generation))
                (if (omnigent-transport-success-p status)
-                   (if (or (omnigent--create-use-row-location
-                            draft body)
-                           edit)
-                       (funcall finish)
-                     (omnigent-sessions--error
-                      "Create session"
-                      nil
-                      "Selected session has no host or workspace"))
+                   (progn
+                     (omnigent--create-use-row-location draft body)
+                     (funcall finish))
                  (message "%s"
                           (omnigent-transport-error-message
                            "Read selected session" status body))))))
