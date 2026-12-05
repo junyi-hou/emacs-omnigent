@@ -1519,10 +1519,7 @@ A nil BODY indicates a group header whose children render separately."
              (1+ start) (point) nil))))
         (when face
           (put-text-property start (point) 'face face))))
-    (insert
-     (if (and open (null body))
-         "\n"
-       "\n\n"))))
+    (insert "\n\n")))
 
 (defun omnigent-conversation--tool-output (output)
   "Return bounded display text for the tool result item OUTPUT."
@@ -2443,7 +2440,11 @@ OMIT-HEADING continues an assistant response after its tool group."
               (omnigent-conversation--block-remove block))
             (let ((start (point)))
               (if group
-                  (omnigent-conversation--fold id (car signature) nil)
+                  (omnigent-conversation--fold
+                   id
+                   (propertize (car signature)
+                               'face 'omnigent-session-archived)
+                   nil)
                 (omnigent-conversation--item id item outputs
                                              messages
                                              omit-heading))
@@ -2463,12 +2464,19 @@ OMIT-HEADING continues an assistant response after its tool group."
                 'rear-nonsticky
                 t
                 'line-prefix
-                "   "
+                (if parent
+                    "     "
+                  "   ")
                 'wrap-prefix
-                "   "))
+                (if parent
+                    "     "
+                  "   ")))
               (when (and (< start (point)) (button-at start))
                 (put-text-property
-                 start (1+ start) 'line-prefix "  "))
+                 start (1+ start) 'line-prefix
+                 (if parent
+                     "    "
+                   "  ")))
               (puthash
                id
                (list

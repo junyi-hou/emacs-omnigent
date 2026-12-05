@@ -1026,10 +1026,27 @@
            (output . "done"))))))
     (goto-char (point-min))
     (should (looking-at "▶ Ran 1 command, Read 1 file, Made 1 edit"))
+    (should
+     (eq
+      (get-text-property (+ (point) 2) 'face)
+      'omnigent-session-archived))
     (search-forward "ls -la")
     (should (invisible-p (match-beginning 0)))
     (goto-char (point-min))
     (omnigent-conversation-fold-at-point t)
+    (should
+     (looking-at "▼ Ran 1 command, Read 1 file, Made 1 edit\n\n▶"))
+    (should
+     (eq
+      (get-text-property (+ (point) 2) 'face)
+      'omnigent-session-archived))
+    (forward-line 2)
+    (should (equal (get-text-property (point) 'line-prefix) "    "))
+    (should (equal (get-text-property (point) 'wrap-prefix) "     "))
+    (should-not
+     (eq
+      (get-text-property (+ (point) 2) 'face)
+      'omnigent-session-archived))
     (search-forward "ls -la")
     (goto-char (match-beginning 0))
     (should-not (invisible-p (point)))
