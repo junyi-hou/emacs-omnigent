@@ -137,7 +137,7 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "c") #'omnigent-sessions-create)
     (define-key map (kbd "C") #'omnigent-session-create-project)
     (define-key map (kbd "a") #'omnigent-session-archive-at-point)
-    (define-key map (kbd "d") #'omnigent-session-pull-request-diff)
+    (define-key map (kbd "d") #'omnigent-session-diff-at-point)
     (define-key map (kbd "k") #'omnigent-session-delete-at-point)
     (define-key map (kbd "C-c C-n") #'omnigent-sessions-create)
     map)

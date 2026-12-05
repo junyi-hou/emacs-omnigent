@@ -21,10 +21,18 @@
        "#!/bin/sh\n"
        "case \"$1 $2 $3 $4 $5\" in\n"
        "  'pr view 42 -R github.com/example/repo')\n"
-       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\"}';;\n"
+       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}';;\n"
        "  'pr diff 42 -R github.com/example/repo')\n"
        "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
        "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+after';;\n"
+       "  'api --hostname github.com repos/example/repo/pulls/42 ')\n"
+       "    echo '{\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"commits\":1}';;\n"
+       "  'api --hostname github.com --paginate --slurp')\n"
+       "    echo '[[{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commit\":{\"message\":\"Fixture commit\"}}]]';;\n"
+       "  'api --hostname github.com -H Accept: application/vnd.github.diff')\n"
+       "    test \"$6\" = 'repos/example/repo/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' || exit 1\n"
+       "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
+       "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+commit';;\n"
        "  *) exit 1;;\n"
        "esac\n"))
     (set-file-modes cli #o700)
@@ -230,6 +238,31 @@
                      (with-current-buffer diff
                        (should (search-forward "+after" nil t)))
                    (kill-buffer diff)))
+               (cl-letf (((symbol-function 'completing-read)
+                          (lambda (_prompt
+                                   choices _predicate require-match)
+                            (should require-match)
+                            (should
+                             (equal
+                              (mapcar #'car choices)
+                              '("bbbbbbb Fixture commit")))
+                            (caar choices))))
+                 (with-current-buffer "*omnigent-sessions*"
+                   (let ((current-prefix-arg '(4)))
+                     (call-interactively (key-binding (kbd "d")))))
+                 (let ((diff
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (get-buffer
+                            (format
+                             "*omnigent-diff: %s:%s/commits/%s*"
+                             created
+                             (omnigent-integration--pr-url 42)
+                             (make-string 40 ?b)))))))
+                   (unwind-protect
+                       (with-current-buffer diff
+                         (should (search-forward "+commit" nil t)))
+                     (kill-buffer diff))))
                (should
                 (equal
                  (omnigent-integration--pull-request-numbers source)
