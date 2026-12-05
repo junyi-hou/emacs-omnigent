@@ -1022,6 +1022,37 @@
       (should (string-match-p "read src/a.el" text))
       (should (= 3 (how-many "▶ " (point-min) (point-max)))))))
 
+(ert-deftest omnigent-conversation-tool-heading-precedence ()
+  "Prefer descriptions, then MCP summaries, then generic headings."
+  (omnigent-conversation-test--buffer
+    (dolist
+        (call
+         '(("mcp__linear__get_issue"
+            "{\"id\":123,\"description\":\"Find the issue\"}"
+            "Find the issue")
+           ("mcp__linear__get_issue"
+            "{\"apiToken\":\"private\",\"id\":123,\"limit\":20,\"fields\":[\"title\"],\"query\":\"Open issues\"}"
+            "Get issue · 123 · Open issues [linear]")
+           ("linear__get_issue" "{}" "Get issue [linear]")
+           ("other_tool"
+            "{\"query\":\"hello\"}"
+            "other_tool {\"query\":\"hello\"}")))
+      (pcase-let ((`(,name ,arguments ,heading) call))
+        (omnigent-conversation--event
+         "response.output_item.done"
+         `((item
+            .
+            ((id . ,heading)
+             (call_id . ,heading)
+             (type . "function_call")
+             (name . ,name)
+             (arguments . ,arguments)))))
+        (should
+         (string-match-p
+          (concat
+           "^▶ .* " (regexp-quote heading) "$")
+          (buffer-string)))))))
+
 (ert-deftest omnigent-conversation-shell-heading-prefers-description
     ()
   "Use the shell description when present and unwrap the command otherwise."
