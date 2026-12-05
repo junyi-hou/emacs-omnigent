@@ -18,10 +18,40 @@
         (should (get-text-property position 'read-only))
         (setq previous (+ position (length text)))))))
 
+(defun omnigent-integration--check-messaging-history (history)
+  "Check HISTORY when the queued prompt can share the active response."
+  (pcase-let ((`(,prompt
+                 ,first-reply
+                 ,follow-up
+                 ,queued-prompt
+                 ,queue-reply
+                 ,final-reply)
+               history))
+    (let ((queue-position
+           (omnigent-integration--message-position queue-reply))
+          (final-position
+           (omnigent-integration--message-position final-reply)))
+      (should final-position)
+      (omnigent-integration--check-message-history
+       (append
+        (list prompt first-reply follow-up)
+        (if (and queue-position
+                 (equal
+                  (get-text-property
+                   queue-position 'omnigent-conversation-item-id)
+                  (get-text-property
+                   final-position 'omnigent-conversation-item-id)))
+            (list queue-reply final-reply queued-prompt)
+          (list queued-prompt final-reply)))))))
+
 (defun omnigent-integration--check-live-messaging (id history)
   "Send and receive HISTORY in the current conversation for ID."
   (pcase-let ((`(,prompt
-                 ,first-reply ,follow-up ,queued-prompt ,final-reply)
+                 ,first-reply
+                 ,follow-up
+                 ,queued-prompt
+                 ,_queue-reply
+                 ,final-reply)
                history))
     (goto-char (point-max))
     (should (equal (buffer-substring (- (point) 2) (point)) "> "))
@@ -161,7 +191,7 @@
               'omnigent-session-idle)
              (not (omnigent-integration--session-row-spinner id))))))
     (should-not (omnigent-integration--message-position "[queued] >"))
-    (omnigent-integration--check-message-history history)
+    (omnigent-integration--check-messaging-history history)
     (should
      (= (how-many "before the last part of this reply arrives"
                   (point-min)
@@ -219,6 +249,7 @@
                       first-reply
                       follow-up
                       queued-prompt
+                      queue-reply
                       final-reply)))
                (with-current-buffer buffer
                  (condition-case err
@@ -231,7 +262,8 @@
                  (kill-buffer buffer))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
-                 (omnigent-integration--check-message-history history)
+                 (omnigent-integration--check-messaging-history
+                  history)
                  (should (string-suffix-p "> " (buffer-string))))))
          (omnigent-disconnect))))))
 
