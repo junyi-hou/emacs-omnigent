@@ -101,6 +101,7 @@
           (omnigent-integration-run-server-url run))
          (omnigent-auth-method 'none)
          (omnigent-open-session-list-on-connect t)
+         (omnigent-side-window-width 45)
          (omnigent-session-default-host-type "external")
          (omnigent-session-default-host nil)
          (omnigent-session-default-workspace nil)
