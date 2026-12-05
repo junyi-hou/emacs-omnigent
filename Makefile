@@ -1,5 +1,7 @@
 EMACS ?= emacs
-OMNIGENT_REPO ?= $(CURDIR)/.tools/omnigent-upstream
+OMNIGENT_TAG := v0.22.0
+OMNIGENT_TEST_REPO := $(CURDIR)/.tools/omnigent-upstream-$(OMNIGENT_TAG)
+OMNIGENT_REPO ?= $(OMNIGENT_TEST_REPO)
 ELISP_AUTOFMT ?= $(HOME)/.emacs.d/elpaca/sources/emacs-elisp-autofmt/elisp-autofmt-cmd.py
 
 .PHONY: test test-deps integration-deps unit-test integration-test format
@@ -17,8 +19,8 @@ integration-deps: export UV_PYTHON_INSTALL_DIR := $(CURDIR)/.tools/uv/python
 integration-deps: export UV_PYTHON_BIN_DIR := $(CURDIR)/.tools/uv/bin
 integration-deps: test-deps
 	@mkdir -p .tools/uv
-	@if [ "$(OMNIGENT_REPO)" = "$(CURDIR)/.tools/omnigent-upstream" ] && [ ! -d "$(OMNIGENT_REPO)" ]; then \
-	  git clone --depth 1 https://github.com/omnigent-ai/omnigent.git "$(OMNIGENT_REPO)"; \
+	@if [ "$(OMNIGENT_REPO)" = "$(OMNIGENT_TEST_REPO)" ] && [ ! -d "$(OMNIGENT_REPO)" ]; then \
+	  git clone --depth 1 --branch "$(OMNIGENT_TAG)" https://github.com/omnigent-ai/omnigent.git "$(OMNIGENT_REPO)"; \
 	fi
 	@test -f "$(OMNIGENT_REPO)/.python-version" || (echo "Set OMNIGENT_REPO to an official Omnigent checkout" >&2; exit 1)
 	npm install --prefix .tools/agents --no-save --no-package-lock --no-audit --no-fund \
