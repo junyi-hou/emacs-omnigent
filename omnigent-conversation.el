@@ -1485,7 +1485,8 @@ Signal an error if point is not in a foldable block."
 (defun omnigent-conversation--fold
     (id heading body &optional face markdown)
   "Insert a fold for ID with HEADING, BODY, and optional FACE.
-When MARKDOWN is non-nil, fontify the open body as Markdown."
+When MARKDOWN is non-nil, fontify the open body as Markdown.
+A nil BODY indicates a group header whose children render separately."
   (let ((open (gethash id omnigent-conversation--folds)))
     (insert-text-button (if open
                             "▼"
@@ -1505,19 +1506,23 @@ When MARKDOWN is non-nil, fontify the open body as Markdown."
                         'follow-link
                         t)
     (insert " " heading)
-    (let ((start (point)))
-      (insert "\n" body)
-      (cond
-       ((not open)
-        (put-text-property
-         start (point) 'invisible 'omnigent-conversation-fold))
-       (markdown
-        (with-silent-modifications
-          (omnigent-conversation--markdown-apply
-           (1+ start) (point) nil))))
-      (when face
-        (put-text-property start (point) 'face face)))
-    (insert "\n\n")))
+    (when body
+      (let ((start (point)))
+        (insert "\n" body)
+        (cond
+         ((not open)
+          (put-text-property
+           start (point) 'invisible 'omnigent-conversation-fold))
+         (markdown
+          (with-silent-modifications
+            (omnigent-conversation--markdown-apply
+             (1+ start) (point) nil))))
+        (when face
+          (put-text-property start (point) 'face face))))
+    (insert
+     (if (and open (null body))
+         "\n"
+       "\n\n"))))
 
 (defun omnigent-conversation--tool-output (output)
   "Return bounded display text for the tool result item OUTPUT."
@@ -2231,6 +2236,39 @@ CONTINUATIONS holds later messages in the same response block."
   (set-marker (nth 1 block) nil)
   (set-marker (nth 2 block) nil))
 
+(defun omnigent-conversation--tool-group-heading (items)
+  "Return a summary of the tool calls in ITEMS."
+  (let ((commands 0)
+        (reads 0)
+        (edits 0)
+        (other 0))
+    (dolist (item items)
+      (cond
+       ((omnigent-conversation--tool-shell-p item)
+        (cl-incf commands))
+       ((member (alist-get 'name item) '("Read" "read"))
+        (cl-incf reads))
+       ((omnigent-conversation--tool-patch-p item)
+        (cl-incf edits))
+       (t
+        (cl-incf other))))
+    (string-join (delq
+                  nil
+                  (mapcar
+                   (lambda (entry)
+                     (pcase-let ((`(,count ,label) entry))
+                       (when (> count 0)
+                         (format "%s%s"
+                                 (format label count)
+                                 (if (= count 1)
+                                     ""
+                                   "s")))))
+                   `((,commands "Ran %d command")
+                     (,reads "Read %d file")
+                     (,edits "Made %d edit")
+                     (,other "Called %d tool"))))
+                 ", ")))
+
 (defun omnigent-conversation--block-signature
     (id item outputs continuations)
   "Return the rendering inputs for ID, ITEM, OUTPUTS and CONTINUATIONS."
@@ -2273,6 +2311,9 @@ CONTINUATIONS holds later messages in the same response block."
            (response-starts (make-hash-table :test 'equal))
            (continuations (make-hash-table :test 'equal))
            (displayed (make-hash-table :test 'equal))
+           (tool-groups (make-hash-table :test 'equal))
+           (tool-parents (make-hash-table :test 'equal))
+           tool-group
            display-order)
       (dolist (id omnigent-conversation--order)
         (let* ((item (gethash id omnigent-conversation--items))
@@ -2285,14 +2326,31 @@ CONTINUATIONS holds later messages in the same response block."
                (first-id
                 (and response-id
                      (gethash response-id response-starts))))
-          (when (equal type "function_call_output")
+          (cond
+           ((equal type "function_call_output")
             (puthash (alist-get 'call_id item) item outputs))
-          (if first-id
-              (push item (gethash first-id continuations))
-            (when response-id
-              (puthash response-id id response-starts))
+           ((or (equal type "resource_event")
+                (eq (alist-get 'is_meta item) t)
+                (and (equal type "function_call")
+                     (omnigent-conversation--tool-turn-diff-p item)))
+            nil)
+           ((equal type "function_call")
+            (unless tool-group
+              (setq tool-group (list 'tools id))
+              (puthash tool-group t displayed)
+              (push tool-group display-order))
+            (push item (gethash tool-group tool-groups))
+            (puthash id tool-group tool-parents)
             (puthash id t displayed)
-            (push id display-order))))
+            (push id display-order))
+           (t
+            (setq tool-group nil)
+            (if first-id
+                (push item (gethash first-id continuations))
+              (when response-id
+                (puthash response-id id response-starts))
+              (puthash id t displayed)
+              (push id display-order))))))
       (maphash
        (lambda (id block)
          (unless (gethash id displayed)
@@ -2304,9 +2362,22 @@ CONTINUATIONS holds later messages in the same response block."
         (let* ((item (gethash id omnigent-conversation--items))
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
+               (group (gethash id tool-groups))
+               (parent (gethash id tool-parents))
+               (hidden
+                (and parent
+                     (not
+                      (gethash parent omnigent-conversation--folds))))
                (signature
-                (omnigent-conversation--block-signature
-                 id item outputs messages)))
+                (if group
+                    (list
+                     (omnigent-conversation--tool-group-heading
+                      group)
+                     (gethash id omnigent-conversation--folds))
+                  (cons
+                   hidden
+                   (omnigent-conversation--block-signature
+                    id item outputs messages)))))
           (if (and block
                    (= (point) (nth 1 block))
                    (equal signature (car block)))
@@ -2314,7 +2385,16 @@ CONTINUATIONS holds later messages in the same response block."
             (when block
               (omnigent-conversation--block-remove block))
             (let ((start (point)))
-              (omnigent-conversation--item id item outputs messages)
+              (if group
+                  (omnigent-conversation--fold id (car signature) nil)
+                (omnigent-conversation--item id item outputs
+                                             messages))
+              (when hidden
+                (put-text-property
+                 start
+                 (point)
+                 'invisible
+                 'omnigent-conversation-fold))
               (add-text-properties
                start (point)
                (list
@@ -2335,8 +2415,12 @@ CONTINUATIONS holds later messages in the same response block."
                id
                (list
                 (copy-tree
-                 (omnigent-conversation--block-signature
-                  id item outputs messages))
+                 (if group
+                     signature
+                   (cons
+                    hidden
+                    (omnigent-conversation--block-signature
+                     id item outputs messages))))
                 (copy-marker start (< start (point)))
                 (copy-marker (point)))
                omnigent-conversation--blocks)))))

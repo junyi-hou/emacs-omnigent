@@ -142,16 +142,19 @@ server reset, close the conversation buffers; their unsent drafts are lost.
 
 ## Transcript state
 
-Merge function calls and outputs by `call_id`. Keep one fold unit per call, with no
-nesting. The display and output size limits are defined in [frontend.md](frontend.md).
+Merge function calls and outputs by `call_id`. Group consecutive calls under
+one summary fold. Each call keeps its own fold inside the group. See
+[frontend.md](frontend.md) for display and output size limits.
 
 Unknown stream events are ignored. Ignore is better than error: the server adds event
 types faster than any client tracks them.
 
 ## Fold state
 
-Keep fold state in a buffer-local hash table keyed by item ID. Preserve it across
-snapshot refreshes. Fold presentation belongs to [frontend.md](frontend.md).
+Keep fold state in a buffer-local hash table. Key an item fold by its item ID.
+Key a tool group fold by the ID of its first call, with a separate key for the
+group. Preserve fold state across snapshot refreshes. Fold presentation
+belongs to [frontend.md](frontend.md).
 
 ## Composer and sending
 
