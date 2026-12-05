@@ -51,8 +51,10 @@ the old tag and rerun the range after you resolve the problem.
 ## Request an implementation
 
 1. Choose an open issue with a clear scope and acceptance criteria.
-2. From an account with repository write access, post a new comment that
-   contains exactly `/implement`.
+2. From an account with repository write access, start a new comment with
+   `/implement`. You can add instructions after a space or on the next line.
+   For example, write `/implement Add a unit test for the empty state.`
+   Claude Code applies these instructions within the approved issue scope.
 3. Check the **Upstream feature review** run. Claude Code works on a GitHub-hosted
    runner. If it prepares a patch, a separate job opens a draft PR for
    you to review. If there is no patch, check the Claude Code step log.
