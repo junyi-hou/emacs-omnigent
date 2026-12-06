@@ -37,6 +37,11 @@ def summary(message):
 def preview(path):
     """Show the exact drafts and save a validated batch for publication."""
     review = json.loads(os.environ["REVIEW_RESULT"])
+    for issue in review["issues"]:
+        marker = f"<!-- upstream-review:{issue['key']} -->"
+        body = issue["body"].rstrip()
+        if body.endswith("\n" + marker):
+            issue["body"] = body.removesuffix(marker).rstrip()
     validate(review)
     summary(review["report"])
     summary("\n## Issue drafts")
