@@ -2027,9 +2027,41 @@ The caller must obtain confirmation first."
   "Face for merged and closed pull requests."
   :group 'omnigent)
 (defface omnigent-session-attention
-  '((t :inherit warning :weight bold))
+  '((t :foreground "yellow" :weight bold))
   "Face for the pending elicitation marker."
   :group 'omnigent)
+(defface omnigent-session-updated '((t :foreground "white"))
+  "Face for the session update marker."
+  :group 'omnigent)
+
+(define-fringe-bitmap
+  'omnigent-session-exclamation
+  [#x18 #x18 #x18 #x18 #x18 #x00 #x18 #x18]
+  nil
+  8
+  'center)
+
+(define-fringe-bitmap 'omnigent-session-dot [#x18 #x3c #x3c #x18]
+  nil
+  8
+  'center)
+
+(defun omnigent-session--fringe-p ()
+  "Return non-nil if the session list can display a left fringe."
+  (if-let* ((window (get-buffer-window (current-buffer) t)))
+    (and (display-graphic-p (window-frame window))
+         (>= (car (window-fringes window)) 8))
+    (and (display-graphic-p)
+         (>= (or (frame-parameter nil 'left-fringe) 8) 8))))
+
+(defun omnigent-session--put-fringe-marker (start bitmap face)
+  "Display BITMAP with FACE in the left fringe at START."
+  (let ((overlay (make-overlay start (1+ start))))
+    (overlay-put overlay 'evaporate t)
+    (overlay-put
+     overlay 'before-string
+     (propertize " " 'display (list 'left-fringe bitmap face)))))
+
 (defface omnigent-session-project
   '((t :inherit font-lock-keyword-face :weight normal))
   "Face for project headings."
@@ -2227,39 +2259,50 @@ The caller must obtain confirmation first."
                                  'unassigned
                                  omnigent-sessions--project-lists))
                         '(unassigned))))
-              (let ((folded
-                     (member key omnigent-session--folded-projects))
-                    last-session
-                    (name
-                     (if (eq key 'unassigned)
-                         "Unassigned"
-                       (or (alist-get
-                            'name
-                            (cl-find
-                             key
-                             omnigent-sessions-projects
-                             :key
-                             (lambda (row) (alist-get 'id row))
-                             :test #'equal))
-                           key))))
+              (let* ((folded
+                      (member key omnigent-session--folded-projects))
+                     last-session
+                     (start (point))
+                     (pending
+                      (and folded
+                           (seq-some
+                            #'omnigent-session--descendant-pending-p
+                            (gethash key groups))))
+                     (fringe (omnigent-session--fringe-p))
+                     (name
+                      (if (eq key 'unassigned)
+                          "Unassigned"
+                        (or (alist-get
+                             'name
+                             (cl-find
+                              key
+                              omnigent-sessions-projects
+                              :key
+                              (lambda (row) (alist-get 'id row))
+                              :test #'equal))
+                            key))))
                 (insert
-                 (propertize
-                  (concat
-                   (if folded
-                       "▸ "
-                     "▾ ")
-                   (if (and folded
-                            (seq-some
-                             #'omnigent-session--descendant-pending-p
-                             (gethash key groups)))
-                       (propertize "! "
+                 (propertize (concat
+                              (if folded
+                                  "▸ "
+                                "▾ ")
+                              (if (and pending (not fringe))
+                                  (propertize
+                                   "! "
                                    'face 'omnigent-session-attention)
-                     "")
-                   (replace-regexp-in-string "[\n\r]" " " name) "\n")
-                  'omnigent-session-project
-                  key
-                  'face
-                  'omnigent-session-project))
+                                "")
+                              (replace-regexp-in-string
+                               "[\n\r]" " " name)
+                              "\n")
+                             'omnigent-session-project
+                             key
+                             'face
+                             'omnigent-session-project))
+                (when (and pending fringe)
+                  (omnigent-session--put-fringe-marker
+                   start
+                   'omnigent-session-exclamation
+                   'omnigent-session-attention))
                 (unless folded
                   (dolist (session (nreverse (gethash key groups)))
                     (setq last-session session)
@@ -2377,17 +2420,22 @@ Use FACE for the full button label."
          (title (alist-get 'title session))
          (face (omnigent-session--session-face session))
          (age (omnigent--session-age (alist-get 'updated_at session)))
+         (updated
+          (and (eq face 'omnigent-session-idle)
+               (not pending)
+               (not busy)
+               (not (eq (alist-get 'busy session) t))
+               (omnigent-session--updated-since-visit-p session)))
+         (fringe (omnigent-session--fringe-p))
          (updated-at
           (cond
+           (fringe
+            age)
            (pending
             (if age
                 (concat "! " age)
               "!"))
-           ((and age
-                 (eq face 'omnigent-session-idle)
-                 (not busy)
-                 (not (eq (alist-get 'busy session) t))
-                 (omnigent-session--updated-since-visit-p session))
+           ((and updated age)
             (concat "• " age))
            (t
             age)))
@@ -2438,12 +2486,21 @@ Use FACE for the full button label."
       project
       'face
       face))
-    (when pending
+    (cond
+     ((and fringe (or pending updated))
+      (if pending
+          (omnigent-session--put-fringe-marker
+           start
+           'omnigent-session-exclamation
+           'omnigent-session-attention)
+        (omnigent-session--put-fringe-marker
+         start 'omnigent-session-dot 'omnigent-session-updated)))
+     (pending
       (put-text-property
        (- (point) 1 (length updated-at))
        (- (point) (length updated-at))
        'face
-       'omnigent-session-attention))
+       'omnigent-session-attention)))
     (unless folded
       (dolist (pr (gethash id omnigent-session--pull-requests))
         (let* ((state (downcase (or (alist-get 'state pr) "")))

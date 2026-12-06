@@ -30,17 +30,17 @@ nearest surviving row before it. Indent each child session one level
 below its parent. Apply the same rule to descendants at every level.
 Follow the [child session freshness rules](session-tree.md#child-session-freshness).
 
-Show each session on one line. Show the conversation spinner before the title
-of each running or waiting session. Use the idle face for these rows. Show
-`!` in a separate column when an elicitation is pending; otherwise leave it
-blank. Use the child's WebSocket `pending_elicitations_count` for its
-marker. When a fold hides a child with a pending request, show the marker on
-the visible folded ancestor. Stop using a child's cached count for that
-ancestor when its watch ends. Keep using updates for a child that remains
-watched because its own conversation is open. Truncate long titles rather
-than wrap lines, and keep the attention marker visible in narrow windows. Do not show a legend in the buffer. Use `g`
-for manual refresh. Use a 60-second timer to refresh the list, even if the side
-window is hidden. Reset the timer on each refresh and stop it on disconnect.
+Show each session on one line. Show the conversation spinner before the title of each
+running or waiting session. Use the idle face for these rows. Show a yellow `!` in the
+left fringe when an elicitation is pending. If the fringe is unavailable, show `!` next
+to the age. Use the child's WebSocket `pending_elicitations_count` for its marker. When
+a fold hides a child with a pending request, show the marker on the visible folded
+ancestor. Stop using a child's cached count for that ancestor when its watch ends. Keep
+using updates for a child that remains watched because its own conversation is
+open. Truncate long titles rather than wrap lines, and keep the attention marker visible
+in narrow windows. Do not show a legend in the buffer. Use `g` for manual refresh.
+Use a 60-second timer to refresh the list, even if the side window is hidden.
+Reset the timer on each refresh and stop it on disconnect.
 If refresh fails, report the failure and keep the existing rows, which may be
 stale. If a project fetch reports more sessions, show `...` below that
 project’s session rows. `RET` opens the selected session's conversation buffer in the main
@@ -85,12 +85,12 @@ confirmation. First, archive and unassign all of its sessions. If a session upda
 fails, keep the project. The server has no project archive action.
 
 Use the session state face on the whole line, with a separate attention face on
-`!`. Provide faces for idle, failed, and archived sessions. Use the archived face
-for archived sessions regardless of their reported status. Omit the spinner
-for archived sessions. Show a dot before the age of an idle session when its
-server update time is later than the end of its last visit. A visit lasts while the
-conversation is selected in a visible window. Clear the dot when a visit
-starts.
+`!`. Provide faces for idle, failed, and archived sessions. Use the archived face for
+archived sessions regardless of their reported status. Omit the spinner for archived
+sessions. Show a white dot in the left fringe of an idle session when its server update
+time is later than the end of its last visit. If the fringe is unavailable, show the dot
+before the age. The attention marker takes priority. A visit lasts while the
+conversation is selected in a visible window. Clear the dot when a visit starts.
 Show failed actions with the action, session title, and available status and
 diagnostics. Follow the [API callback
 design](api-callbacks.md#validation-and-error-presentation) for one-shot
