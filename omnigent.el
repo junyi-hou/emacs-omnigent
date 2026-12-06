@@ -3548,7 +3548,7 @@ Use a private side chat on the source runner to read the conversation."
     (message "Generating title...")
     (omnigent-side-chat-ask
      id
-     "Write a short session title based on the recent conversation before this request. Return only the title on one line, without quotes or markup. Do not use tools."
+     "Write a session title based on the recent conversation before this request. Make the title as short as possible. Return only the title on one line, without quotes or markup. Do not use tools."
      (apply-partially #'omnigent--apply-generated-session-title
                       id title))))
 

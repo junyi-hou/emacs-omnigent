@@ -63,13 +63,12 @@
          (generated-title "Reviewed")
          (prompt "Session management title context")
          (reply "The review is ready."))
-     (dolist
-         (exchange
-          (list
-           (cons prompt reply)
-           (cons
-            "Write a short session title based on the recent conversation"
-            generated-title)))
+     (dolist (exchange
+              (list
+               (cons prompt reply)
+               (cons
+                "Make the title as short as possible."
+                generated-title)))
        (omnigent-integration--post-json
         (concat
          (omnigent-integration-run-mock-url run) "/mock/configure")

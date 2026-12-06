@@ -2,6 +2,18 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-generate-session-title-requests-shortest-title
+    ()
+  "Ask the agent to make the session title as short as possible."
+  (cl-letf (((symbol-function 'omnigent--action-target)
+             (lambda () '("session" . "Old title")))
+            ((symbol-function 'omnigent-side-chat-ask)
+             (lambda (_id prompt _callback)
+               (should
+                (string-match-p
+                 "Make the title as short as possible\\." prompt)))))
+    (omnigent-generate-session-title)))
+
 (ert-deftest omnigent-session-render-preserves-row-across-refresh ()
   "Keep the selected row or prefer its surviving successor to its predecessor."
   (with-temp-buffer
