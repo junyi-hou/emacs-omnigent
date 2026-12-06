@@ -2143,19 +2143,37 @@ The caller must obtain confirmation first."
   (get-text-property
    (line-beginning-position) 'omnigent-session-project))
 
+(defun omnigent-session--row-key ()
+  "Return the identity of the row that contains point."
+  (let ((start (line-beginning-position)))
+    (or (get-text-property start 'omnigent-session-resource)
+        (when-let* ((id
+                     (get-text-property start 'omnigent-session-id)))
+          (cons 'session id))
+        (when-let* ((project (omnigent-session--project-at-point)))
+          (cons 'project project)))))
+
+(defun omnigent-session--row-preferences ()
+  "Return the current row, following rows, then preceding rows in reverse order."
+  (save-excursion
+    (let ((start (line-beginning-position))
+          before
+          after)
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let* ((key (omnigent-session--row-key)))
+          (if (< (point) start)
+              (push key before)
+            (push key after)))
+        (forward-line 1))
+      (nconc (nreverse after) before))))
+
 (defun omnigent-session-render ()
-  "Render the session list and preserve point on the current row."
+  "Render the session list and restore point to the best surviving row."
   (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
     (with-current-buffer buffer
-      (let* ((resource
-              (get-text-property
-               (line-beginning-position) 'omnigent-session-resource))
-             (id (omnigent-session--session-id-at-point))
-             (project
-              (or (omnigent-session--project-at-point)
-                  (get-text-property
-                   (line-beginning-position)
-                   'omnigent-session-project-id)))
+      (let* ((window-rows
+              (list (cons nil (omnigent-session--row-preferences))))
              (inhibit-read-only t)
              (sessions
               (sort (copy-sequence (omnigent-sessions-visible))
@@ -2173,6 +2191,12 @@ The caller must obtain confirmation first."
                             (string>
                              (format "%s" (or left ""))
                              (format "%s" (or right ""))))))))))
+        (dolist (window (get-buffer-window-list buffer nil t))
+          (unless (eq window (selected-window))
+            (save-excursion
+              (goto-char (window-point window))
+              (push (cons window (omnigent-session--row-preferences))
+                    window-rows))))
         (mapc #'delete-overlay omnigent-session--busy-overlays)
         (setq omnigent-session--busy-overlays nil)
         (erase-buffer)
@@ -2273,40 +2297,23 @@ The caller must obtain confirmation first."
                              omnigent--busy-interval
                              #'omnigent-session--busy-tick
                              buffer))))
-        (goto-char (point-min))
-        (when resource
-          (while (and (not (eobp))
-                      (not
-                       (equal
-                        resource
-                        (get-text-property
-                         (point) 'omnigent-session-resource))))
+        (let ((positions (make-hash-table :test 'equal)))
+          (goto-char (point-min))
+          (while (not (eobp))
+            (when-let* ((key (omnigent-session--row-key)))
+              (puthash key (point) positions))
             (forward-line 1))
-          (when (eobp)
-            (setq resource nil)
-            (goto-char (point-min))))
-        (when (and (not resource) (or id project))
-          (while (and (not (eobp))
-                      (not
-                       (if id
-                           (equal
-                            id
-                            (omnigent-session--session-id-at-point))
-                         (equal
-                          project
-                          (omnigent-session--project-at-point)))))
-            (forward-line 1))
-          (when (eobp)
-            (goto-char (point-min))
-            (when project
-              (while (and (not (eobp))
-                          (not
-                           (equal
-                            project
-                            (omnigent-session--project-at-point))))
-                (forward-line 1))
-              (when (eobp)
-                (goto-char (point-min))))))))))
+          (dolist (entry window-rows)
+            (let ((window (car entry))
+                  (position
+                   (or (seq-some
+                        (lambda (key)
+                          (gethash key positions))
+                        (cdr entry))
+                       (point-min))))
+              (if window
+                  (set-window-point window position)
+                (goto-char position)))))))))
 
 (defvar omnigent-session--pull-requests (make-hash-table :test 'equal)
   "Linked pull requests by session ID.")
