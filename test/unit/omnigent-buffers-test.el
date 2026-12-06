@@ -2091,6 +2091,53 @@ ls -la
       (should (eq canceled 'timer))
       (should-not omnigent--refresh-timer))))
 
+(ert-deftest omnigent-session-graphical-status-markers-use-left-fringe
+    ()
+  "Show attention and unread updates in the left fringe."
+  (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
+        (omnigent-session--visiting nil)
+        (omnigent-sessions
+         '(((id . "pending")
+            (title . "Pending")
+            (updated_at . 3)
+            (pending_elicitations_count . 1))
+           ((id . "updated") (title . "Updated") (updated_at . 2)))))
+    (puthash "pending" 1 omnigent-session--last-visits)
+    (puthash "updated" 1 omnigent-session--last-visits)
+    (unwind-protect
+        (with-current-buffer (get-buffer-create "*omnigent-sessions*")
+          (omnigent-session-mode)
+          (cl-letf (((symbol-function 'display-graphic-p)
+                     (lambda (&optional _) t))
+                    ((symbol-function 'omnigent--session-age)
+                     (lambda (_) "1hr")))
+            (omnigent-session-render)
+            (goto-char (point-min))
+            (dolist (row
+                     '(("Pending"
+                        omnigent-session-exclamation
+                        omnigent-session-attention)
+                       ("Updated"
+                        omnigent-session-dot
+                        omnigent-session-updated)))
+              (search-forward (car row))
+              (should (looking-at " 1hr$"))
+              (should
+               (seq-some
+                (lambda (overlay)
+                  (when-let* ((marker
+                               (overlay-get overlay 'before-string)))
+                    (equal
+                     (get-text-property 0 'display marker)
+                     (cons 'left-fringe (cdr row)))))
+                (overlays-at (line-beginning-position)))))
+            (setq omnigent-session--visiting "updated")
+            (omnigent-session-render)
+            (goto-char (point-min))
+            (search-forward "Updated")
+            (should-not (overlays-at (line-beginning-position)))))
+      (kill-buffer "*omnigent-sessions*"))))
+
 (ert-deftest omnigent-session-updated-age-has-dot-only-when-idle ()
   "Place a dot before the age of an updated idle session."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
