@@ -704,7 +704,8 @@ When MENU is non-nil, restore the draft after a failed request."
     (user-error "Server changed during session creation"))
   (let ((fields (cdr draft)))
     (cond
-     ((and (not (omnigent--create-managed-p))
+     ((and (not (alist-get 'parent_session_id fields))
+           (not (omnigent--create-managed-p))
            (not
             (and (alist-get 'host_id fields)
                  (alist-get 'workspace fields))))
@@ -730,7 +731,8 @@ When MENU is non-nil, restore the draft after a failed request."
             (menu
              (omnigent--create-menu)))))
        nil (alist-get 'agent_reference fields) t))
-     ((and (omnigent--create-managed-p)
+     ((and (not (alist-get 'parent_session_id fields))
+           (omnigent--create-managed-p)
            (not (alist-get 'sandbox_profile_id fields)))
       (omnigent--create-read-profile draft
                                      (lambda ()
@@ -745,7 +747,17 @@ When MENU is non-nil, restore the draft after a failed request."
 (defun omnigent--create-send (draft menu)
   "Send DRAFT and restore MENU after a failed request when non-nil."
   (omnigent-sessions--submit-create
-   (car draft) (cdr draft)
+   (car draft)
+   (if (alist-get 'parent_session_id (cdr draft))
+       ;; A child uses its parent's runner. Keep placement in the draft
+       ;; so clearing the parent restores the standalone session settings.
+       (seq-remove
+        (lambda (field)
+          (memq
+           (car field)
+           '(host_type host_id workspace git excluded_pull_requests)))
+        (cdr draft))
+     (cdr draft))
    (when menu
      (lambda (status body)
        (omnigent-sessions--created status body)
@@ -782,6 +794,65 @@ When MENU is non-nil, restore the draft after a failed request."
   (omnigent--create-pick-location
    omnigent--create-draft (lambda (_) (omnigent--create-menu))
    (cdr omnigent--create-draft)))
+
+(defun omnigent--create-parent ()
+  "Choose an active parent session or clear the parent for this draft."
+  (interactive)
+  (let ((draft omnigent--create-draft))
+    (omnigent-transport-request
+     "GET"
+     "/v1/sessions?limit=1000&sort_by=updated_at&order=desc&kind=any"
+     (lambda (status body)
+       (when (and (eq draft omnigent--create-draft)
+                  (= (car draft) omnigent-transport--generation))
+         (cond
+          ((not (omnigent-transport-success-p status))
+           (omnigent-sessions--error
+            "List parent sessions" status body))
+          ((not (omnigent-sessions--rows-p body 'data 'id))
+           (omnigent-sessions--error
+            "List parent sessions"
+            nil
+            "Invalid session list response"))
+          (t
+           (let* ((choices
+                   (cons
+                    '("None")
+                    (mapcar
+                     (lambda (row)
+                       (let ((id (alist-get 'id row)))
+                         (cons
+                          (format "%s [%s]"
+                                  (or (alist-get 'title row)
+                                      "Untitled")
+                                  id)
+                          id)))
+                     (alist-get 'data body))))
+                  (table
+                   (lambda (string predicate action)
+                     (if (eq action 'metadata)
+                         '(metadata
+                           (display-sort-function . identity)
+                           (cycle-sort-function . identity))
+                       (complete-with-action
+                        action choices string predicate))))
+                  (selection
+                   (condition-case nil
+                       (assoc
+                        (completing-read "Parent session: " table
+                                         nil t)
+                        choices)
+                     (quit
+                      nil))))
+             (when (and selection
+                        (eq draft omnigent--create-draft)
+                        (= (car draft)
+                           omnigent-transport--generation))
+               (setf (alist-get 'parent_session_id (cdr draft))
+                     (cdr selection))))))
+         (when (and (eq draft omnigent--create-draft)
+                    (= (car draft) omnigent-transport--generation))
+           (omnigent--create-menu)))))))
 
 (defun omnigent--create-project ()
   "Choose a server project for this draft or leave it unassigned."
@@ -1081,7 +1152,11 @@ Call CANCEL when required selection does not complete."
  omnigent--create-menu
  ()
  "Review and edit the session creation draft."
- ["Location" ("t" omnigent--create-host-type
+ ["Location"
+  :if
+  (lambda ()
+    (not (alist-get 'parent_session_id (cdr omnigent--create-draft))))
+  ("t" omnigent--create-host-type
    :description
    (lambda ()
      (omnigent--create-label 'host_type "Execution host type")))
@@ -1115,7 +1190,12 @@ Call CANCEL when required selection does not complete."
                   (alist-get 'git (cdr omnigent--create-draft)))
                  "In place"))))]
  ["Managed sandbox"
-  :if omnigent--create-managed-p
+  :if
+  (lambda ()
+    (and (omnigent--create-managed-p)
+         (not
+          (alist-get
+           'parent_session_id (cdr omnigent--create-draft)))))
   ("s" omnigent--create-provider
    :description
    (lambda ()
@@ -1129,7 +1209,14 @@ Call CANCEL when required selection does not complete."
    :description
    (lambda ()
      (omnigent--create-label 'workspaces "Git repositories")))]
- ["Session" ("p" omnigent--create-project
+ ["Session" ("p" omnigent--create-parent
+   :description
+   (lambda ()
+     (format "Parent session (%s)"
+             (or (alist-get
+                  'parent_session_id (cdr omnigent--create-draft))
+                 "None"))))
+  ("P" omnigent--create-project
    :description
    (lambda ()
      (let* ((id (alist-get 'project_id (cdr omnigent--create-draft)))

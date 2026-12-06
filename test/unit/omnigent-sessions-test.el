@@ -424,6 +424,62 @@
        (equal (cdr (assoc "workspace" post-data)) "/srv/project"))
       (should (equal (alist-get 'id created) "new")))))
 
+(ert-deftest omnigent-sessions-create-with-optional-parent ()
+  "Select a recent parent and submit a child on its runner."
+  (let* ((omnigent-transport--archived-view nil)
+         (omnigent--create-draft
+          (list
+           omnigent-transport--generation
+           '(agent_id . "agent")
+           '(host_type . "managed")
+           '(sandbox_provider . "provider")))
+         (selection "Recent [recent]")
+         payload)
+    (cl-letf (((symbol-function 'omnigent--create-menu) #'ignore)
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (if (equal method "GET")
+                     (progn
+                       (should
+                        (string-match-p
+                         "sort_by=updated_at&order=desc" path))
+                       (funcall callback
+                                200
+                                '((data
+                                   .
+                                   [((id . "recent")
+                                     (title . "Recent"))
+                                    ((id . "older")
+                                     (title . "Older"))]))))
+                   (should (equal path "/v1/sessions"))
+                   (setq payload data))))
+              ((symbol-function 'completing-read)
+               (lambda (_ table &rest _args)
+                 (should
+                  (equal
+                   (all-completions "" table)
+                   '("None" "Recent [recent]" "Older [older]")))
+                 (should
+                  (eq
+                   (completion-metadata-get
+                    (completion-metadata "" table nil)
+                    'display-sort-function)
+                   'identity))
+                 selection)))
+      (should-not
+       (alist-get 'parent_session_id (cdr omnigent--create-draft)))
+      (omnigent--create-parent)
+      (omnigent--create-submit)
+      (should
+       (equal (cdr (assoc "parent_session_id" payload)) "recent"))
+      (should-not (assoc "host_type" payload))
+      (should-not (assoc "sandbox_provider" payload))
+      (setq selection "None")
+      (omnigent--create-parent)
+      (should-not
+       (alist-get 'parent_session_id (cdr omnigent--create-draft)))
+      (should (omnigent--create-managed-p)))))
+
 (ert-deftest omnigent-sessions-create-from-project-heading ()
   "Inherit a project and allow the creation menu to change or clear it."
   (let ((omnigent-session-default-host-type "external")
