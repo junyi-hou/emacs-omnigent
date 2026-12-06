@@ -2139,3 +2139,112 @@
     (goto-char (point-min))
     (should-not (search-forward "Updated" nil t))
     (should (= 3 (how-many "^Codex:")))))
+
+(ert-deftest
+    omnigent-conversation-completes-and-sends-session-mentions
+    ()
+  "Complete cached sessions next to files and send their inline markers."
+  (with-temp-buffer
+    (let ((omnigent-conversation--prompt-start (point-min))
+          (omnigent-conversation-session-id "current")
+          (omnigent-conversation--connected t)
+          (omnigent-sessions--children (make-hash-table :test 'equal))
+          (omnigent-sessions--project-lists
+           (make-hash-table :test 'equal))
+          (omnigent-sessions
+           '(((id . "current") (title . "Current"))
+             ((id . "peer") (title . "Fix \"CI\""))))
+          (omnigent--file-completion-cache
+           (make-hash-table :test 'equal))
+          event)
+      (puthash
+       "current"
+       '(((id . "worker") (title . "Check tests")))
+       omnigent-sessions--children)
+      (puthash
+       "" '(((name . "README.md"))) omnigent--file-completion-cache)
+      (insert "Ask @")
+      (let* ((capf (omnigent--file-capf))
+             (candidates (all-completions "@" (nth 2 capf)))
+             (exit (plist-get (nthcdr 3 capf) :exit-function))
+             (worker "@Check tests (subagent: worker)")
+             (peer "@Fix CI (session: peer)"))
+        (should (member "@README.md" candidates))
+        (should (member worker candidates))
+        (should (member peer candidates))
+        (should (= (length candidates) 3))
+        (delete-char -1)
+        (insert worker)
+        (funcall exit worker 'finished)
+        (insert " and " peer)
+        (funcall exit peer 'finished)
+        (insert " to compare notes."))
+      (cl-letf (((symbol-function
+                  'omnigent-transport-post-session-event)
+                 (lambda (_id payload _callback)
+                   (setq event payload))))
+        (omnigent-conversation-send))
+      (let* ((entry omnigent-conversation--sending)
+             (content (alist-get 'content entry)))
+        (should
+         (equal
+          (alist-get "text"
+                     (aref
+                      (alist-get
+                       "content"
+                       (alist-get "data" event nil nil #'equal)
+                       nil
+                       nil
+                       #'equal)
+                      0)
+                     nil nil #'equal)
+          content))
+        (should
+         (string-prefix-p
+          (concat
+           "Ask [Session: \"Check tests\" id=worker subagent=yes] and "
+           "[Session: \"Fix CI\" id=peer subagent=no] to compare notes.\n\n"
+           "[Tagged sessions: read with sys_session_get_history;")
+          content))
+        (should (equal (alist-get 'draft entry) (buffer-string)))))))
+
+(ert-deftest omnigent-conversation-displays-session-mention-buttons ()
+  "Open mention buttons and delete a composer mention as one segment."
+  (let* ((marker "[Session: \"Check tests\" id=worker subagent=yes]")
+         (message (concat "Ask " marker "."))
+         (wire-text
+          (concat
+           message
+           "\n\n"
+           omnigent-conversation--session-mention-hint))
+         opened)
+    (with-temp-buffer
+      (let ((omnigent-conversation--prompt-start (point-min)))
+        (insert (omnigent-conversation--mention-text message))
+        (goto-char (1- (point-max)))
+        (omnigent-conversation--markdown-apply
+         (point-min) (point-max) nil)
+        (should
+         (equal
+          (get-text-property (1- (point)) 'display) "@Check tests"))
+        (omnigent-conversation-delete-backward 1)
+        (should (equal (buffer-string) "Ask ."))))
+    (with-temp-buffer
+      (omnigent-conversation--item
+       "msg"
+       `((type . "message")
+         (role . "user")
+         (content . ,wire-text))
+       nil)
+      (omnigent-conversation--markdown-apply
+       (point-min) (point-max) t)
+      (should
+       (equal (buffer-string) (concat "You:\n" message "\n\n")))
+      (goto-char (point-min))
+      (search-forward "[Session:")
+      (should
+       (equal (get-text-property (point) 'display) "@Check tests"))
+      (cl-letf (((symbol-function 'omnigent-conversation-open)
+                 (lambda (id title) (setq opened (cons id title)))))
+        (button-activate (button-at (point))))
+      (should (equal opened '("worker" . "Check tests"))))))

@@ -1888,6 +1888,72 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
           omnigent-conversation--tool-handlers)))
     (funcall (cdr handler) id item outputs)))
 
+(defconst omnigent-conversation--session-mention-hint
+  (concat
+   "[Tagged sessions: read with sys_session_get_history; "
+   "if asked to message one, use sys_session_send if it is your own "
+   "subagent and that tool is available, otherwise sys_session_message]")
+  "Tool hint that follows a message with session mentions.")
+
+(defconst omnigent-conversation--session-mention-regexp
+  (rx
+   "[Session: \""
+   (group (* (not (any "\"\n]"))))
+   "\" id="
+   (group (+ (any "a-zA-Z0-9_:-")))
+   " subagent="
+   (or "yes" "no")
+   "]")
+  "Pattern for an inline session marker, with its title and ID captured.")
+
+(declare-function omnigent-conversation-open "omnigent"
+                  (id &optional title))
+
+(defun omnigent-conversation--open-mention (button)
+  "Open the session referenced by BUTTON."
+  (pcase-let ((`(,id . ,title)
+               (button-get button 'omnigent-session-mention)))
+    (omnigent-conversation-open id title)))
+
+(defun omnigent-conversation--mention-text (text)
+  "Return TEXT with inline session markers displayed as buttons."
+  (let ((start 0)
+        parts)
+    (while (string-match
+            omnigent-conversation--session-mention-regexp text
+            start)
+      (let ((begin (match-beginning 0))
+            (end (match-end 0))
+            (title (match-string 1 text))
+            (id (match-string 2 text)))
+        (push (substring text start begin) parts)
+        (push (make-text-button (substring text begin end) nil
+                                'action
+                                #'omnigent-conversation--open-mention
+                                'follow-link
+                                t
+                                'omnigent-session-mention
+                                (cons id title)
+                                'display
+                                (propertize (concat "@" title)
+                                            'face
+                                            'link)
+                                'rear-nonsticky
+                                t)
+              parts)
+        (setq start end)))
+    (apply #'concat (nreverse (cons (substring text start) parts)))))
+
+(defun omnigent-conversation--user-display-text (text)
+  "Return the display text for user message TEXT."
+  (let ((suffix
+         (concat "\n\n" omnigent-conversation--session-mention-hint))
+        (trimmed (string-trim-right text)))
+    (omnigent-conversation--mention-text
+     (if (string-suffix-p suffix trimmed)
+         (substring trimmed 0 (- (length suffix)))
+       text))))
+
 (defun omnigent-conversation--item
     (id item outputs &optional continuations omit-heading)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
@@ -1919,6 +1985,9 @@ OMIT-HEADING continues an assistant response in a new block."
         (or (alist-get 'message item) text) "\n\n"))
       (_
        (let ((user (equal (alist-get 'role item) "user")))
+         (when user
+           (setq text
+                 (omnigent-conversation--user-display-text text)))
          (unless omit-heading
            (insert
             (propertize (if user
@@ -2139,28 +2208,35 @@ OMIT-HEADING continues an assistant response in a new block."
       (setq text (buffer-string)))
     (let ((offset 0))
       (while (< offset (length text))
-        (let ((next (next-property-change offset text (length text))))
-          (dolist (property
-                   '(face
-                     font-lock-face
-                     invisible
-                     display
-                     composition
-                     help-echo
-                     mouse-face))
-            (put-text-property
-             (+ begin offset)
-             (+ begin next)
-             property
-             (get-text-property offset property text)))
-          (when (eq
-                 (get-text-property offset 'keymap text)
-                 omnigent-conversation--markdown-link-map)
-            (put-text-property
-             (+ begin offset)
-             (+ begin next)
-             'keymap
-             omnigent-conversation--markdown-link-map))
+        (let* ((pos (+ begin offset))
+               (next
+                (min (next-property-change offset text (length text))
+                     (- (next-single-property-change
+                         pos 'omnigent-session-mention
+                         nil end)
+                        begin))))
+          (unless (get-text-property pos 'omnigent-session-mention)
+            (dolist (property
+                     '(face
+                       font-lock-face
+                       invisible
+                       display
+                       composition
+                       help-echo
+                       mouse-face))
+              (put-text-property
+               (+ begin offset)
+               (+ begin next)
+               property
+               (get-text-property offset property text)))
+            (when (eq
+                   (get-text-property offset 'keymap text)
+                   omnigent-conversation--markdown-link-map)
+              (put-text-property
+               (+ begin offset)
+               (+ begin next)
+               'keymap
+               omnigent-conversation--markdown-link-map)))
           (setq offset next))))
     (let ((pos begin))
       (while (< pos end)
@@ -2543,7 +2619,9 @@ OMIT-HEADING continues an assistant response in a new block."
       (goto-char start)
       (dolist (input omnigent-conversation--pending-inputs)
         (let ((begin (point))
-              (text (omnigent-conversation--text input)))
+              (text
+               (omnigent-conversation--user-display-text
+                (omnigent-conversation--text input))))
           (insert
            (propertize (format "[%s] > " (alist-get 'state input))
                        'face 'omnigent-conversation-user)
