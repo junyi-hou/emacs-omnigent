@@ -153,6 +153,10 @@ Session creation uses the defaults below and prompts for missing required
 settings. Use `C-u M-x omnigent-sessions-create` to review settings in a Transient
 menu. These defaults belong to the `omnigent-session-creation` Customize group.
 
+In the creation menu, press `p` to choose a parent session. The picker shows active
+sessions in order of most recent update. Choose **None** to create a standalone
+session. A child uses its parent's runner. Press `P` to choose a project.
+
 | Option | Description |
 |---|---|
 | `omnigent-session-default-host-type` | Choose `external` or `managed` execution. |
