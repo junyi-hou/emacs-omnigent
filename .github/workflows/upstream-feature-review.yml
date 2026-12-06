@@ -126,7 +126,9 @@ jobs:
             source material needed for a reliable review.
 
             Return each publishable proposal in issues. Use a stable key such
-            as upstream PR number plus capability slug. Use a concise title.
+            as upstream PR number plus capability slug. Put the key only in the
+            key field. The publisher adds its own upstream-review marker, so
+            omit that marker from the issue body. Use a concise title.
             Set release_tag to the exact upstream release tag that introduced
             the proposed capability, for example v0.22.0. The publisher uses
             this field as a GitHub label. Include the upstream release and
