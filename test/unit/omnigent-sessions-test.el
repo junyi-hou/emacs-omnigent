@@ -2,6 +2,83 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-session-render-preserves-row-across-refresh ()
+  "Keep the selected row or prefer its surviving successor to its predecessor."
+  (with-temp-buffer
+    (let ((buffer (current-buffer))
+          (rows
+           (copy-tree
+            '(((id . "first") (updated_at . 3))
+              ((id . "second") (updated_at . 2))
+              ((id . "third") (updated_at . 1)))))
+          (omnigent-sessions-projects nil)
+          (omnigent-sessions--project-lists
+           (make-hash-table :test 'equal))
+          (omnigent-sessions--project-more
+           (make-hash-table :test 'equal))
+          (omnigent-session--pull-requests
+           (make-hash-table :test 'equal))
+          (omnigent-session--expanded-sessions '("second")))
+      (cl-letf (((symbol-function 'get-buffer)
+                 (let ((get-buffer (symbol-function 'get-buffer)))
+                   (lambda (name)
+                     (if (equal name "*omnigent-sessions*")
+                         buffer
+                       (funcall get-buffer name)))))
+                ((symbol-function 'omnigent-sessions-visible)
+                 (lambda () rows))
+                ((symbol-function 'omnigent-sessions-children)
+                 #'ignore))
+        (puthash
+         "second"
+         '(((url . "pr-1") (number . 1))
+           ((url . "pr-2") (number . 2)))
+         omnigent-session--pull-requests)
+        (omnigent-session-render)
+        (forward-line 3)
+        (setf (alist-get 'updated_at (nth 1 rows)) 4)
+        (omnigent-session-render)
+        (should
+         (equal
+          (get-text-property
+           (point) 'omnigent-session-resource)
+          '("second" . "pr-1")))
+        (puthash
+         "second"
+         '(((url . "pr-2") (number . 2)))
+         omnigent-session--pull-requests)
+        (omnigent-session-render)
+        (should
+         (equal
+          (get-text-property
+           (point) 'omnigent-session-resource)
+          '("second" . "pr-2")))
+        (remhash "second" omnigent-session--pull-requests)
+        (setq rows
+              '(((id . "first") (updated_at . 3))
+                ((id . "third") (updated_at . 1))))
+        (omnigent-session-render)
+        (should
+         (equal
+          (get-text-property (point) 'omnigent-session-id) "first"))
+        (forward-line 1)
+        (setq rows (butlast rows))
+        (omnigent-session-render)
+        (should
+         (equal
+          (get-text-property (point) 'omnigent-session-id) "first"))
+        (save-window-excursion
+          (let ((window (split-window)))
+            (set-window-buffer window buffer)
+            (set-window-point window (point))
+            (goto-char (point-min))
+            (omnigent-session-render)
+            (should
+             (equal
+              (get-text-property
+               (window-point window) 'omnigent-session-id)
+              "first"))))))))
+
 (ert-deftest omnigent-sessions-fork-and-launch ()
   "Send fork options and launch a worktree on the source host."
   (let (requests

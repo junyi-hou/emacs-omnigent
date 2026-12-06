@@ -183,6 +183,8 @@
                      created 43)))
                  (should-not
                   (omnigent-integration--pull-request-row created 42))
+                 (goto-char
+                  (omnigent-integration--pull-request-row source 42))
                  (let (status)
                    (omnigent-transport-request
                     "DELETE"
@@ -204,7 +206,10 @@
                      (omnigent-integration--pull-request-row
                       created 43))))
                  (should
-                  (omnigent-integration--pull-request-row source 42)))
+                  (equal
+                   (line-beginning-position)
+                   (omnigent-integration--pull-request-row
+                    source 42))))
                (omnigent-integration--report-pull-requests created 43)
                (should-not
                 (omnigent-integration--pull-request-numbers created))

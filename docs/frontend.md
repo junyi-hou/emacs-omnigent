@@ -23,10 +23,12 @@ Group root sessions by server project. Show sessions without a project
 under Unassigned. Press `A` to switch between your active sessions and
 archived sessions. Sort each group by most recent update first. Create
 sessions with a keyboard command. Show each session's title and an
-attention marker for pending elicitations. Preserve point by session ID on
-refresh. Indent each child session one level below its parent. Apply the
-same rule to descendants at every level. Follow the [child session freshness
-rules](session-tree.md#child-session-freshness).
+attention marker for pending elicitations. Keep point on the same row
+after a refresh. If that row disappears, use the first surviving row
+after it in the previous display order. If none survives, use the
+nearest surviving row before it. Indent each child session one level
+below its parent. Apply the same rule to descendants at every level.
+Follow the [child session freshness rules](session-tree.md#child-session-freshness).
 
 Show each session on one line. Show the conversation spinner before the title
 of each running or waiting session. Use the idle face for these rows. Show
