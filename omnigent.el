@@ -1649,8 +1649,56 @@ AFTER is the cursor used for the current page."
                  (directory (or (file-name-directory query) "")))
             (list start end (directory-file-name directory))))))))
 
+(defun omnigent--session-mention-candidates ()
+  "Return completion names and markers for cached sessions and subagents."
+  (let* ((children
+          (omnigent-sessions-children
+           omnigent-conversation-session-id))
+         (rows (append children (omnigent-sessions-visible)))
+         (files (gethash "" omnigent--file-completion-cache))
+         (seen (list omnigent-conversation-session-id))
+         candidates)
+    (dolist (row rows)
+      (let ((id (alist-get 'id row)))
+        (unless (member id seen)
+          (push id seen)
+          (let* ((title
+                  (string-trim
+                   (replace-regexp-in-string
+                    (rx (+ (any "\"[]" space)))
+                    " "
+                    (or (alist-get 'title row) ""))))
+                 (title
+                  (if (string-empty-p title)
+                      "Untitled session"
+                    title))
+                 (subagent (memq row children))
+                 (name
+                  (format "%s (%s: %s)"
+                          (replace-regexp-in-string "/" " " title)
+                          (if subagent
+                              "subagent"
+                            "session")
+                          id)))
+            (while (and (listp files)
+                        (cl-find
+                         name files
+                         :key
+                         (lambda (file) (alist-get 'name file))
+                         :test #'equal))
+              (setq name (concat name " (mention)")))
+            (push (cons
+                   (concat "@" name)
+                   (format "[Session: \"%s\" id=%s subagent=%s]"
+                           title id
+                           (if subagent
+                               "yes"
+                             "no")))
+                  candidates)))))
+    (nreverse candidates)))
+
 (defun omnigent--file-candidates (string predicate action)
-  "Complete STRING with PREDICATE and ACTION using the directory cache."
+  "Complete STRING with PREDICATE and ACTION using cached mentions."
   (when-let* ((context (omnigent--file-completion-context)))
     (let* ((directory (nth 2 context))
            (directory
@@ -1664,28 +1712,50 @@ AFTER is the cursor used for the current page."
         (omnigent--file-completion-request directory))
       (complete-with-action
        action
-       (mapcar
-        (lambda (entry)
-          (concat
-           "@"
-           (unless (string-empty-p directory)
-             (concat directory "/"))
-           (alist-get 'name entry)
-           (when (equal (alist-get 'type entry) "directory")
-             "/")))
-        (if (listp entries)
-            entries
-          nil))
+       (append
+        (when (string-empty-p directory)
+          (mapcar #'car (omnigent--session-mention-candidates)))
+        (mapcar
+         (lambda (entry)
+           (concat
+            "@"
+            (unless (string-empty-p directory)
+              (concat directory "/"))
+            (alist-get 'name entry)
+            (when (equal (alist-get 'type entry) "directory")
+              "/")))
+         (if (listp entries)
+             entries
+           nil)))
        string predicate))))
 
+(defun omnigent--mention-completion-exit (candidate status)
+  "Insert a session marker or attach a file for CANDIDATE and STATUS."
+  (when (memq status '(finished exact))
+    (let ((marker
+           (and (not (string-match-p "/" candidate))
+                (cdr
+                 (assoc
+                  candidate (omnigent--session-mention-candidates)))))
+          (start (- (point) (length candidate))))
+      (if marker
+          (when (and (>= start omnigent-conversation--prompt-start)
+                     (equal
+                      (buffer-substring-no-properties
+                       start (point))
+                      candidate))
+            (delete-region start (point))
+            (insert (omnigent-conversation--mention-text marker)))
+        (omnigent--file-completion-exit candidate status)))))
+
 (defun omnigent--file-capf ()
-  "Complete workspace files after an at sign in the composer."
+  "Complete sessions, subagents, and workspace files in the composer."
   (when-let* ((context (omnigent--file-completion-context)))
     (list
      (car context)
      (cadr context)
      #'omnigent--file-candidates
-     :exit-function #'omnigent--file-completion-exit
+     :exit-function #'omnigent--mention-completion-exit
      :company-prefix-length t)))
 
 (defun omnigent--attachment-bounds ()
@@ -1836,26 +1906,39 @@ Construct the path without checking it on the runner."
           (set-marker position nil))))))
 
 (defun omnigent-conversation-delete-backward (arg)
-  "Delete the previous attachment or ARG characters."
+  "Delete the previous mention, attachment, or ARG characters."
   (interactive "p")
-  (let ((path
-         (and (= arg 1)
-              (> (point) (point-min))
-              (get-text-property
-               (1- (point)) 'omnigent-attachment-path))))
-    (if (and path
-             (not
-              (get-text-property (point) 'omnigent-attachment-path)))
-        (let* ((end (point))
-               (start
-                (or (previous-single-property-change
-                     end 'omnigent-attachment-path
-                     nil omnigent-conversation--prompt-start)
-                    omnigent-conversation--prompt-start))
-               (name (buffer-substring-no-properties start end))
-               (paths (omnigent--attachment-paths)))
-          (omnigent--attachment-set (delete name paths)))
-      (backward-delete-char-untabify arg))))
+  (let* ((previous
+          (and (= arg 1) (> (point) (point-min)) (1- (point))))
+         (path
+          (and previous
+               (get-text-property
+                previous 'omnigent-attachment-path))))
+    (cond
+     ((and previous
+           (get-text-property previous 'omnigent-session-mention)
+           (>= previous omnigent-conversation--prompt-start))
+      (delete-region
+       (or (previous-single-property-change
+            (1+ previous) 'omnigent-session-mention
+            nil omnigent-conversation--prompt-start)
+           omnigent-conversation--prompt-start)
+       (next-single-property-change previous 'omnigent-session-mention
+                                    nil (point-max))))
+     ((and path
+           (not
+            (get-text-property (point) 'omnigent-attachment-path)))
+      (let* ((end (point))
+             (start
+              (or (previous-single-property-change
+                   end 'omnigent-attachment-path
+                   nil omnigent-conversation--prompt-start)
+                  omnigent-conversation--prompt-start))
+             (name (buffer-substring-no-properties start end))
+             (paths (omnigent--attachment-paths)))
+        (omnigent--attachment-set (delete name paths))))
+     (t
+      (backward-delete-char-untabify arg)))))
 
 (define-key
  omnigent-conversation-mode-map
@@ -2311,14 +2394,29 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
        (signal (car err) (cdr err))))))
 
 (defun omnigent--conversation-message (text)
-  "Submit TEXT as a user message."
-  (omnigent--conversation-submit
-   text
-   (omnigent-transport--user-message-event
-    text
-    (and omnigent-conversation--managed
-         (not omnigent--conversation-side-chat-p)
-         (not omnigent-conversation--has-user-input)))))
+  "Submit TEXT as a user message, adding a tool hint for session mentions."
+  (let ((omnigent--conversation-submitted-draft
+         omnigent--conversation-submitted-draft))
+    (when (and (string-match-p
+                omnigent-conversation--session-mention-regexp text)
+               (not
+                (string-suffix-p
+                 omnigent-conversation--session-mention-hint
+                 (string-trim-right text))))
+      (setq omnigent--conversation-submitted-draft
+            (or omnigent--conversation-submitted-draft text)
+            text
+            (concat
+             (string-trim-right text)
+             "\n\n"
+             omnigent-conversation--session-mention-hint)))
+    (omnigent--conversation-submit
+     text
+     (omnigent-transport--user-message-event
+      text
+      (and omnigent-conversation--managed
+           (not omnigent--conversation-side-chat-p)
+           (not omnigent-conversation--has-user-input))))))
 
 (defun omnigent--conversation-skills-result
     (buffer text name args status body)

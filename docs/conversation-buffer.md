@@ -168,6 +168,13 @@ callbacks own draft updates and outcome handling. Keep the draft until a success
 POST. On failure or uncertain timeout, preserve it and report the outcome. Do not resend
 a potentially accepted message automatically.
 
+Type `@` in the composer and invoke completion to see workspace files, cached sessions,
+and the current session's subagents. Session choices show their title, type, and
+ID. Select a session to insert an inline `@title` button. Activate the button in the
+composer or transcript to open the session. Press Backspace immediately after a mention
+in the composer to delete it. On send, the agent receives the session ID and a tool
+hint. The transcript hides the hint. Server access rules still apply.
+
 - **Send** posts `{"type":"message",...}` through
   `omnigent-transport-post-session-event` without checking session status. The server
   accepts or rejects the request and owns the queue. Report a rejection and keep the
