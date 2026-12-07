@@ -1786,35 +1786,36 @@ AFTER is the cursor used for the current page."
 
 (defun omnigent--file-candidates (string predicate action)
   "Complete STRING with PREDICATE and ACTION using cached mentions."
-  (when-let* ((context (omnigent--file-completion-context)))
-    (let* ((directory (nth 2 context))
-           (directory
-            (if (equal directory ".")
-                ""
-              directory))
-           (entries
-            (gethash directory omnigent--file-completion-cache
-                     'missing)))
-      (when (eq entries 'missing)
-        (omnigent--file-completion-request directory))
-      (complete-with-action
-       action
-       (append
-        (when (string-empty-p directory)
-          (mapcar #'car (omnigent--session-mention-candidates)))
-        (mapcar
-         (lambda (entry)
-           (concat
-            "@"
-            (unless (string-empty-p directory)
-              (concat directory "/"))
-            (alist-get 'name entry)
-            (when (equal (alist-get 'type entry) "directory")
-              "/")))
-         (if (listp entries)
-             entries
-           nil)))
-       string predicate))))
+  (let* ((query (string-remove-prefix "@" string))
+         (directory
+          (directory-file-name (or (file-name-directory query) "")))
+         (directory
+          (if (equal directory ".")
+              ""
+            directory))
+         (entries
+          (gethash directory omnigent--file-completion-cache
+                   'missing)))
+    (when (eq entries 'missing)
+      (omnigent--file-completion-request directory))
+    (complete-with-action
+     action
+     (append
+      (when (string-empty-p directory)
+        (mapcar #'car (omnigent--session-mention-candidates)))
+      (mapcar
+       (lambda (entry)
+         (concat
+          "@"
+          (unless (string-empty-p directory)
+            (concat directory "/"))
+          (alist-get 'name entry)
+          (when (equal (alist-get 'type entry) "directory")
+            "/")))
+       (if (listp entries)
+           entries
+         nil)))
+     string predicate)))
 
 (defun omnigent--mention-completion-exit (candidate status)
   "Insert a session marker or attach a file for CANDIDATE and STATUS."
