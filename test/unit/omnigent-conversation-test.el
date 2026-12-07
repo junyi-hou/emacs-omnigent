@@ -2176,8 +2176,13 @@
         (delete-char -1)
         (insert worker)
         (funcall exit worker 'finished)
-        (insert " and " peer)
-        (funcall exit peer 'finished)
+        (insert " and @Fix")
+        (let ((completion-at-point-functions '(omnigent--file-capf))
+              (completion-in-region-function #'completion--in-region)
+              (completion-cycle-threshold nil))
+          (completion-at-point))
+        (should
+         (get-text-property (1- (point)) 'omnigent-session-mention))
         (insert " to compare notes."))
       (cl-letf (((symbol-function
                   'omnigent-transport-post-session-event)
