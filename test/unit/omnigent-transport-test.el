@@ -94,6 +94,40 @@
      (omnigent-transport--updates-url)
      :type 'user-error)))
 
+(ert-deftest
+    omnigent-transport-password-login-uses-configured-credentials
+    ()
+  "Prompt only for credentials that the user did not supply."
+  (dolist (username '(nil "configured-user"))
+    (dolist (password '(nil "configured-password"))
+      (let ((omnigent-username username)
+            (omnigent-password-function (lambda () password))
+            (omnigent-server-url "https://example.test")
+            username-prompted
+            password-prompted
+            request-body)
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (&rest _)
+                     (setq username-prompted t)
+                     "prompted-user"))
+                  ((symbol-function 'read-passwd)
+                   (lambda (&rest _)
+                     (setq password-prompted t)
+                     "prompted-password"))
+                  ((symbol-function 'omnigent-transport--send-request)
+                   (lambda (_method _path _callback body &rest _)
+                     (setq request-body body))))
+          (omnigent-transport--login
+           (omnigent-transport--origin)
+           omnigent-transport--generation))
+        (should (eq username-prompted (null username)))
+        (should (eq password-prompted (null password)))
+        (should
+         (equal
+          request-body
+          `((username . ,(or username "prompted-user"))
+            (password . ,(or password "prompted-password")))))))))
+
 (ert-deftest omnigent-transport-login-token-is-scoped-to-origin ()
   "Reuse a login token only for requests to its server origin."
   (let ((omnigent-transport--login-tokens

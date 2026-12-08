@@ -56,17 +56,22 @@
           "OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD=integration-test-password")))
     (omnigent-integration-with-run
      run
-     (let ((omnigent-server-url
-            (omnigent-integration-run-server-url run))
-           (omnigent-auth-token-function nil)
-           (omnigent-extra-headers nil)
-           (omnigent-transport--login-tokens
-            (make-hash-table :test #'equal))
-           (prompts 0)
-           (apply-session-list
-            (symbol-function 'omnigent-sessions--refreshed))
-           list-status
-           (omnigent-open-session-list-on-connect t))
+     (let* ((omnigent-server-url
+             (omnigent-integration-run-server-url run))
+            (omnigent-auth-token-function nil)
+            (omnigent-extra-headers nil)
+            (omnigent-transport--login-tokens
+             (make-hash-table :test #'equal))
+            (password-calls 0)
+            (omnigent-username "integration-admin")
+            (omnigent-password-function
+             (lambda ()
+               (cl-incf password-calls)
+               "integration-test-password"))
+            (apply-session-list
+             (symbol-function 'omnigent-sessions--refreshed))
+            list-status
+            (omnigent-open-session-list-on-connect t))
        (dolist (headers
                 '(nil ("-H" "Authorization: Bearer invalid-token")))
          (with-temp-buffer
@@ -88,13 +93,7 @@
                     (concat omnigent-server-url "/v1/sessions")
                     headers)))
            (should (equal (buffer-string) "401"))))
-       (cl-letf (((symbol-function 'read-string)
-                  (lambda (&rest _)
-                    (cl-incf prompts)
-                    "integration-admin"))
-                 ((symbol-function 'read-passwd)
-                  (lambda (&rest _) "integration-test-password"))
-                 ((symbol-function 'omnigent-sessions--refreshed)
+       (cl-letf (((symbol-function 'omnigent-sessions--refreshed)
                   (lambda (number status body)
                     (setq list-status status)
                     (funcall apply-session-list number status body))))
@@ -110,9 +109,9 @@
                   (lambda ()
                     (omnigent-session-updates-connected
                      omnigent-sessions-updates)))
-                 (should (= prompts 1)))
+                 (should (= password-calls 1)))
              (omnigent-disconnect)))
          (omnigent-integration--check-auth-stream)
-         (should (= prompts 2)))))))
+         (should (= password-calls 2)))))))
 
 ;;; omnigent-integration-auth-test.el ends here
