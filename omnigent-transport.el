@@ -139,7 +139,7 @@
       (run-at-time 0 nil callback token))))
 
 (defun omnigent-transport--login (origin generation)
-  "Prompt and start a password login for ORIGIN and GENERATION."
+  "Get credentials and start a password login for ORIGIN and GENERATION."
   (let ((started nil))
     (unwind-protect
         (condition-case err
@@ -150,10 +150,14 @@
                            '("localhost" "127.0.0.1" "[::1]" "::1")))
                 (user-error "Omnigent password login requires HTTPS"))
               (let ((username
-                     (read-string
-                      (format "Omnigent username for %s: "
-                              (cadr origin))))
-                    (password (read-passwd "Omnigent password: ")))
+                     (or omnigent-username
+                         (read-string
+                          (format "Omnigent username for %s: "
+                                  (cadr origin)))))
+                    (password
+                     (or (and omnigent-password-function
+                              (funcall omnigent-password-function))
+                         (read-passwd "Omnigent password: "))))
                 (when (= generation omnigent-transport--generation)
                   (let ((url-max-redirections 0))
                     (omnigent-transport--send-request

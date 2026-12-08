@@ -184,8 +184,21 @@ When nil, let Emacs choose the width."
 (defcustom omnigent-auth-token-function nil
   "Function that returns the bearer token for server requests.
 The function takes no arguments and runs for each request.
-When nil, prompt for password login after an HTTP 401."
+When nil, use password login after an HTTP 401."
   :type '(choice (const :tag "None" nil) (function :tag "Token function"))
+  :group 'omnigent-transport)
+
+(defcustom omnigent-username nil
+  "Username for password login.
+When nil, prompt for the username."
+  :type '(choice (const :tag "Prompt" nil) string)
+  :group 'omnigent-transport)
+
+(defcustom omnigent-password-function nil
+  "Function that returns the password string for password login.
+The function takes no arguments.  If unset or it returns nil, prompt
+for the password."
+  :type '(choice (const :tag "Prompt" nil) function)
   :group 'omnigent-transport)
 
 (defcustom omnigent-extra-headers nil
