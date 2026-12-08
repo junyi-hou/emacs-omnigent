@@ -2,55 +2,53 @@
 
 ## Status
 
-Accepted. This document describes the first authentication release.
-
-## Context
-
-The client sends requests through three transports: REST requests, session
-SSE streams, and session-update WebSockets. Before this change, no transport
-sent credentials. Remote servers can require authentication.
+Accepted for issue #91.
 
 ## Decision
 
-Use these user options:
+Authentication has two paths. The client selects a path based on whether
+`omnigent-auth-token-function` is set. This design removes
+`omnigent-auth-method`.
 
-- `omnigent-auth-method`: set this option to `token` or `none`. The default
-  is `none`.
-- `omnigent-auth-token-function`: set this option to a function that returns
-  one bearer-token string.
-- `omnigent-extra-headers`: set this option to additional headers that the
-  client sends with REST, SSE, and WebSocket requests. Each value is a
-  string or a function. The function receives the session ID, or nil when
-  the request has no single session. A nil return omits that header.
+When `omnigent-auth-token-function` is set, the client calls it before
+each REST request, SSE connection, or WebSocket handshake. The function
+takes no arguments and returns a bearer token. The client reports an empty
+token or an HTTP 401 as an authentication error. The function owns token
+renewal.
 
-When the method is `token`, the client calls the token function before each
-request. If the function returns a non-empty token, the client sends this
-header:
+When the function is unset, the client uses the login token cached for the
+server. If there is no cached token, the client starts without
+credentials. Both paths send a bearer token in the same header:
 
 ```text
 Authorization: Bearer <token>
 ```
 
-The client sends the header on REST, SSE, and WebSocket connections. The
-first version does not cache tokens. The token function runs each time a
-transport needs credentials. This keeps the design simple and lets a user
-refresh tokens in the callback.
+The `omnigent-extra-headers` option applies to all three transports. Each
+value is a string or a function. The function receives the session ID, or
+nil when the request has no single session. A nil return omits that
+header.
 
-When an HTTP response has status 401, the client prints one message. The
-message tells the user that authentication failed and asks the user to check
-the token.
+## Password login
 
-## Consequences
+When the token function is unset, a confirmed HTTP 401 starts password
+login. This applies to a REST response, an SSE connection response, and a
+WebSocket handshake response. Each transport must make the HTTP status
+available to the authentication code. A generic curl failure or connection
+error does not start login.
 
-- The token function runs often. It must return promptly.
-- Token state stays inside the user's function; the package stores no
-  credential.
-- A missing function, an empty return value, or an invalid token produces a
-  clear user message.
-- WebSocket and SSE authentication failures are not reliably detected yet;
-  curl `--fail` reports them as generic process errors. Define handling for
-  these transport failures.
-- The current no-cache design may call the token function too often. Define
-  token time-to-live and cache behavior when a concrete requirement appears.
-- Support more authentication methods only when a second real method exists.
-- Future work can add more methods without changing the public options.
+For a remote server, use HTTPS for password login. Prompt for the username
+and password, then send them as JSON to `POST /auth/login`. Read the
+`token` field from the successful response. Cache the token in memory by
+server scheme, host, and port. Keep the password out of the cache and keep
+both credentials out of logs.
+
+For each server, share one login attempt across requests and connections
+that receive a 401. Discard the token only if the 401 rejected the token
+currently in the cache. If another request already obtained a replacement,
+use it without another prompt.
+
+After login succeeds, retry each rejected request or connection once with
+the new token. If login fails, the user cancels, or the retry receives
+another 401, stop the attempt and report the result. A 401 from the login
+endpoint is a login failure.

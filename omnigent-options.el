@@ -181,20 +181,10 @@ When nil, let Emacs choose the width."
   :type 'string
   :group 'omnigent-transport)
 
-(defcustom omnigent-auth-method 'none
-  "Authentication method used with the Omnigent server.
-`token' sends a bearer token from `omnigent-auth-token-function'.
-`none' sends no authentication credentials."
-  :type
-  '(choice
-    (const :tag "No authentication" none)
-    (const :tag "Bearer token" token))
-  :group 'omnigent-transport)
-
 (defcustom omnigent-auth-token-function nil
   "Function that returns the bearer token for server requests.
-The function takes no arguments.  Set `omnigent-auth-method' to `token'
-to use the returned token.  The function is called for every request."
+The function takes no arguments and runs for each request.
+When nil, prompt for password login after an HTTP 401."
   :type '(choice (const :tag "None" nil) (function :tag "Token function"))
   :group 'omnigent-transport)
 

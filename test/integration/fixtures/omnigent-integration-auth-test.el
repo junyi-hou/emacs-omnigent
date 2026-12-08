@@ -1,4 +1,4 @@
-;;; omnigent-integration-auth-test.el --- Check bearer authentication -*- lexical-binding: t; -*-
+;;; omnigent-integration-auth-test.el --- Check password authentication -*- lexical-binding: t; -*-
 
 ;;; Code:
 
@@ -15,7 +15,7 @@
     (omnigent-integration--wait (lambda () response))))
 
 (defun omnigent-integration--check-auth-stream ()
-  "Check that the authenticated session stream receives a live frame."
+  "Check that an unauthenticated SSE connection logs in and receives a frame."
   (let* ((agents
           (omnigent-integration--auth-request "GET" "/v1/agents"))
          (agent
@@ -32,16 +32,22 @@
            (id (alist-get 'id (cdr response))))
       (should (= 201 (car response)))
       (should (stringp id))
-      (let ((stream
-             (omnigent-transport-start-session-stream
-              id #'ignore #'ignore)))
-        (unwind-protect
-            (omnigent-integration--wait
-             (lambda () (omnigent-stream-ready stream)))
-          (omnigent-transport-stop-session-stream stream))))))
+      (remhash
+       (omnigent-transport--origin) omnigent-transport--login-tokens)
+      ;; Let curl receive the 401 before the REST snapshot can log in.
+      (cl-letf (((symbol-function
+                  'omnigent-transport--stream-load-snapshot)
+                 #'ignore))
+        (let ((stream
+               (omnigent-transport-start-session-stream
+                id #'ignore #'ignore)))
+          (unwind-protect
+              (omnigent-integration--wait
+               (lambda () (omnigent-stream-ready stream)))
+            (omnigent-transport-stop-session-stream stream)))))))
 
 (ert-deftest omnigent-integration-auth ()
-  "Connect to an accounts server with a valid bearer token."
+  "Log in after REST and SSE 401 responses, then use the cached token."
   (let
       ((omnigent-integration--server-environment
         '("OMNIGENT_AUTH_PROVIDER=accounts"
@@ -52,10 +58,12 @@
      run
      (let ((omnigent-server-url
             (omnigent-integration-run-server-url run))
-           (omnigent-auth-method 'none)
+           (omnigent-auth-token-function nil)
            (omnigent-extra-headers nil)
+           (omnigent-transport--login-tokens
+            (make-hash-table :test #'equal))
+           (prompts 0)
            (omnigent-open-session-list-on-connect t))
-       ;; Emacs URL prompts for credentials on HTTP 401.
        (dolist (headers
                 '(nil ("-H" "Authorization: Bearer invalid-token")))
          (with-temp-buffer
@@ -77,21 +85,18 @@
                     (concat omnigent-server-url "/v1/sessions")
                     headers)))
            (should (equal (buffer-string) "401"))))
-       (let* ((login
-               (omnigent-integration--auth-request
-                "POST" "/auth/login"
-                '((username . "integration-admin")
-                  (password . "integration-test-password"))))
-              (token (alist-get 'token (cdr login)))
-              (omnigent-auth-method 'token)
-              (omnigent-auth-token-function (lambda () token)))
-         (should (= 200 (car login)))
-         (should (stringp token))
+       (cl-letf (((symbol-function 'read-string)
+                  (lambda (&rest _)
+                    (cl-incf prompts)
+                    "integration-admin"))
+                 ((symbol-function 'read-passwd)
+                  (lambda (&rest _) "integration-test-password")))
          (should
           (= 200
              (car
               (omnigent-integration--auth-request
                "GET" "/v1/sessions"))))
+         (should (= prompts 1))
          (save-window-excursion
            (unwind-protect
                (progn
@@ -100,7 +105,9 @@
                   (lambda ()
                     (omnigent-session-updates-connected
                      omnigent-sessions-updates)))
-                 (omnigent-integration--check-auth-stream))
-             (omnigent-disconnect))))))))
+                 (should (= prompts 1)))
+             (omnigent-disconnect)))
+         (omnigent-integration--check-auth-stream)
+         (should (= prompts 2)))))))
 
 ;;; omnigent-integration-auth-test.el ends here

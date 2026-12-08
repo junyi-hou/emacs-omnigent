@@ -208,7 +208,7 @@
    (let*
        ((omnigent-server-url
          (omnigent-integration-run-server-url run))
-        (omnigent-auth-method 'none)
+        (omnigent-auth-token-function nil)
         (omnigent-open-session-list-on-connect t)
         (prompt
          "Messaging fixture first prompt\n  Keep this indentation")

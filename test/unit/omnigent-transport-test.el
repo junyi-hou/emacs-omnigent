@@ -94,11 +94,97 @@
      (omnigent-transport--updates-url)
      :type 'user-error)))
 
+(ert-deftest omnigent-transport-login-token-is-scoped-to-origin ()
+  "Reuse a login token only for requests to its server origin."
+  (let ((omnigent-transport--login-tokens
+         (make-hash-table :test #'equal))
+        (omnigent-auth-token-function nil)
+        (omnigent-server-url "http://localhost:6767"))
+    (puthash
+     '("http" "localhost" 6767)
+     "login-token"
+     omnigent-transport--login-tokens)
+    (should
+     (equal
+      (omnigent-transport--auth-headers)
+      '(("Authorization" . "Bearer login-token"))))
+    (let ((omnigent-server-url "http://localhost:6768"))
+      (should-not (omnigent-transport--auth-headers)))))
+
+(ert-deftest
+    omnigent-transport-password-login-shares-concurrent-rejections
+    ()
+  "Queue one login and use its token for concurrent and late 401 responses."
+  (let ((omnigent-server-url "https://example.test")
+        (omnigent-auth-token-function nil)
+        (omnigent-transport--login-tokens
+         (make-hash-table :test #'equal))
+        (omnigent-transport--logins (make-hash-table :test #'equal))
+        timers
+        tokens)
+    (cl-letf (((symbol-function 'run-at-time)
+               (lambda (_delay _repeat function &rest args)
+                 (push (cons function args) timers))))
+      (dotimes (_ 2)
+        (omnigent-transport--recover-auth
+         nil nil
+         (lambda (token) (push token tokens))))
+      (should (= (length timers) 1))
+      (setq timers nil)
+      (omnigent-transport--finish-login
+       (omnigent-transport--origin) "fresh")
+      (dolist (timer timers)
+        (apply (car timer) (cdr timer)))
+      (omnigent-transport--recover-auth
+       nil nil
+       (lambda (token) (push token tokens)))
+      (should (equal tokens '("fresh" "fresh" "fresh"))))))
+
+(ert-deftest omnigent-transport-websocket-401-retries-after-close ()
+  "Replace the reconnect timer after the library reports a handshake 401."
+  (let ((updates
+         (omnigent-transport--make-session-updates
+          :attempt 0
+          :failures 0))
+        (omnigent-server-url "https://example.test")
+        open-args
+        rejected)
+    (cl-letf (((symbol-function 'websocket-open)
+               (lambda (_url &rest args)
+                 (setq open-args args)
+                 'ws))
+              ((symbol-function 'omnigent-transport--recover-auth)
+               (lambda (headers retried callback)
+                 (push (cons headers retried) rejected)
+                 (funcall callback
+                          (unless retried
+                            "fresh"))))
+              ((symbol-function 'omnigent-transport--request-headers)
+               (lambda (&optional _)
+                 (if rejected
+                     '(("Authorization" . "Bearer fresh"))
+                   nil))))
+      (unwind-protect
+          (progn
+            (omnigent-transport--updates-connect updates)
+            (dotimes (_ 2)
+              (funcall (plist-get open-args :on-close) 'ws)
+              (funcall (plist-get open-args :on-error)
+                       'ws
+                       'on-open
+                       '(websocket-received-error-http-response 401)))
+            (should
+             (equal
+              rejected
+              '(((("Authorization" . "Bearer fresh")) . t) (nil)))))
+        (when (timerp (omnigent-session-updates-watchdog updates))
+          (cancel-timer
+           (omnigent-session-updates-watchdog updates)))))))
+
 (ert-deftest omnigent-transport-token-auth-adds-headers ()
   "Add bearer headers to REST, SSE, and WebSocket requests.
 Call the user's token function separately for each request."
   (let* ((calls 0)
-         (omnigent-auth-method 'token)
          (omnigent-auth-token-function
           (lambda ()
             (cl-incf calls)
@@ -155,7 +241,7 @@ Call the user's token function separately for each request."
     ()
   "Send user-configured headers on REST, SSE, and WebSocket requests."
   (let* ((omnigent-extra-headers '(("X-Client" . "emacs")))
-         (omnigent-auth-method 'none)
+         (omnigent-auth-token-function nil)
          (headers (omnigent-transport--request-headers))
          (omnigent-server-url "https://example.test")
          (omnigent-transport--generation 1)
@@ -200,7 +286,6 @@ Call the user's token function separately for each request."
 (ert-deftest omnigent-transport-header-auth-overrides-extra-header ()
   "Replace a user Authorization header with the bearer token header."
   (let ((omnigent-extra-headers '(("Authorization" . "custom-auth")))
-        (omnigent-auth-method 'token)
         (omnigent-auth-token-function (lambda () "token"))
         (omnigent-server-url "https://example.test"))
     (should
@@ -212,27 +297,26 @@ Call the user's token function separately for each request."
     ()
   "Replace an Authorization header regardless of its case."
   (let ((omnigent-extra-headers '(("authorization" . "custom-auth")))
-        (omnigent-auth-method 'token)
         (omnigent-auth-token-function (lambda () "token")))
     (should
      (equal
       (omnigent-transport--request-headers)
       '(("Authorization" . "Bearer token"))))))
 
-(ert-deftest omnigent-transport-header-keep-auth-if-method-is-none ()
+(ert-deftest omnigent-transport-header-keep-auth-without-token ()
   "Replace a user Authorization header with the bearer token header."
   (let ((omnigent-extra-headers '(("Authorization" . "custom-auth")))
-        (omnigent-auth-method 'none)
+        (omnigent-auth-token-function nil)
         (omnigent-server-url "https://example.test"))
     (should
      (equal
       (omnigent-transport--request-headers)
       '(("Authorization" . "custom-auth"))))))
 
-(ert-deftest omnigent-transport-header-keep-if-method-is-none ()
-  "Keep Authorization header if `omnigent-auth-method' is 'none."
+(ert-deftest omnigent-transport-header-keep-without-token ()
+  "Keep Authorization header when there is no bearer token."
   (let ((omnigent-extra-headers '(("Authorization" . "custom-auth")))
-        (omnigent-auth-method 'none)
+        (omnigent-auth-token-function nil)
         (omnigent-server-url "https://example.test"))
     (should
      (equal
@@ -281,19 +365,23 @@ Call the user's token function separately for each request."
         (omnigent-transport--stream-command "one"))))))
 
 (ert-deftest omnigent-transport-reports-authentication-failure ()
-  "Print one user message when a REST request returns HTTP 401."
-  (let ((messages nil))
+  "Report a rejected configured token without starting password login."
+  (let ((omnigent-auth-token-function (lambda () "rejected"))
+        messages
+        result)
     (cl-letf (((symbol-function 'message)
                (lambda (format &rest args)
-                 (push (apply #'format format args) messages))))
-      (omnigent-transport--auth-failure "REST request" 401)
-      (should-not
-       (omnigent-transport--auth-failure "REST request" 500))
+                 (push (apply #'format format args) messages)))
+              ((symbol-function 'omnigent-transport--send-request)
+               (lambda (_method _path callback &rest _)
+                 (funcall callback 401 nil))))
+      (omnigent-transport-request
+       "GET" "/v1/sessions" (lambda (status _) (setq result status)))
+      (should (= result 401))
       (should (= (length messages) 1))
       (should
        (string-prefix-p
-        "Omnigent authentication failed for REST request"
-        (car messages))))))
+        "Omnigent authentication failed" (car messages))))))
 
 (ert-deftest
     omnigent-transport-session-updates-sends-watch-and-parses-frames

@@ -19,6 +19,7 @@
 (require 'json)
 (require 'subr-x)
 (require 'url)
+(require 'url-http)
 (require 'url-util)
 (require 'omnigent-options)
 
@@ -97,26 +98,121 @@
   "Return the server URL with PATH appended."
   (concat (string-remove-suffix "/" omnigent-server-url) path))
 
-(defun omnigent-transport--auth-headers ()
-  "Return authentication headers, or nil when authentication is off.
-Call the user's token function once for each transport request."
-  (when (eq omnigent-auth-method 'token)
-    (unless omnigent-auth-token-function
-      (user-error
-       "Omnigent token authentication requires a token function"))
-    (let ((token (funcall omnigent-auth-token-function)))
-      (unless (and token (not (equal token "")))
-        (user-error
-         "Omnigent token authentication returned no token"))
-      `(("Authorization" . ,(format "Bearer %s" token))))))
+(defvar omnigent-transport--login-tokens
+  (make-hash-table :test #'equal)
+  "Password login tokens by server origin.")
 
-(defun omnigent-transport--auth-failure (action status)
-  "Report an authentication failure for ACTION and HTTP STATUS.
-STATUS nil means the transport did not return an HTTP status."
-  (when (equal status 401)
-    (message
-     "Omnigent authentication failed for %s; check your token (%s)"
-     action (or status "no HTTP status"))))
+(defvar omnigent-transport--logins (make-hash-table :test #'equal)
+  "Callbacks waiting for password login by server origin.")
+
+(defun omnigent-transport--origin ()
+  "Return the scheme, host, and effective port of the server."
+  (let ((url (url-generic-parse-url omnigent-server-url)))
+    (list
+     (downcase (url-type url))
+     (downcase (url-host url))
+     (url-port url))))
+
+(defun omnigent-transport--auth-headers ()
+  "Return the bearer header from the token function or login cache."
+  (let ((token
+         (if omnigent-auth-token-function
+             (let ((value (funcall omnigent-auth-token-function)))
+               (unless (and (stringp value)
+                            (not (string-empty-p value)))
+                 (user-error
+                  "Omnigent token function returned no token"))
+               value)
+           (gethash
+            (omnigent-transport--origin)
+            omnigent-transport--login-tokens))))
+    (when token
+      `(("Authorization" . ,(concat "Bearer " token))))))
+
+(defun omnigent-transport--finish-login (origin token)
+  "Cache TOKEN for ORIGIN and notify all waiting requests."
+  (let ((callbacks (gethash origin omnigent-transport--logins)))
+    (remhash origin omnigent-transport--logins)
+    (when token
+      (puthash origin token omnigent-transport--login-tokens))
+    (dolist (callback (nreverse callbacks))
+      (run-at-time 0 nil callback token))))
+
+(defun omnigent-transport--login (origin generation)
+  "Prompt and start a password login for ORIGIN and GENERATION."
+  (let ((started nil))
+    (unwind-protect
+        (condition-case err
+            (when (= generation omnigent-transport--generation)
+              (unless (or (equal (car origin) "https")
+                          (member
+                           (cadr origin)
+                           '("localhost" "127.0.0.1" "[::1]" "::1")))
+                (user-error "Omnigent password login requires HTTPS"))
+              (let ((username
+                     (read-string
+                      (format "Omnigent username for %s: "
+                              (cadr origin))))
+                    (password (read-passwd "Omnigent password: ")))
+                (when (= generation omnigent-transport--generation)
+                  (let ((url-max-redirections 0))
+                    (omnigent-transport--send-request
+                     "POST"
+                     "/auth/login"
+                     (lambda (status body)
+                       (let ((token
+                              (and (omnigent-transport-success-p
+                                    status)
+                                   (listp body)
+                                   (alist-get 'token body))))
+                         (unless (and (stringp token)
+                                      (not (string-empty-p token)))
+                           (setq token nil)
+                           (message "Omnigent login failed (%s)"
+                                    (if (integerp status)
+                                        status
+                                      "connection error")))
+                         (omnigent-transport--finish-login
+                          origin token)))
+                     `((username . ,username) (password . ,password))
+                     nil
+                     nil))
+                  (setq started t))))
+          (quit
+           (message "Omnigent login canceled"))
+          (error
+           (message "%s" (error-message-string err))))
+      (unless started
+        (omnigent-transport--finish-login origin nil)))))
+
+(defun omnigent-transport--recover-auth (headers retried callback)
+  "Handle a 401 for HEADERS and call CALLBACK with a replacement token or nil.
+RETRIED means that this request already attempted password login."
+  (if omnigent-auth-token-function
+      (progn
+        (message "Omnigent authentication failed. Check your token.")
+        (funcall callback nil))
+    (let* ((origin (omnigent-transport--origin))
+           (token (gethash origin omnigent-transport--login-tokens))
+           (rejected (cdr (assoc-string "Authorization" headers t))))
+      (when (and token (equal rejected (concat "Bearer " token)))
+        (remhash origin omnigent-transport--login-tokens)
+        (setq token nil))
+      (cond
+       (retried
+        (funcall callback nil))
+       (token
+        (funcall callback token))
+       (t
+        (unless (gethash origin omnigent-transport--logins)
+          (run-at-time 0 nil #'omnigent-transport--login
+                       origin
+                       omnigent-transport--generation))
+        (puthash
+         origin
+         (cons
+          callback (gethash origin omnigent-transport--logins))
+         omnigent-transport--logins))))))
 
 (defun omnigent-transport--request-headers (&optional session-id)
   "Return all headers for a transport request.
@@ -184,44 +280,83 @@ Use the HTTP status when available, and always kill the response buffer."
         (let ((http-status
                (and (boundp 'url-http-response-status)
                     url-http-response-status)))
-          (omnigent-transport--auth-failure
-           "REST request" http-status)
-          (when (= generation omnigent-transport--generation)
+          (when (or (null generation)
+                    (= generation omnigent-transport--generation))
             (funcall callback
                      (or http-status status)
                      (omnigent-transport--response-body))))
       (when (buffer-live-p response-buffer)
         (kill-buffer response-buffer)))))
 
-(cl-defun
- omnigent-transport--request
- (session-id
-  method path callback &optional data (headers nil headers-p))
- "Send METHOD to PATH and call CALLBACK with status and response body.
+(defun omnigent-transport--skip-url-auth (original proxy)
+  "Let Omnigent handle server challenges and ORIGINAL handle PROXY challenges."
+  (if (and (not proxy)
+           (eq
+            url-callback-function #'omnigent-transport--url-callback))
+      t
+    (funcall original proxy)))
 
-SESSION-ID identifies the session, or nil for a general request.
-PATH is relative to `omnigent-server-url' and must start with `/'.  DATA,
-when non-nil, is JSON-encoded.  CALLBACK receives (STATUS BODY).
-Use HEADERS when supplied instead of resolving them again."
- (unless (string-prefix-p "/" path)
-   (error "Omnigent API path must start with /: %s" path))
- (let* ((url-request-method method)
+(advice-add
+ 'url-http-handle-authentication
+ :around #'omnigent-transport--skip-url-auth)
+
+(defun omnigent-transport--send-request
+    (method path callback data headers generation)
+  "Send METHOD and DATA to PATH with HEADERS and call CALLBACK for GENERATION."
+  (let ((url-request-method method)
         (url-request-extra-headers
          (omnigent-transport--merge-headers
           (when data
             '(("Content-Type" . "application/json")))
-          (if headers-p
-              headers
-            (omnigent-transport--request-headers session-id))))
+          headers))
         (url-request-data
          (when data
            (encode-coding-string (json-encode data) 'utf-8))))
-   (url-retrieve
-    (omnigent-transport--url path)
-    #'omnigent-transport--url-callback
-    (list callback omnigent-transport--generation)
-    t
-    t)))
+    (url-retrieve
+     (omnigent-transport--url path)
+     #'omnigent-transport--url-callback
+     (list callback generation)
+     t
+     t)))
+
+(cl-defun
+ omnigent-transport--request
+ (session-id
+  method path callback &optional data (headers nil headers-p))
+ "Send METHOD to PATH for SESSION-ID and call CALLBACK with status and body.
+Encode DATA as JSON.  Resolve HEADERS only when the caller omitted them."
+ (unless (string-prefix-p "/" path)
+   (error "Omnigent API path must start with /: %s" path))
+ (let ((headers
+        (if headers-p
+            headers
+          (omnigent-transport--request-headers session-id)))
+       (generation omnigent-transport--generation))
+   (omnigent-transport--send-request
+    method path
+    (lambda (status body)
+      (if (not (eql status 401))
+          (funcall callback status body)
+        (omnigent-transport--recover-auth
+         headers nil
+         (lambda (token)
+           (when (= generation omnigent-transport--generation)
+             (if token
+                 (let ((retry-headers
+                        (omnigent-transport--merge-headers
+                         headers
+                         `(("Authorization" .
+                            ,(concat "Bearer " token))))))
+                   (omnigent-transport--send-request
+                    method path
+                    (lambda (status body)
+                      (when (eql status 401)
+                        (omnigent-transport--recover-auth
+                         retry-headers t #'ignore))
+                      (funcall callback status body))
+                    data retry-headers generation))
+               (funcall callback status body)))))))
+    data headers generation)))
 
 (defun omnigent-transport-request
     (method path callback &optional data)
@@ -487,31 +622,34 @@ When INITIAL is non-nil, mark it as the first message."
                (not (process-get process 'omnigent-done)))
       (omnigent-transport--stream-state stream 'connected))))
 
-(defun omnigent-transport--stream-command (session-id)
-  "Return the curl command that streams events for SESSION-ID."
-  (let* ((url
-          (omnigent-transport--url
-           (concat
-            (omnigent-transport--session-path session-id) "/stream")))
-         (auth-headers
-          (omnigent-transport--request-headers session-id))
-         (command
-          (list
-           (executable-find "curl")
-           "--silent"
-           "--show-error"
-           "--no-buffer"
-           "--fail"
-           "--max-time"
-           (number-to-string omnigent-transport--stream-max-age)
-           url)))
-    (dolist (header auth-headers)
-      (setq command
-            (append
-             command
-             (list
-              "-H" (format "%s: %s" (car header) (cdr header))))))
-    command))
+(cl-defun
+ omnigent-transport--stream-command
+ (session-id
+  &optional
+  (headers (omnigent-transport--request-headers session-id)))
+ "Return the curl command that streams events for SESSION-ID with HEADERS."
+ (let* ((url
+         (omnigent-transport--url
+          (concat
+           (omnigent-transport--session-path session-id) "/stream")))
+        (command
+         (list
+          (executable-find "curl")
+          "--silent"
+          "--show-error"
+          "--no-buffer"
+          "--fail"
+          "--write-out"
+          "omnigent-http-status:%{http_code}"
+          "--max-time"
+          (number-to-string omnigent-transport--stream-max-age)
+          url)))
+   (dolist (header headers)
+     (setq command
+           (append
+            command
+            (list "-H" (format "%s: %s" (car header) (cdr header))))))
+   command))
 
 (defun omnigent-transport--snapshot-current-p
     (stream attempt operation)
@@ -782,12 +920,19 @@ Ignore _EVENT."
   (when (memq (process-status process) '(exit signal))
     (let* ((stream (process-get process 'omnigent-stream))
            (stderr (process-get process 'omnigent-stderr))
+           (unauthorized
+            (and (= (process-exit-status process) 22)
+                 (equal
+                  (process-get
+                   process 'omnigent-pending)
+                  "omnigent-http-status:401")))
            (normal-close
             (or (process-get process 'omnigent-done)
                 (zerop (process-exit-status process))
                 (and stream (omnigent-stream-ready stream)))))
       (when (buffer-live-p stderr)
         (unless (or normal-close
+                    unauthorized
                     (and stream (omnigent-stream-stopped stream)))
           (omnigent-transport--notify-error
            stream
@@ -803,7 +948,22 @@ Ignore _EVENT."
          (omnigent-stream-ready stream) nil
          (omnigent-stream-watchdog stream) nil)
         (omnigent-transport--stream-state stream 'disconnected)
-        (when (omnigent-transport--stream-retry-p stream)
+        (cond
+         ((and unauthorized (not (omnigent-stream-stopped stream)))
+          (let ((attempt (omnigent-stream-attempt stream)))
+            (omnigent-transport--recover-auth
+             (process-get process 'omnigent-headers)
+             (process-get process 'omnigent-auth-retry)
+             (lambda (token)
+               (when (and (not (omnigent-stream-stopped stream))
+                          (= attempt
+                             (omnigent-stream-attempt stream)))
+                 (if token
+                     (omnigent-transport--stream-connect stream t)
+                   (omnigent-transport--notify-error
+                    stream
+                    "Omnigent SSE authentication failed (401)")))))))
+         ((omnigent-transport--stream-retry-p stream)
           (let ((failures
                  (if normal-close
                      0
@@ -814,7 +974,7 @@ Ignore _EVENT."
              (run-at-time (omnigent-transport--reconnect-delay
                            failures)
                           nil #'omnigent-transport--stream-connect
-                          stream))))))))
+                          stream)))))))))
 
 (defun omnigent-transport--stream-retry-p (stream)
   "Return non-nil when STREAM should reconnect automatically."
@@ -822,8 +982,10 @@ Ignore _EVENT."
        (or (not (omnigent-stream-retry-predicate stream))
            (funcall (omnigent-stream-retry-predicate stream)))))
 
-(defun omnigent-transport--stream-connect (stream)
-  "Start STREAM's curl process and load a snapshot, or schedule a retry."
+(defun omnigent-transport--stream-connect
+    (stream &optional auth-retry)
+  "Start STREAM's curl process and load a snapshot, or schedule a retry.
+AUTH-RETRY means this connection follows password login."
   (unless (or (omnigent-stream-stopped stream)
               (process-live-p (omnigent-stream-process stream)))
     (when (timerp (omnigent-stream-timer stream))
@@ -835,24 +997,28 @@ Ignore _EVENT."
     (omnigent-transport--stream-state stream 'connecting)
     (let* ((stderr (generate-new-buffer " *omnigent-curl-stderr*"))
            (attempt (1+ (omnigent-stream-attempt stream)))
+           headers
            process)
       (setf (omnigent-stream-attempt stream) attempt)
       (condition-case err
-          (setq process
-                (make-process
-                 :name
-                 (format "omnigent-%s"
-                         (omnigent-stream-session-id stream))
-                 :buffer nil
-                 :stderr stderr
-                 :command
-                 (omnigent-transport--stream-command
-                  (omnigent-stream-session-id stream))
-                 :connection-type 'pipe
-                 :coding 'utf-8-unix
-                 :noquery t
-                 :filter #'omnigent-transport--stream-filter
-                 :sentinel #'omnigent-transport--stream-sentinel))
+          (setq
+           headers
+           (omnigent-transport--request-headers
+            (omnigent-stream-session-id stream))
+           process
+           (make-process
+            :name
+            (format "omnigent-%s" (omnigent-stream-session-id stream))
+            :buffer nil
+            :stderr stderr
+            :command
+            (omnigent-transport--stream-command
+             (omnigent-stream-session-id stream) headers)
+            :connection-type 'pipe
+            :coding 'utf-8-unix
+            :noquery t
+            :filter #'omnigent-transport--stream-filter
+            :sentinel #'omnigent-transport--stream-sentinel))
         (error
          (when (buffer-live-p stderr)
            (kill-buffer stderr))
@@ -869,6 +1035,8 @@ Ignore _EVENT."
       (when process
         (process-put process 'omnigent-stream stream)
         (process-put process 'omnigent-stderr stderr)
+        (process-put process 'omnigent-headers headers)
+        (process-put process 'omnigent-auth-retry auth-retry)
         (setf
          (omnigent-stream-process stream) process
          (omnigent-stream-ready stream) nil
@@ -1095,14 +1263,39 @@ Ignore _WEBSOCKET."
        (omnigent-transport--reconnect-delay
         (omnigent-session-updates-failures updates))))))
 
-(defun omnigent-transport--updates-connect (updates)
-  "Open the WebSocket for UPDATES, or schedule a retry on failure."
+(defun omnigent-transport--updates-unauthorized
+    (updates attempt headers auth-retry)
+  "Recover UPDATES after a 401 rejected HEADERS for ATTEMPT.
+AUTH-RETRY means this connection follows password login."
+  ;; websocket.el 1.16 calls on-close before on-error on a failed handshake.
+  (let ((closed-attempt (1+ attempt)))
+    (when (and (omnigent-transport--updates-current-p
+                updates closed-attempt)
+               (timerp (omnigent-session-updates-timer updates)))
+      (cancel-timer (omnigent-session-updates-timer updates))
+      (setf (omnigent-session-updates-timer updates) nil)
+      (omnigent-transport--recover-auth
+       headers auth-retry
+       (lambda (token)
+         (when (omnigent-transport--updates-current-p
+                updates closed-attempt)
+           (if token
+               (omnigent-transport--updates-connect updates t)
+             (omnigent-transport--updates-notify-error
+              updates
+              "Omnigent WebSocket authentication failed (401)"))))))))
+
+(defun omnigent-transport--updates-connect
+    (updates &optional auth-retry)
+  "Open the WebSocket for UPDATES, or schedule a retry on failure.
+AUTH-RETRY means this connection follows password login."
   (unless (or (omnigent-session-updates-stopped updates)
               (omnigent-session-updates-websocket updates))
     (when (timerp (omnigent-session-updates-timer updates))
       (cancel-timer (omnigent-session-updates-timer updates)))
     (setf (omnigent-session-updates-timer updates) nil)
     (let* ((attempt (1+ (omnigent-session-updates-attempt updates)))
+           headers
            websocket)
       (setf
        (omnigent-session-updates-attempt updates) attempt
@@ -1118,11 +1311,12 @@ Ignore _WEBSOCKET."
                     attempt))
       (condition-case err
           (setq
+           headers (omnigent-transport--request-headers)
            websocket
            (websocket-open
             (omnigent-transport--updates-url)
             :nowait t
-            :custom-header-alist (omnigent-transport--request-headers)
+            :custom-header-alist headers
             :on-open
             (lambda (ws)
               (omnigent-transport--updates-opened updates ws attempt))
@@ -1135,8 +1329,20 @@ Ignore _WEBSOCKET."
               (omnigent-transport--updates-closed updates attempt ws))
             :on-error
             (lambda (ws type error)
-              (omnigent-transport--updates-error
-               updates attempt ws type error))))
+              (if (equal
+                   error
+                   '(websocket-received-error-http-response 401))
+                  (omnigent-transport--updates-unauthorized
+                   updates attempt headers auth-retry)
+                (omnigent-transport--updates-error
+                 updates attempt ws type error)))))
+        (websocket-received-error-http-response
+         (omnigent-transport--updates-closed updates attempt nil)
+         (if (eql (cadr err) 401)
+             (omnigent-transport--updates-unauthorized
+              updates attempt headers auth-retry)
+           (omnigent-transport--updates-notify-error
+            updates (error-message-string err))))
         (error
          (setf (omnigent-session-updates-failed updates) t)
          (omnigent-transport--updates-notify-error
