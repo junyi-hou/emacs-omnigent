@@ -7,7 +7,7 @@
 (require 'omnigent-integration-fixture)
 
 (ert-deftest omnigent-integration-parent-session ()
-  "Create a child session on the runner of the selected parent."
+  "Exclude archived parents and create a child on the selected runner."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -15,7 +15,8 @@
          (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect nil)
          (omnigent--create-draft nil)
-         (omnigent--create-draft-agent-overrides nil))
+         (omnigent--create-draft-agent-overrides nil)
+         (omnigent-transport--archived-view t))
      (save-window-excursion
        (unwind-protect
            (progn
@@ -26,20 +27,34 @@
                     (parent
                      (omnigent-integration--get-json
                       (omnigent-transport--session-path id)))
+                    (archived-id
+                     (omnigent-integration--mock-session
+                      run "Archived"))
                     (choice (format "Parent [%s]" id))
+                    (archived-choice
+                     (format "Archived [%s]" archived-id))
                     (omnigent-session-default-agent
                      (alist-get 'agent_id parent))
                     (omnigent-session-default-host-type "managed")
+                    archive-status
                     child
                     (omnigent-sessions-open-hook
                      (list (lambda (session) (setq child session)))))
+               (omnigent-transport-set-session-archived
+                archived-id
+                t
+                (lambda (status _) (setq archive-status status)))
+               (omnigent-integration--wait (lambda () archive-status))
+               (should (omnigent-transport-success-p archive-status))
                (cl-letf (((symbol-function 'omnigent--create-menu)
                           #'ignore)
                          ((symbol-function 'completing-read)
                           (lambda (_prompt table &rest _args)
-                            (should
-                             (member
-                              choice (all-completions "" table)))
+                            (let ((choices
+                                   (all-completions "" table)))
+                              (should (member choice choices))
+                              (should-not
+                               (member archived-choice choices)))
                             choice)))
                  (omnigent-sessions-create '(4))
                  (omnigent--create-parent)

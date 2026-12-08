@@ -514,7 +514,7 @@
       (should (equal (alist-get 'id created) "new")))))
 
 (ert-deftest omnigent-sessions-create-with-optional-parent ()
-  "Select a recent parent and submit a child on its runner."
+  "List my active parents in either view and submit a child on its runner."
   (let* ((omnigent-transport--archived-view nil)
          (omnigent--create-draft
           (list
@@ -530,8 +530,11 @@
                  (if (equal method "GET")
                      (progn
                        (should
-                        (string-match-p
-                         "sort_by=updated_at&order=desc" path))
+                        (equal
+                         path
+                         (concat
+                          "/v1/sessions?limit=1000&sort_by=updated_at"
+                          "&order=desc&kind=any&visibility=mine")))
                        (funcall callback
                                 200
                                 '((data
@@ -564,7 +567,8 @@
       (should-not (assoc "host_type" payload))
       (should-not (assoc "sandbox_provider" payload))
       (setq selection "None")
-      (omnigent--create-parent)
+      (let ((omnigent-transport--archived-view t))
+        (omnigent--create-parent))
       (should-not
        (alist-get 'parent_session_id (cdr omnigent--create-draft)))
       (should (omnigent--create-managed-p)))))
