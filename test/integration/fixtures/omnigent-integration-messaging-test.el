@@ -60,7 +60,7 @@
      :type 'text-read-only)
     (insert "Messaging fixture first prompt")
     (funcall #'newline nil 1)
-    (insert "  Keep this indentation")
+    (insert "  Keep this indentation: ≥ →")
     (funcall #'omnigent-conversation-send)
     (ert-info
      ("Wait for the first partial reply")
@@ -211,7 +211,7 @@
         (omnigent-auth-token-function nil)
         (omnigent-open-session-list-on-connect t)
         (prompt
-         "Messaging fixture first prompt\n  Keep this indentation")
+         "Messaging fixture first prompt\n  Keep this indentation: ≥ →")
         (follow-up "Messaging fixture follow-up")
         (queued-prompt "Messaging fixture queued prompt")
         (queue-reply
