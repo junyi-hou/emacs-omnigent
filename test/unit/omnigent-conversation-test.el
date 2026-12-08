@@ -1202,6 +1202,108 @@
         (omnigent-conversation-interrupt)
         (should sent)))))
 
+(ert-deftest omnigent-conversation-sends-utf8-over-http ()
+  "Send ASCII and UTF-8 prompts with auth headers and keep rejected drafts."
+  (dolist (case
+           '(("x ≥ y → 🚀" 202)
+             ("plain ASCII" 202)
+             ("keep ≥ this" 403)))
+    (pcase-let ((`(,prompt ,status) case))
+      (let ((url-proxy-services '(("no_proxy" . ".*")))
+            (omnigent-auth-token-function
+             (lambda () (string-to-multibyte "test-token")))
+            (omnigent-extra-headers
+             (list (cons "X-Client" (string-to-multibyte "emacs"))))
+            (request "")
+            peer
+            headers
+            body)
+        (let*
+            ((server
+              (make-network-process
+               :name "omnigent-test-http"
+               :server t
+               :host "127.0.0.1"
+               :service t
+               :family 'ipv4
+               :coding 'binary
+               :noquery t
+               :filter
+               (lambda (process chunk)
+                 (setq
+                  peer process
+                  request (concat request chunk))
+                 (when (string-match "\r\n\r\n" request)
+                   (let* ((end (match-end 0))
+                          (head
+                           (substring request 0 (match-beginning 0)))
+                          (payload (substring request end))
+                          (case-fold-search t))
+                     (when
+                         (and
+                          (string-match
+                           "\\(?:^\\|\r\n\\)Content-Length: \\([0-9]+\\)"
+                           head)
+                          (>= (length payload)
+                              (string-to-number
+                               (match-string 1 head))))
+                       (setq
+                        headers head
+                        body payload)
+                       (process-send-string
+                        process
+                        (format
+                         "HTTP/1.1 %d Test\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                         status))))))))
+             (omnigent-server-url
+              (format "http://127.0.0.1:%d"
+                      (process-contact server :service))))
+          (unwind-protect
+              (with-temp-buffer
+                (insert prompt)
+                (setq
+                 omnigent-conversation-session-id "session"
+                 omnigent-conversation--connected t
+                 omnigent-conversation--prompt-start (copy-marker (point-min)))
+                (omnigent-conversation-send)
+                (let ((deadline (+ (float-time) 5)))
+                  (while (and omnigent-conversation--sending
+                              (< (float-time) deadline))
+                    (accept-process-output nil 0.05)))
+                (should-not omnigent-conversation--sending)
+                (should
+                 (string-prefix-p
+                  "POST /v1/sessions/session/events HTTP/" headers))
+                (should
+                 (string-match-p
+                  "\r\nAuthorization: Bearer test-token\r\n" headers))
+                (should
+                 (string-match-p "\r\nX-Client: emacs\r\n" headers))
+                (let* ((case-fold-search t)
+                       (event
+                        (json-parse-string (decode-coding-string
+                                            body 'utf-8)
+                                           :object-type 'alist))
+                       (content
+                        (alist-get 'content (alist-get 'data event))))
+                  (should
+                   (string-match
+                    "Content-Length: \\([0-9]+\\)" headers))
+                  (should
+                   (= (string-to-number (match-string 1 headers))
+                      (string-bytes body)))
+                  (should
+                   (equal (alist-get 'text (aref content 0)) prompt)))
+                (should
+                 (equal
+                  (buffer-string)
+                  (if (= status 202)
+                      ""
+                    prompt))))
+            (when (process-live-p peer)
+              (delete-process peer))
+            (delete-process server)))))))
+
 (ert-deftest
     omnigent-conversation-request-errors-retain-server-details
     ()

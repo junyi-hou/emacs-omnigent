@@ -305,10 +305,17 @@ Use the HTTP status when available, and always kill the response buffer."
   "Send METHOD and DATA to PATH with HEADERS and call CALLBACK for GENERATION."
   (let ((url-request-method method)
         (url-request-extra-headers
-         (omnigent-transport--merge-headers
-          (when data
-            '(("Content-Type" . "application/json")))
-          headers))
+         ;; A multibyte header can promote the UTF-8 body bytes when
+         ;; url-http concatenates the request.
+         (mapcar
+          (lambda (header)
+            (cons
+             (encode-coding-string (car header) 'utf-8)
+             (encode-coding-string (cdr header) 'utf-8)))
+          (omnigent-transport--merge-headers
+           (when data
+             '(("Content-Type" . "application/json")))
+           headers)))
         (url-request-data
          (when data
            (encode-coding-string (json-encode data) 'utf-8))))
