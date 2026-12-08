@@ -1040,6 +1040,72 @@
       (should (string-match-p "301 lines omitted" bounded))
       (should (= (length (split-string bounded "\n")) 801)))))
 
+(ert-deftest omnigent-conversation-groups-streamed-thinking-and-tools
+    ()
+  "Keep reasoning and calls in one fold as the response streams."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.created" '((response . ((id . "response")))))
+    (omnigent-conversation--event
+     "response.reasoning_text.delta"
+     '((message_id . "preview") (delta . "First thought")))
+    (omnigent-conversation--transcript-render)
+    (goto-char (point-min))
+    (omnigent-conversation-open-block)
+    (dolist (item
+             '(((id . "one")
+                (type . "function_call")
+                (name . "shell")
+                (arguments . "pwd"))
+               ((id . "more")
+                (type . "reasoning")
+                (content . "Second thought"))
+               ((id . "two")
+                (type . "function_call")
+                (name . "shell")
+                (arguments . "ls"))
+               ((id . "next")
+                (type . "reasoning")
+                (response_id . "next")
+                (content . "Unrelated thought"))))
+      (omnigent-conversation--event
+       "response.output_item.added" `((item . ,item)))
+      (omnigent-conversation--transcript-render)
+      (when (equal (alist-get 'id item) "one")
+        (omnigent-conversation--event
+         "response.output_item.done"
+         '((message_id . "preview")
+           (item
+            .
+            ((id . "thought")
+             (type . "reasoning")
+             (content . "First thought")))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "▼ Thought, ran 1 command"))))
+    (goto-char (point-min))
+    (should (looking-at "▼ Thought, ran 2 commands"))
+    (dolist (text
+             '("First thought"
+               "shell pwd"
+               "Second thought"
+               "shell ls"))
+      (search-forward text)
+      (should-not (invisible-p (match-beginning 0))))
+    (should (search-forward "▶ Thinking"))
+    (search-backward "Second thought")
+    (omnigent-conversation-close-block)
+    (omnigent-conversation--transcript-render)
+    (goto-char (point-min))
+    (should (looking-at "▶ Thought, ran 2 commands"))
+    (dolist (text
+             '("First thought"
+               "shell pwd"
+               "Second thought"
+               "shell ls"))
+      (search-forward text)
+      (should (invisible-p (match-beginning 0))))))
+
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
   (omnigent-conversation-test--buffer

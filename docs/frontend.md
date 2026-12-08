@@ -178,7 +178,7 @@ is needed.
 |------|--------------|
 | User message | `You:` label, Markdown when ready, no fold. |
 | Assistant message | Agent name label, plain text while streaming, Markdown when ready, no fold. Group messages by response ID as described below. |
-| Reasoning | Foldable `Thinking` block with reasoning text. |
+| Reasoning | Text inside a shared fold with tool calls, or a `Thinking` fold when there are no adjacent calls. |
 | Function call | Foldable block with tool name, argument summary, and status in the header; full arguments and output in the body. |
 | Function call output | Merge into its function-call block. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
@@ -187,10 +187,12 @@ Show each assistant response under one heading. Keep commentary, tool groups, an
 text in transcript order during streaming and after completion. A message without a
 response ID has its own heading.
 
-Group consecutive tool calls with the same response ID under one summary.  Group
-consecutive calls that lack a response ID in the same way. A visible transcript item
-ends the current group. Opening the group shows the individual call folds in transcript
-order. A call keeps its fold state when the group closes.
+Group adjacent reasoning and tool calls with the same response ID. Items without
+a response ID can share a fold with each other. Other visible transcript items
+end the group. When a group contains reasoning and calls, use a summary such as
+`Thought, ran 3 commands`. Update the summary as calls arrive and preserve the
+fold state. Opening the group shows reasoning text and individual call folds in
+transcript order. A call keeps its fold state when the group closes.
 
 Separate blocks with a blank line. Use distinct headings and faces for error
 and elicitation blocks, without literal borders. A fold has a `▶` or `▼`
