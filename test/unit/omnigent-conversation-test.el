@@ -2011,6 +2011,16 @@
           (button-activate button))
         (should (equal opened "/workspace/src/a.el"))))))
 
+(ert-deftest omnigent-attach-file-to-session-requires-visited-file ()
+  "Report a user error before resolving a path in a non-file buffer."
+  (with-temp-buffer
+    (let ((err
+           (should-error
+            (omnigent-attach-file-to-session)
+            :type 'user-error)))
+      (should
+       (equal (cadr err) "This buffer does not visit a file")))))
+
 (ert-deftest omnigent-attach-file-to-session-selects-region-and-window
     ()
   "Attach the selected lines to the newest matching session's composer."

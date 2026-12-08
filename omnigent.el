@@ -2217,6 +2217,8 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
   "Attach the visited file or active region to a matching session composer.
 Match remote files by their TRAMP prefix and path."
   (interactive)
+  (unless buffer-file-name
+    (user-error "This buffer does not visit a file"))
   (let* ((file-remote (file-remote-p buffer-file-name))
          (file
           (if file-remote
