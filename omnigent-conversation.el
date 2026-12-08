@@ -174,7 +174,23 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
          (id (or explicit-id omnigent-conversation--section-id))
          (item (and id (gethash id omnigent-conversation--items))))
     (when (and omnigent-conversation--response-id
-               (or (not explicit-id) (and message-id (not item))))
+               (or (not explicit-id)
+                   (and message-id
+                        (not item)
+                        (not
+                         (cl-some
+                          (lambda (stored-id)
+                            (let ((stored
+                                   (gethash
+                                    stored-id
+                                    omnigent-conversation--items)))
+                              (and (alist-get
+                                    'omnigent-committed stored)
+                                   (equal
+                                    message-id
+                                    (alist-get
+                                     'stream_message_id stored)))))
+                          omnigent-conversation--order)))))
       (unless (and item (equal (alist-get 'type item) kind))
         (setq
          id (or message-id (make-symbol "live-section"))
@@ -204,6 +220,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 MESSAGE-ID identifies the native preview that ITEM finalizes."
   (let*
       ((item (omnigent-transport--output-item item))
+       (message-id
+        (or message-id (alist-get 'stream_message_id item)))
        (id (alist-get 'id item))
        (kind (alist-get 'type item))
        (response-id
@@ -256,7 +274,9 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                   'omnigent-committed
                   (gethash id omnigent-conversation--items)))
       (unless added
-        (setf (alist-get 'omnigent-committed item) t))
+        (setf (alist-get 'omnigent-committed item) t)
+        (when message-id
+          (setf (alist-get 'stream_message_id item) message-id)))
       (when provisional
         (setf (alist-get 'omnigent-previous-id item) provisional)
         (setcar (member provisional omnigent-conversation--order) id)
