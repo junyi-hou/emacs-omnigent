@@ -643,6 +643,56 @@
        (gethash "new" omnigent-conversation--items))
       "complete"))))
 
+(ert-deftest omnigent-conversation-native-message-reconciles-snapshot
+    ()
+  "Keep one transcript item when a committed native message overlaps its preview."
+  (dolist (snapshot-first '(t nil))
+    (with-temp-buffer
+      (setq
+       omnigent-conversation--items (make-hash-table :test 'equal)
+       omnigent-conversation--elicitations (make-hash-table :test 'equal)
+       omnigent-conversation--elicitation-drafts (make-hash-table :test 'equal))
+      (let ((item
+             '((id . "persisted")
+               (response_id . "native-response") (type . "message")
+               (data
+                .
+                ((role . "assistant")
+                 (content . "Complete reply")
+                 (stream_message_id . "preview"))))))
+        (omnigent-conversation--snapshot
+         200
+         `((items
+            .
+            ,(if snapshot-first
+                 (vector item)
+               []))
+           (active_response_id . "snapshot-response")
+           (status . "running")
+           (pending_inputs . [])
+           (pending_elicitations . [])))
+        (omnigent-conversation--event
+         "response.output_text.delta"
+         '((message_id . "preview")
+           (index . 0)
+           (delta . "Complete reply")))
+        (when snapshot-first
+          (should
+           (equal omnigent-conversation--order '("persisted"))))
+        (omnigent-conversation--event
+         "response.output_item.done" `((item . ,item)))
+        (omnigent-conversation--event
+         "response.output_text.delta"
+         '((message_id . "preview")
+           (index . 1)
+           (delta . "late text")))
+        (should (equal omnigent-conversation--order '("persisted")))
+        (should
+         (equal
+          (omnigent-conversation--text
+           (gethash "persisted" omnigent-conversation--items))
+          "Complete reply"))))))
+
 (ert-deftest omnigent-conversation-history-limit ()
   (with-temp-buffer
     (let ((omnigent-transport-history-limit 2))
