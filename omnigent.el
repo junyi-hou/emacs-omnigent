@@ -801,7 +801,9 @@ When MENU is non-nil, restore the draft after a failed request."
   (let ((draft omnigent--create-draft))
     (omnigent-transport-request
      "GET"
-     "/v1/sessions?limit=1000&sort_by=updated_at&order=desc&kind=any"
+     (concat
+      "/v1/sessions?limit=1000&sort_by=updated_at"
+      "&order=desc&kind=any&visibility=mine")
      (lambda (status body)
        (when (and (eq draft omnigent--create-draft)
                   (= (car draft) omnigent-transport--generation))
