@@ -109,7 +109,7 @@ Check that MIRROR also receives and clears the request, if supplied."
    run
    (let ((omnigent-server-url
           (omnigent-integration-run-server-url run))
-         (omnigent-auth-method 'none)
+         (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect t))
      (save-window-excursion
        (unwind-protect

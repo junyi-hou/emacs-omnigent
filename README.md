@@ -281,10 +281,11 @@ client supports at most 500 open conversation buffers. See [conversation buffers
 | `omnigent-connect` | Select an existing local or remote server. |
 | `omnigent-disconnect` | Close client connections and server-specific buffers. |
 
-**Authentication is partially supported: personal access tokens (PATs) only.**
-Set `omnigent-auth-method` to `token` and configure
-`omnigent-auth-token-function` to return your PAT. The client sends it as a bearer
-token. Other authentication methods are not implemented.
+Set `omnigent-auth-token-function` to supply a bearer token, such as a
+personal access token. If the option is unset, Emacs prompts for your
+username and password when the server requires authentication. Emacs keeps
+the login token in memory and reuses it for that server. Remote password
+login requires HTTPS.
 
 Disconnecting discards unsent drafts but leaves agents running. Selecting a
 server also closes existing conversation buffers.
@@ -293,7 +294,6 @@ server also closes existing conversation buffers.
 |---|---|---|
 | `omnigent-executable` | `"omnigent"` | Select the local CLI executable. |
 | `omnigent-server-url` | `"http://127.0.0.1:6767"` | Set the server URL. |
-| `omnigent-auth-method` | `none` | Set to `token` for personal access token authentication. |
 | `omnigent-auth-token-function` | `nil` | Supply a function that returns the personal access token for each request. |
 | `omnigent-extra-headers` | `nil` | Add headers to REST, SSE, and WebSocket requests. |
 | `omnigent-transport-snapshot-timeout` | `30` | Limit snapshot loading time in seconds. |

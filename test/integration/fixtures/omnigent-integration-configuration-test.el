@@ -9,7 +9,7 @@
 (defun omnigent-integration--check-session-list-option (run)
   "Check when the session list opens on the server for RUN."
   (let ((omnigent-server-url omnigent-server-url)
-        (omnigent-auth-method 'none)
+        (omnigent-auth-token-function nil)
         (omnigent-open-session-list-on-connect nil))
     (save-window-excursion
       (unwind-protect
@@ -38,7 +38,7 @@
   "Check that the server for RUN stores defaults and selected overrides."
   (let* ((omnigent-server-url
           (omnigent-integration-run-server-url run))
-         (omnigent-auth-method 'none)
+         (omnigent-auth-token-function nil)
          (omnigent-session-default-workspace
           (omnigent-integration-run-root run))
          (omnigent--create-draft nil)
