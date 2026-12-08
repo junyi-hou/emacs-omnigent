@@ -142,10 +142,10 @@ server reset, close the conversation buffers; their unsent drafts are lost.
 
 ## Transcript state
 
-Merge function calls and outputs by `call_id`. Group consecutive calls when their
-response IDs match or when all lack a response ID. Keep each group at its position in
-the transcript. Each call keeps its own fold inside the group.  See
-[frontend.md](frontend.md) for display and output size limits.
+Merge function calls and outputs by `call_id`. Group consecutive reasoning and
+calls when their response IDs match or when all lack a response ID.  Keep each
+group at its position in the transcript. Each call keeps its own fold inside the
+group. See [frontend.md](frontend.md) for display and output size limits.
 
 Unknown stream events are ignored. Ignore is better than error: the server adds event
 types faster than any client tracks them.
@@ -153,9 +153,10 @@ types faster than any client tracks them.
 ## Fold state
 
 Keep fold state in a buffer-local hash table. Key an item fold by its item ID.
-Key a tool group fold by the ID of its first call, with a separate key for the
-group. Preserve fold state across snapshot refreshes. Fold presentation
-belongs to [frontend.md](frontend.md).
+When a group starts with reasoning, use the first reasoning item's fold key. If
+a group starts with a call, use a separate key based on the first call
+ID. Preserve fold state across snapshot refreshes. See
+[frontend.md](frontend.md) for fold presentation.
 
 ## Composer and sending
 

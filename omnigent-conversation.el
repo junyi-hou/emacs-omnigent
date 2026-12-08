@@ -273,6 +273,9 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                  (alist-get
                   'omnigent-committed
                   (gethash id omnigent-conversation--items)))
+      (when (and response-id
+                 (member kind '("reasoning" "function_call")))
+        (setf (alist-get 'response_id item) response-id))
       (unless added
         (setf (alist-get 'omnigent-committed item) t)
         (when message-id
@@ -1474,45 +1477,23 @@ Report hook errors as client warnings, not request failures."
 (defun omnigent-conversation-fold-at-point (open)
   "Set the fold for the current transcript block to OPEN.
 Signal an error if point is not in a foldable block."
-  (let* ((item-id
-          (get-text-property (point) 'omnigent-conversation-item-id))
-         (start
-          (and item-id
-               (or (previous-single-property-change
-                    (min (point-max)
-                         (1+ (point)))
-                    'omnigent-conversation-item-id)
-                   (point-min))))
-         (end
-          (and start
-               (or (next-single-property-change
-                    start 'omnigent-conversation-item-id)
-                   (point-max))))
-         button)
-    (when start
-      (let ((position start))
-        (while (and (< position end) (not button))
-          (when (and (button-at position)
-                     (equal
-                      item-id
-                      (button-get
-                       (button-at position)
-                       'omnigent-conversation-fold-id)))
-            (setq button (button-at position)))
-          (setq position (1+ position)))))
-    (unless button
+  (let ((fold-id
+         (get-text-property (point) 'omnigent-conversation-fold-id)))
+    (unless fold-id
       (user-error "Point is not in a foldable transcript block"))
     (unless (eq
-             (and (gethash item-id omnigent-conversation--folds) t)
+             (and (gethash fold-id omnigent-conversation--folds) t)
              open)
-      (button-activate button))))
+      (puthash fold-id open omnigent-conversation--folds)
+      (omnigent-conversation--transcript))))
 
 (defun omnigent-conversation--fold
     (id heading body &optional face markdown)
   "Insert a fold for ID with HEADING, BODY, and optional FACE.
 When MARKDOWN is non-nil, fontify the open body as Markdown.
 A nil BODY indicates a group header whose children render separately."
-  (let ((open (gethash id omnigent-conversation--folds)))
+  (let ((open (gethash id omnigent-conversation--folds))
+        (start (point)))
     (insert-text-button (if open
                             "▼"
                           "▶")
@@ -1544,7 +1525,9 @@ A nil BODY indicates a group header whose children render separately."
              (1+ start) (point) nil))))
         (when face
           (put-text-property start (point) 'face face))))
-    (insert "\n\n")))
+    (insert "\n\n")
+    (put-text-property
+     start (point) 'omnigent-conversation-fold-id id)))
 
 (defun omnigent-conversation--tool-output (output)
   "Return bounded display text for the tool result item OUTPUT."
@@ -1972,16 +1955,13 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
        text))))
 
 (defun omnigent-conversation--item
-    (id item outputs &optional continuations omit-heading)
+    (id item outputs &optional continuations omit-heading grouped)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
 CONTINUATIONS holds later messages in the same response block.
-OMIT-HEADING continues an assistant response in a new block."
+OMIT-HEADING continues an assistant response in a new block.
+GROUPED displays reasoning text directly in its parent fold."
   (let ((type (alist-get 'type item))
         (text (omnigent-conversation--text item)))
-    (when-let* ((previous (alist-get 'omnigent-previous-id item))
-                ((gethash previous omnigent-conversation--folds)))
-      (puthash id t omnigent-conversation--folds)
-      (remhash previous omnigent-conversation--folds))
     (pcase type
       ((or "function_call_output" "resource_event") nil)
       ((guard (eq (alist-get 'is_meta item) t)) nil)
@@ -1991,8 +1971,15 @@ OMIT-HEADING continues an assistant response in a new block."
              (string-prefix-p
               "[System: sub-agent" (string-trim text))))
        nil)
-      ("reasoning" (omnigent-conversation--fold id "Thinking" text
-                                    'omnigent-conversation-reasoning))
+      ("reasoning" (if grouped
+           (insert
+            (propertize text
+                        'face
+                        'omnigent-conversation-reasoning)
+            "\n\n")
+         (omnigent-conversation--fold
+          id "Thinking" text
+          'omnigent-conversation-reasoning)))
       ("function_call"
        (omnigent-conversation--tool-dispatch id item outputs))
       ("error" (insert
@@ -2337,14 +2324,17 @@ OMIT-HEADING continues an assistant response in a new block."
   (set-marker (nth 1 block) nil)
   (set-marker (nth 2 block) nil))
 
-(defun omnigent-conversation--tool-group-heading (items)
-  "Return a summary of the tool calls in ITEMS."
-  (let ((commands 0)
+(defun omnigent-conversation--activity-heading (items)
+  "Return a summary of the reasoning and tool calls in ITEMS."
+  (let (thought
+        (commands 0)
         (reads 0)
         (edits 0)
         (other 0))
     (dolist (item items)
       (cond
+       ((equal (alist-get 'type item) "reasoning")
+        (setq thought t))
        ((omnigent-conversation--tool-shell-p item)
         (cl-incf commands))
        ((member (alist-get 'name item) '("Read" "read"))
@@ -2353,22 +2343,25 @@ OMIT-HEADING continues an assistant response in a new block."
         (cl-incf edits))
        (t
         (cl-incf other))))
-    (string-join (delq
-                  nil
-                  (mapcar
-                   (lambda (entry)
-                     (pcase-let ((`(,count ,label) entry))
-                       (when (> count 0)
-                         (format "%s%s"
-                                 (format label count)
-                                 (if (= count 1)
-                                     ""
-                                   "s")))))
-                   `((,commands "Ran %d command")
-                     (,reads "Read %d file")
-                     (,edits "Made %d edit")
-                     (,other "Called %d tool"))))
-                 ", ")))
+    (let ((tools
+           (delq
+            nil
+            (mapcar
+             (lambda (entry)
+               (pcase-let ((`(,count ,label) entry))
+                 (when (> count 0)
+                   (concat
+                    (format label count)
+                    (unless (= count 1)
+                      "s")))))
+             `((,commands "Ran %d command")
+               (,reads "Read %d file")
+               (,edits "Made %d edit")
+               (,other "Called %d tool"))))))
+      (when thought
+        (setcar tools (downcase (car tools)))
+        (push "Thought" tools))
+      (string-join tools ", "))))
 
 (defun omnigent-conversation--block-signature
     (id item outputs continuations)
@@ -2412,8 +2405,9 @@ OMIT-HEADING continues an assistant response in a new block."
            (response-starts (make-hash-table :test 'equal))
            (continuations (make-hash-table :test 'equal))
            (displayed (make-hash-table :test 'equal))
-           (tool-groups (make-hash-table :test 'equal))
-           (tool-parents (make-hash-table :test 'equal))
+           (activity-groups (make-hash-table :test 'equal))
+           (activity-parents (make-hash-table :test 'equal))
+           (groups-with-calls (make-hash-table :test 'equal))
            previous-message-key
            display-order)
       (dolist (id omnigent-conversation--order)
@@ -2429,6 +2423,12 @@ OMIT-HEADING continues an assistant response in a new block."
                       (equal
                        (alist-get 'phase item) "final_answer"))))
                (previous-id (car display-order)))
+          (when-let* ((previous
+                       (alist-get 'omnigent-previous-id item))
+                      ((gethash
+                        previous omnigent-conversation--folds)))
+            (puthash id t omnigent-conversation--folds)
+            (remhash previous omnigent-conversation--folds))
           (cond
            ((equal type "function_call_output")
             (puthash (alist-get 'call_id item) item outputs))
@@ -2437,25 +2437,31 @@ OMIT-HEADING continues an assistant response in a new block."
                 (and (equal type "function_call")
                      (omnigent-conversation--tool-turn-diff-p item)))
             nil)
-           ((equal type "function_call")
+           ((member type '("function_call" "reasoning"))
             (setq previous-message-key nil)
-            (let* ((previous-calls (gethash previous-id tool-groups))
-                   (previous-call
+            (let* ((previous-items
+                    (gethash previous-id activity-groups))
+                   (previous-item
                     (gethash
-                     (car previous-calls)
+                     (car previous-items)
                      omnigent-conversation--items))
                    (group
-                    (if (and previous-calls
+                    (if (and previous-items
                              (equal
                               response-id
-                              (alist-get 'response_id previous-call)))
+                              (alist-get 'response_id previous-item)))
                         previous-id
-                      (let ((group (list 'tools id)))
-                        (puthash group t displayed)
+                      (let ((group
+                             (list
+                              (if (equal type "reasoning")
+                                  'activity
+                                'tools)
+                              id)))
                         (push group display-order)
                         group))))
-              (push id (gethash group tool-groups))
-              (puthash id group tool-parents)
+              (push id (gethash group activity-groups))
+              (when (equal type "function_call")
+                (puthash group t groups-with-calls))
               (puthash id t displayed)))
            (t
             (if (and message-key
@@ -2470,7 +2476,17 @@ OMIT-HEADING continues an assistant response in a new block."
       (setq display-order
             (mapcan
              (lambda (id)
-               (cons id (reverse (gethash id tool-groups))))
+               (let ((items (reverse (gethash id activity-groups))))
+                 (cond
+                  ((gethash id groups-with-calls)
+                   (puthash id t displayed)
+                   (dolist (item items)
+                     (puthash item id activity-parents))
+                   (cons id items))
+                  (items
+                   items)
+                  (t
+                   (list id)))))
              (nreverse display-order)))
       (maphash
        (lambda (id block)
@@ -2483,15 +2499,22 @@ OMIT-HEADING continues an assistant response in a new block."
         (let* ((item (gethash id omnigent-conversation--items))
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
-               (group (gethash id tool-groups))
-               (parent (gethash id tool-parents))
+               (group (gethash id activity-groups))
+               (parent (gethash id activity-parents))
+               (fold-key (or parent id))
+               (fold-id
+                (if (eq (car-safe fold-key) 'activity)
+                    (cadr fold-key)
+                  fold-key))
                (hidden
                 (and parent
                      (not
-                      (gethash parent omnigent-conversation--folds))))
+                      (gethash
+                       fold-id omnigent-conversation--folds))))
                (keep-separator
                 (and hidden
-                     (equal id (car (gethash parent tool-groups)))))
+                     (equal
+                      id (car (gethash parent activity-groups)))))
                (response-id (alist-get 'response_id item))
                (omit-heading
                 (and response-id
@@ -2503,15 +2526,15 @@ OMIT-HEADING continues an assistant response in a new block."
                (signature
                 (if group
                     (list
-                     (omnigent-conversation--tool-group-heading
+                     (omnigent-conversation--activity-heading
                       (mapcar
                        (lambda
                          (call)
                          (gethash call omnigent-conversation--items))
                        group))
-                     (gethash id omnigent-conversation--folds))
+                     (gethash fold-id omnigent-conversation--folds))
                   (cons
-                   (list hidden keep-separator omit-heading)
+                   (list hidden keep-separator omit-heading parent)
                    (omnigent-conversation--block-signature
                     id item outputs messages)))))
           (if (and block
@@ -2523,13 +2546,21 @@ OMIT-HEADING continues an assistant response in a new block."
             (let ((start (point)))
               (if group
                   (omnigent-conversation--fold
-                   id
+                   fold-id
                    (propertize (car signature)
                                'face 'omnigent-session-archived)
                    nil)
                 (omnigent-conversation--item id item outputs
                                              messages
-                                             omit-heading))
+                                             omit-heading
+                                             parent))
+              (when (and parent
+                         (equal (alist-get 'type item) "reasoning"))
+                (put-text-property
+                 start
+                 (point)
+                 'omnigent-conversation-fold-id
+                 fold-id))
               ;; End a closed group with its last child's visible separator.
               ;; This keeps the next line from taking a hidden child's prefix.
               (when (or hidden (and group (not (cadr signature))))
@@ -2567,13 +2598,7 @@ OMIT-HEADING continues an assistant response in a new block."
               (puthash
                id
                (list
-                (copy-tree
-                 (if group
-                     signature
-                   (cons
-                    (list hidden keep-separator omit-heading)
-                    (omnigent-conversation--block-signature
-                     id item outputs messages))))
+                (copy-tree signature)
                 (copy-marker start (< start (point)))
                 (copy-marker (point)))
                omnigent-conversation--blocks)))))
