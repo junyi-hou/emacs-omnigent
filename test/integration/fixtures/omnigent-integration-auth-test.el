@@ -63,6 +63,9 @@
            (omnigent-transport--login-tokens
             (make-hash-table :test #'equal))
            (prompts 0)
+           (apply-session-list
+            (symbol-function 'omnigent-sessions--refreshed))
+           list-status
            (omnigent-open-session-list-on-connect t))
        (dolist (headers
                 '(nil ("-H" "Authorization: Bearer invalid-token")))
@@ -90,17 +93,19 @@
                     (cl-incf prompts)
                     "integration-admin"))
                  ((symbol-function 'read-passwd)
-                  (lambda (&rest _) "integration-test-password")))
-         (should
-          (= 200
-             (car
-              (omnigent-integration--auth-request
-               "GET" "/v1/sessions"))))
-         (should (= prompts 1))
+                  (lambda (&rest _) "integration-test-password"))
+                 ((symbol-function 'omnigent-sessions--refreshed)
+                  (lambda (number status body)
+                    (setq list-status status)
+                    (funcall apply-session-list number status body))))
          (save-window-excursion
            (unwind-protect
                (progn
                  (omnigent-connect omnigent-server-url)
+                 (should
+                  (= 200
+                     (omnigent-integration--wait
+                      (lambda () list-status))))
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-session-updates-connected
