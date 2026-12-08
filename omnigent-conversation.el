@@ -363,15 +363,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                     (equal (alist-get 'status data) "running"))
             (unless (equal id omnigent-conversation--response-id)
               (setq omnigent-conversation--section-id nil))
-            (setq omnigent-conversation--response-id id)))
-        (when (and (member
-                    (alist-get 'status data) '("idle" "failed"))
-                   (equal
-                    (alist-get 'response_id data)
-                    omnigent-conversation--response-id))
-          (setq
-           omnigent-conversation--response-id nil
-           omnigent-conversation--section-id nil))))
+            (setq omnigent-conversation--response-id id)))))
     (("response.output_text.delta")
      .
      ,(lambda (data) (omnigent-conversation--delta "message" data)))
@@ -428,8 +420,13 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
               omnigent-conversation--event-handlers)
         (`(,_ . ,handler) (funcall handler data)))
       (pcase name
-        ("session.status" (setq omnigent-conversation--status
-               (alist-get 'status data)))
+        ("session.status"
+         (setq omnigent-conversation--status (alist-get 'status data))
+         (when (member
+                omnigent-conversation--status '("idle" "failed"))
+           (setq
+            omnigent-conversation--response-id nil
+            omnigent-conversation--section-id nil)))
         ("session.sandbox_status"
          (when (stringp (alist-get 'stage data))
            (setq

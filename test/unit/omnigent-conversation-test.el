@@ -785,6 +785,37 @@
       (should
        (= (hash-table-count omnigent-conversation--items) 2)))))
 
+(ert-deftest
+    omnigent-conversation-terminal-status-clears-active-response
+    ()
+  "Stop the busy animation and clear the active response on terminal status."
+  (dolist (status '("idle" "failed"))
+    (with-temp-buffer
+      (setq omnigent-conversation--items
+            (make-hash-table :test 'equal))
+      (add-hook 'omnigent-conversation-change-hook
+                #'omnigent-conversation--busy-update
+                nil
+                t)
+      (unwind-protect
+          (progn
+            (omnigent-conversation--event
+             "session.status"
+             '((status . "running") (response_id . "native")))
+            (omnigent-conversation--event
+             "response.reasoning_text.delta" '((delta . "Think")))
+            (should
+             (equal omnigent-conversation--response-id "native"))
+            (should omnigent-conversation--section-id)
+            (should (timerp omnigent-conversation--busy-timer))
+            (omnigent-conversation--event
+             "session.status" `((status . ,status)))
+            (should-not omnigent-conversation--busy-timer)
+            (should-not omnigent-conversation--response-id)
+            (should-not omnigent-conversation--section-id))
+        (when omnigent-conversation--busy-timer
+          (cancel-timer omnigent-conversation--busy-timer))))))
+
 (ert-deftest omnigent-conversation-idless-sections-reconcile-in-order
     ()
   "Keep reasoning, text, tools, and repeated text in their streamed positions."
