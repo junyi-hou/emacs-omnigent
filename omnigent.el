@@ -340,16 +340,8 @@
 (defvar omnigent-start-process nil
   "CLI process that is starting the local Omnigent server.")
 
-;;;###autoload
-(defun omnigent-connect (url)
-  "Select the Omnigent server at URL.
-URL must start with http:// or https://.  Close conversation buffers and
-reset session and transport state before selecting the server."
-  (interactive (list
-                (read-string "Omnigent server URL: "
-                             omnigent-server-url)))
-  (unless (string-match-p "\\`https?://" url)
-    (user-error "Server URL must start with http:// or https://"))
+(defun omnigent--select-server (url)
+  "Reset frontend state and select the Omnigent server at URL."
   (mapc
    (lambda (entry)
      (when (buffer-live-p (cdr entry))
@@ -361,6 +353,73 @@ reset session and transport state before selecting the server."
   (setq omnigent-server-url (string-remove-suffix "/" url))
   (omnigent--start)
   (message "Using Omnigent server %s" omnigent-server-url))
+
+(defun omnigent--launch-host (name url buffer sentinel)
+  "Launch the CLI host for URL as NAME with BUFFER and SENTINEL.
+An empty URL tells the CLI to start or reuse the local server."
+  (let ((default-directory temporary-file-directory))
+    (make-process
+     :name name
+     :buffer buffer
+     :stderr buffer
+     :command
+     (list
+      (or (executable-find omnigent-executable)
+          (user-error "Cannot find Omnigent CLI: %s"
+                      omnigent-executable))
+      "host"
+      "--server"
+      url
+      "--background"
+      "--no-open"
+      "--non-interactive")
+     :connection-type 'pipe
+     :noquery t
+     :sentinel sentinel)))
+
+(defun omnigent--register-host-sentinel (process _event)
+  "Report the result of host registration PROCESS.  Ignore _EVENT."
+  (when (memq (process-status process) '(exit signal))
+    (let ((buffer (process-buffer process)))
+      (if (= (process-exit-status process) 0)
+          (when (buffer-live-p buffer)
+            (kill-buffer buffer))
+        (message "Omnigent host registration failed. See %s."
+                 (if (buffer-live-p buffer)
+                     (buffer-name buffer)
+                   "the CLI output"))))))
+
+;;;###autoload
+(defun omnigent-connect (url)
+  "Select the Omnigent server at URL.
+URL must start with http:// or https://.  Close conversation buffers and
+reset session and transport state before selecting the server.
+Register this machine on a remote server if `omnigent-auto-register-host'
+is non-nil."
+  (interactive (list
+                (read-string "Omnigent server URL: "
+                             omnigent-server-url)))
+  (unless (string-match-p "\\`https?://" url)
+    (user-error "Server URL must start with http:// or https://"))
+  (omnigent--select-server url)
+  (when (and omnigent-auto-register-host
+             (not
+              (member
+               (downcase
+                (url-host (url-generic-parse-url url)))
+               '("localhost" "127.0.0.1" "::1" "[::1]"))))
+    (let ((buffer
+           (generate-new-buffer "*Omnigent Host Registration*")))
+      (condition-case err
+          (omnigent--launch-host
+           "omnigent-host-register"
+           omnigent-server-url
+           buffer
+           #'omnigent--register-host-sentinel)
+        (error
+         (kill-buffer buffer)
+         (message "Omnigent host registration failed. %s"
+                  (error-message-string err)))))))
 
 ;;;###autoload
 (defun omnigent-disconnect ()
@@ -405,7 +464,7 @@ Report a startup failure otherwise.  Ignore _EVENT."
       (if url
           (progn
             (kill-buffer buffer)
-            (omnigent-connect url))
+            (omnigent--select-server url))
         (message "Omnigent startup failed; see %s"
                  (if (buffer-live-p buffer)
                      (buffer-name buffer)
@@ -419,31 +478,15 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
   (interactive)
   (if (process-live-p omnigent-start-process)
       (message "Omnigent server startup is already in progress")
-    (let ((executable (executable-find omnigent-executable))
-          (buffer (get-buffer-create "*Omnigent Server Startup*"))
-          (default-directory temporary-file-directory))
-      (unless executable
-        (user-error "Cannot find Omnigent CLI: %s"
-                    omnigent-executable))
+    (let ((buffer (get-buffer-create "*Omnigent Server Startup*")))
       (with-current-buffer buffer
         (erase-buffer))
       (setq omnigent-start-process
-            (make-process
-             :name "omnigent-server-start"
-             :buffer buffer
-             :stderr buffer
-             :command
-             (list
-              executable
-              "host"
-              "--server"
-              ""
-              "--background"
-              "--no-open"
-              "--non-interactive")
-             :connection-type 'pipe
-             :noquery t
-             :sentinel #'omnigent--start-server-sentinel))
+            (omnigent--launch-host
+             "omnigent-server-start"
+             ""
+             buffer
+             #'omnigent--start-server-sentinel))
       (message "Starting or reusing the local Omnigent server..."))))
 
 (defun omnigent-session-refresh ()

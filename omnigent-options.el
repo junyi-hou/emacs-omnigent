@@ -146,8 +146,16 @@ Nil leaves the conversation buffer undisplayed."
   :group 'omnigent)
 
 (defcustom omnigent-executable "omnigent"
-  "Omnigent CLI executable used to start the local server."
+  "Omnigent CLI executable used to start servers and register hosts."
   :type 'file
+  :group 'omnigent)
+
+(defcustom omnigent-auto-register-host nil
+  "When non-nil, register this machine as a host on remote connect.
+`omnigent-connect' starts the local Omnigent CLI in the background.
+The CLI uses its own sign-in state and keeps the host running after
+Emacs disconnects."
+  :type 'boolean
   :group 'omnigent)
 
 (defcustom omnigent-host-address-function

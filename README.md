@@ -293,6 +293,7 @@ server also closes existing conversation buffers.
 | Option | Default | Description |
 |---|---|---|
 | `omnigent-executable` | `"omnigent"` | Select the local CLI executable. |
+| `omnigent-auto-register-host` | `nil` | Register this machine as an execution host on remote connect. |
 | `omnigent-server-url` | `"http://127.0.0.1:6767"` | Set the server URL. |
 | `omnigent-auth-token-function` | `nil` | Supply a function that returns the personal access token for each request. |
 | `omnigent-extra-headers` | `nil` | Add headers to REST, SSE, and WebSocket requests. |
@@ -303,6 +304,10 @@ server also closes existing conversation buffers.
 Header values can be strings or functions. A header function receives a session
 ID, or `nil` for a request without one. Authentication headers take precedence.
 See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
+
+With `omnigent-auto-register-host` enabled, `omnigent-connect` starts or reuses
+a background host through the local CLI. If the server requires authentication,
+sign in with the CLI first. The host stays online after Emacs disconnects.
 
 ## TRAMP performance
 
