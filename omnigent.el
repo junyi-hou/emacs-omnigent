@@ -421,10 +421,53 @@ is non-nil."
          (message "Omnigent host registration failed. %s"
                   (error-message-string err)))))))
 
+(defun omnigent--stop-remote-hosts ()
+  "Stop this machine's remote host daemons and clear their CLI records."
+  (let ((default-directory temporary-file-directory))
+    (when-let* ((executable (executable-find omnigent-executable)))
+      (with-temp-buffer
+        (unless (eql
+                 0
+                 (call-process executable
+                               nil
+                               (list t nil)
+                               nil
+                               "host"
+                               "status"
+                               "--all"
+                               "--json"))
+          (error "Could not list Omnigent host daemons"))
+        (goto-char (point-min))
+        (let ((daemons
+               (alist-get 'daemons
+                          (json-parse-buffer
+                           :object-type 'alist :array-type 'list)))
+              failed)
+          (dolist (daemon daemons)
+            (when (equal (alist-get 'mode daemon) "server")
+              (let ((target (alist-get 'target daemon)))
+                (unless (eql
+                         0
+                         (call-process executable
+                                       nil
+                                       nil
+                                       nil
+                                       "host"
+                                       "stop"
+                                       "--daemon-only"
+                                       "--server"
+                                       target))
+                  (push target failed)))))
+          (when failed
+            (error
+             "Could not stop Omnigent hosts for %s"
+             (string-join (nreverse failed) ", "))))))))
+
 ;;;###autoload
 (defun omnigent-disconnect ()
-  "Disconnect and close Omnigent side windows and server-specific buffers.
-Unsent drafts are lost, but agents continue to run on their execution hosts."
+  "Close client connections, side windows, and server-specific buffers.
+Stop this machine's remote host daemons.  Keep the local host and server
+running.  Unsent drafts are lost."
   (interactive)
   (mapc
    (lambda (entry)
@@ -441,7 +484,13 @@ Unsent drafts are lost, but agents continue to run on their execution hosts."
                      (derived-mode-p 'omnigent-session-mode)))
           (delete-window window)))))
   (omnigent--reset)
-  (message "Disconnected from Omnigent"))
+  (condition-case err
+      (progn
+        (omnigent--stop-remote-hosts)
+        (message "Disconnected from Omnigent"))
+    (error
+     (message "Disconnected Emacs from Omnigent. %s"
+              (error-message-string err)))))
 
 (defun omnigent--server-url-from-output (buffer)
   "Return the first HTTP URL in BUFFER, or nil if none exists."
