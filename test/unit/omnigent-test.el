@@ -55,6 +55,42 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(ert-deftest omnigent-disconnect-stops-remote-hosts ()
+  "Clear client state and stop every remote daemon, preserving the local one."
+  (let ((omnigent-executable "/bin/omnigent")
+        (omnigent-server-url "http://localhost:6767")
+        reset
+        commands)
+    (cl-letf
+        (((symbol-function 'omnigent-transport-reset)
+          (lambda () (setq reset t)))
+         ((symbol-function 'executable-find) (lambda (name) name))
+         ((symbol-function 'call-process)
+          (lambda (_program _infile _destination _display &rest args)
+            (should reset)
+            (push args commands)
+            (when (equal args '("host" "status" "--all" "--json"))
+              (insert
+               "{\"daemons\":[{\"mode\":\"local\",\"target\":\"local\"},"
+               "{\"mode\":\"server\",\"target\":\"https://one.example\"},"
+               "{\"mode\":\"server\",\"target\":\"https://two.example\"}]}"))
+            0)))
+      (omnigent-disconnect))
+    (should
+     (equal
+      (nreverse commands)
+      '(("host" "status" "--all" "--json")
+        ("host"
+         "stop"
+         "--daemon-only"
+         "--server"
+         "https://one.example")
+        ("host"
+         "stop"
+         "--daemon-only"
+         "--server"
+         "https://two.example"))))))
+
 (ert-deftest omnigent-reconnect-fetches-fresh-session-list ()
   "Start empty on reconnect and apply only the new visibility-filtered response."
   (let ((omnigent-server-url "https://server.example")
