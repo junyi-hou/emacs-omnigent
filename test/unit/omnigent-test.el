@@ -25,6 +25,36 @@
     (should started)
     (should (equal omnigent-server-url "http://example.test"))))
 
+(ert-deftest omnigent-connect-registers-host-on-remote-server ()
+  "Start the CLI host for the selected remote server when enabled."
+  (let ((omnigent-auto-register-host t)
+        (omnigent-executable "/bin/omnigent")
+        (omnigent-server-url "http://old.example")
+        commands
+        buffer)
+    (unwind-protect
+        (cl-letf (((symbol-function 'omnigent--start) #'ignore)
+                  ((symbol-function 'executable-find)
+                   (lambda (name) name))
+                  ((symbol-function 'make-process)
+                   (lambda (&rest options)
+                     (setq buffer (plist-get options :buffer))
+                     (push (plist-get options :command) commands))))
+          (omnigent-connect "https://server.example/")
+          (omnigent-connect "http://localhost:6767")
+          (should
+           (equal
+            commands
+            '(("/bin/omnigent"
+               "host"
+               "--server"
+               "https://server.example"
+               "--background"
+               "--no-open"
+               "--non-interactive")))))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer)))))
+
 (ert-deftest omnigent-reconnect-fetches-fresh-session-list ()
   "Start empty on reconnect and apply only the new visibility-filtered response."
   (let ((omnigent-server-url "https://server.example")
@@ -162,6 +192,7 @@
 (ert-deftest omnigent-start-establishes-local-server-and-host ()
   "Start local mode explicitly without using saved remote-server defaults."
   (let ((omnigent-executable "/bin/omnigent")
+        (omnigent-auto-register-host t)
         (omnigent-start-process nil)
         (omnigent-server-url "http://old.example")
         commands
