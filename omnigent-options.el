@@ -25,13 +25,9 @@ When set to `corfu', enable Corfu in conversation buffers."
   :type '(choice (const :tag "None" nil) (const corfu))
   :group 'omnigent)
 
-(defcustom omnigent-session-default-host-type nil
-  "Execution host type for new sessions.  Nil uses the server default."
-  :type
-  '(choice
-    (const :tag "Use default" nil)
-    (const "external")
-    (const "managed"))
+(defcustom omnigent-session-default-host-type "external"
+  "Execution host type for new sessions."
+  :type '(choice (const "external") (const "managed"))
   :group 'omnigent-session-creation)
 
 (defcustom omnigent-session-default-host nil

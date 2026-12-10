@@ -111,10 +111,9 @@ Cancel a picker with `C-g` to return to the menu with the same draft.
 Cancel at the menu to leave the creation flow. In quick creation,
 canceling a required picker ends the command.
 
-Use `h` to set the execution host type. For an external host, show host,
-workspace, and worktree controls. For a managed sandbox, show provider,
-profile, and Git repository controls. Both host types show agent, model
-ID, reasoning effort, title, and native launch arguments.
+Press `t` to toggle between external and managed execution. The menu shows
+both sets of controls and dims the inactive column. Both host types show
+agent, model ID, reasoning effort, title, and native launch arguments.
 
 Fetch host, workspace, agent, provider, and profile choices asynchronously
 and use `completing-read`. Use a fixed completion list for reasoning

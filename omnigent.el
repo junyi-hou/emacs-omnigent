@@ -594,7 +594,8 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
   (let* ((sandbox omnigent-session-default-sandbox)
          (profile (alist-get 'sandbox_profile_id sandbox))
          (workspaces (alist-get 'workspaces sandbox)))
-    `((host_type . ,omnigent-session-default-host-type)
+    `((host_type
+       . ,(or omnigent-session-default-host-type "external"))
       (host_id . ,omnigent-session-default-host)
       (workspace . ,omnigent-session-default-workspace)
       (agent_reference . ,omnigent-session-default-agent)
@@ -614,7 +615,6 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
                (not (string-empty-p workspace)))
       ;; The server starts a runner on the existing host, including a sandbox.
       (setf
-       (alist-get 'host_type (cdr draft)) "external"
        (alist-get 'host_id (cdr draft)) host
        (alist-get 'workspace (cdr draft)) workspace
        (alist-get 'git (cdr draft)) nil)
@@ -622,10 +622,9 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
 
 ;;;###autoload
 (defun omnigent-sessions-create (&optional edit)
-  "Create a session at the selected row location when it is available.
-Otherwise use configured and server defaults.
-With a prefix argument EDIT, open the session creation menu.
-If the configured host type is managed, start the menu with a managed draft."
+  "Create a session using the configured host type.
+For an external session, use the selected row location when available.
+With a prefix argument EDIT, open the session creation menu."
   (interactive "P")
   (let* ((id (omnigent-session--session-id-at-point))
          (session (and id (omnigent-sessions-row id)))
@@ -665,21 +664,19 @@ If the configured host type is managed, start the menu with a managed draft."
                (mapcar
                 (lambda (pr) (alist-get 'url pr))
                 (gethash id omnigent-session--pull-requests)))))))
-    (unless (equal (alist-get 'host_type fields) "managed")
-      (unless configured-host
-        (setf (alist-get 'host_id fields) host))
-      (when (and (not (alist-get 'workspace fields))
-                 (or (not configured-host)
-                     (equal configured-host host)))
-        (setf (alist-get 'workspace fields) workspace)))
+    (unless configured-host
+      (setf (alist-get 'host_id fields) host))
+    (when (and (not (alist-get 'workspace fields))
+               (or (not configured-host)
+                   (equal configured-host host)))
+      (setf (alist-get 'workspace fields) workspace))
     (let ((draft (cons omnigent-transport--generation fields)))
       (setq
        omnigent--create-draft draft
        omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
       (if (and row-id
-               (not (and edit (omnigent--create-managed-p)))
-               (not
-                (omnigent--create-use-row-location draft session)))
+               (not (omnigent--create-use-row-location draft session))
+               (not (omnigent--create-managed-p)))
           (omnigent-transport-get-session
            row-id
            (lambda (status body)
@@ -782,7 +779,8 @@ When KEEP is non-nil, retain fields already set in the draft."
                         nil
                         nil
                         #'equal))
-      (unless (and keep (assq (car field) (cdr draft)))
+      (unless (or (eq (car field) 'host_type)
+                  (and keep (assq (car field) (cdr draft))))
         (setf (alist-get (car field) (cdr draft))
               (copy-tree (cdr field) t))))
     (setf
@@ -1047,12 +1045,13 @@ When MENU is non-nil, restore the draft after a failed request."
               "Server default")))
 
 (defun omnigent--create-host-type ()
-  "Set the execution host type for this session."
+  "Toggle the execution host type for this session."
   (interactive)
-  (omnigent--create-edit-field 'host_type "Execution host type"
-                               '("Server default"
-                                 "external"
-                                 "managed")))
+  (setf (alist-get 'host_type (cdr omnigent--create-draft))
+        (if (omnigent--create-managed-p)
+            "external"
+          "managed"))
+  (omnigent--create-menu))
 
 (defvar omnigent--fork-draft nil
   "Active fork settings, including the sandbox draft for a managed fork.")
@@ -1246,63 +1245,77 @@ Call CANCEL when required selection does not complete."
  omnigent--create-menu
  ()
  "Review and edit the session creation draft."
- ["Location"
+ ["Execution"
   :if
   (lambda ()
     (not (alist-get 'parent_session_id (cdr omnigent--create-draft))))
   ("t" omnigent--create-host-type
    :description
    (lambda ()
-     (omnigent--create-label 'host_type "Execution host type")))
-  ("h" omnigent--create-host
-   :description
-   (lambda ()
-     (let* ((id (alist-get 'host_id (cdr omnigent--create-draft)))
-            (hosts omnigent-workspace--host-records)
-            (label
-             (when (eql (car hosts) omnigent-transport--generation)
-               (car
-                (rassoc
-                 id (omnigent-sessions--host-choices (cdr hosts)))))))
-       (format "Execution host (%s)" (or label id "Choose host"))))
-   :if-not omnigent--create-managed-p)
-  ("w" omnigent--create-workspace
-   :description
-   (lambda ()
-     (format "Workspace (%s)"
-             (or (alist-get 'workspace (cdr omnigent--create-draft))
-                 "Choose workspace")))
-   :inapt-if (lambda () (not (alist-get 'host_id (cdr omnigent--create-draft))))
-   :if-not omnigent--create-managed-p)
-  ("g" omnigent--create-worktree
-   :if-not omnigent--create-managed-p
-   :description
-   (lambda ()
-     (format "Worktree (%s)"
-             (or (alist-get
-                  'branch_name
-                  (alist-get 'git (cdr omnigent--create-draft)))
-                 "In place"))))]
- ["Managed sandbox"
+     (omnigent--create-label 'host_type "Execution host type")))]
+ [:class
+  transient-columns
   :if
   (lambda ()
-    (and (omnigent--create-managed-p)
-         (not
-          (alist-get
-           'parent_session_id (cdr omnigent--create-draft)))))
-  ("s" omnigent--create-provider
-   :description
+    (not (alist-get 'parent_session_id (cdr omnigent--create-draft))))
+  [:description
    (lambda ()
-     (omnigent--create-label 'sandbox_provider "Sandbox provider")))
-  ("i" omnigent--create-profile
-   :description
+     (if (omnigent--create-managed-p)
+         (propertize "External host" 'face 'shadow)
+       "External host"))
+   ("h" omnigent--create-host
+    :description
+    (lambda ()
+      (let* ((id (alist-get 'host_id (cdr omnigent--create-draft)))
+             (hosts omnigent-workspace--host-records)
+             (label
+              (when (eql (car hosts) omnigent-transport--generation)
+                (car
+                 (rassoc
+                  id
+                  (omnigent-sessions--host-choices (cdr hosts)))))))
+        (format "Execution host (%s)" (or label id "Choose host"))))
+    :inapt-if omnigent--create-managed-p)
+   ("w" omnigent--create-workspace
+    :description
+    (lambda ()
+      (format "Workspace (%s)"
+              (or (alist-get 'workspace (cdr omnigent--create-draft))
+                  "Choose workspace")))
+    :inapt-if
+    (lambda ()
+      (or (omnigent--create-managed-p)
+          (not (alist-get 'host_id (cdr omnigent--create-draft))))))
+   ("g" omnigent--create-worktree
+    :inapt-if omnigent--create-managed-p
+    :description
+    (lambda ()
+      (format "Worktree (%s)"
+              (or (alist-get
+                   'branch_name
+                   (alist-get 'git (cdr omnigent--create-draft)))
+                  "In place"))))]
+  [:description
    (lambda ()
-     (omnigent--create-label
-      'sandbox_profile_id "Sandbox profile ID")))
-  ("r" omnigent--create-repository
-   :description
-   (lambda ()
-     (omnigent--create-label 'workspaces "Git repositories")))]
+     (if (omnigent--create-managed-p)
+         "Managed sandbox"
+       (propertize "Managed sandbox" 'face 'shadow)))
+   ("s" omnigent--create-provider
+    :inapt-if-not omnigent--create-managed-p
+    :description
+    (lambda ()
+      (omnigent--create-label 'sandbox_provider "Sandbox provider")))
+   ("i" omnigent--create-profile
+    :inapt-if-not omnigent--create-managed-p
+    :description
+    (lambda ()
+      (omnigent--create-label
+       'sandbox_profile_id "Sandbox profile ID")))
+   ("r" omnigent--create-repository
+    :inapt-if-not omnigent--create-managed-p
+    :description
+    (lambda ()
+      (omnigent--create-label 'workspaces "Git repositories")))]]
  ["Session" ("p" omnigent--create-parent
    :description
    (lambda ()

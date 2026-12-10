@@ -166,8 +166,9 @@ session. A child uses its parent's runner. Press `P` to choose a project.
 | `omnigent-session-agent-overrides` | Apply fields for the configured or selected agent. |
 | `omnigent-session-default-sandbox` | Set defaults for managed sandboxes. |
 
-These options default to `nil`. With no agent default, creation prompts for an
-agent. Move model, effort, title, launch arguments, and worktree settings to
+The host type defaults to `external`. Press `t` in the menu to toggle the
+draft host type. With no agent default, creation prompts for an agent. Move
+model, effort, title, launch arguments, and worktree settings to
 `omnigent-session-agent-overrides`. Use the registered agent name as the key.
 
 ```elisp

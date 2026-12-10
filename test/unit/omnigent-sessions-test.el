@@ -2831,7 +2831,7 @@
         (alist-get 'archived (omnigent-sessions-row "child")))))))
 
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
-  "Reuse the row for quick creation and honor the managed default in the menu."
+  "Honor the managed default from a row and reuse its location in external mode."
   (let ((omnigent-sessions
          '(((id . "external")
             (host_id . "remote-host")
@@ -2893,6 +2893,11 @@
             (goto-char (point-min))
             (setq payload nil)
             (omnigent-sessions-create)
+            (should
+             (equal (cdr (assoc "host_type" payload)) "managed"))
+            (should-not (assoc "host_id" payload))
+            (let ((omnigent-session-default-host-type "external"))
+              (omnigent-sessions-create))
             (should
              (equal (cdr (assoc "host_type" payload)) "external"))
             (should
