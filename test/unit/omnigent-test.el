@@ -136,7 +136,7 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=42&sort_by=updated_at&order=desc&visibility=mine"))
+              "/v1/sessions?limit=42&sort_by=updated_at&order=desc&expand_families=true&visibility=mine"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore))))
 
@@ -152,7 +152,7 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&visibility=archived&project=Side%20Work"))
+              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&expand_families=true&visibility=archived&project=Side%20Work"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore "Side Work"))))
 
