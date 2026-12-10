@@ -115,8 +115,9 @@ Press `t` to toggle between external and managed execution. The menu shows
 both sets of controls and dims the inactive column. Both host types show
 agent, model ID, reasoning effort, title, and native launch arguments.
 
-Fetch host, workspace, agent, provider, and profile choices asynchronously
-and use `completing-read`. Use a fixed completion list for reasoning
+Fetch host, workspace, checkout, agent, provider, and profile choices
+asynchronously and use `completing-read`. For managed repository selection,
+use the GitHub catalog when available and accept repository URLs. Use a fixed completion list for reasoning
 effort. Read the model ID, title, and native launch arguments as text.
 When a create request reports failure, return to the draft if it still
 belongs to the active server. Do not resubmit automatically. See
