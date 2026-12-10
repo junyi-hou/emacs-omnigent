@@ -3790,6 +3790,52 @@ ls -la
       (search-forward "code")
       (should (get-text-property (1- (point)) 'face)))))
 
+(ert-deftest omnigent-session-renders-family-with-subagent-branches ()
+  "Group family siblings under the representative and retain subagent branches."
+  (let ((omnigent-sessions
+         '(((id . "sibling")
+            (title . "Family sibling")
+            (updated_at . "2026-12-10T02:00:00Z")
+            (family (id . "family") (representative_id . "root")))
+           ((id . "root")
+            (title . "Family root")
+            (updated_at . "2026-12-10T01:00:00Z")
+            (family (id . "family") (representative_id . "root")))
+           ((id . "standalone") (title . "Standalone"))))
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (buffer (get-buffer-create "*omnigent-sessions*")))
+    (puthash
+     "sibling"
+     '(((id . "agent")
+        (title . "Subagent")
+        (parent_session_id . "sibling")))
+     omnigent-sessions--children)
+    (unwind-protect
+        (with-current-buffer buffer
+          (omnigent-session-mode)
+          (omnigent-session-render)
+          (should (string-match-p "^  ▸ Family root" (buffer-string)))
+          (should-not
+           (string-match-p "Family sibling" (buffer-string)))
+          (should (string-match-p "Standalone" (buffer-string)))
+          (goto-char (point-min))
+          (forward-line 1)
+          (omnigent-session-toggle-tree)
+          (should
+           (string-match-p "^    ▸ Family sibling" (buffer-string)))
+          (should-not (string-match-p "Subagent" (buffer-string)))
+          (forward-line 1)
+          (omnigent-session-toggle-tree)
+          (should
+           (string-match-p "^        Subagent" (buffer-string)))
+          (should-not (omnigent-sessions-children "root"))
+          (should
+           (equal
+            (alist-get
+             'id (omnigent-sessions-row "sibling"))
+            "sibling")))
+      (kill-buffer buffer))))
+
 (ert-deftest
     omnigent-session-child-branches-default-folded-and-preserve-folds
     ()

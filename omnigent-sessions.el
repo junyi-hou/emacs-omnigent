@@ -2152,6 +2152,48 @@ The caller must obtain confirmation first."
 (defvar-local omnigent-session--expanded-sessions nil
   "Session IDs whose branches are expanded.")
 
+(defvar-local omnigent-session--family-members nil
+  "Map displayed family representative IDs to their sibling rows.")
+
+(defun omnigent-session--family-roots (sessions)
+  "Return the roots in project SESSIONS and record their family members."
+  (let ((families (make-hash-table :test 'equal))
+        (nested (make-hash-table :test 'equal)))
+    (dolist (session sessions)
+      (when-let* ((family (alist-get 'family session))
+                  (id (alist-get 'id family)))
+        (push session (gethash id families))))
+    (maphash
+     (lambda (_ rows)
+       (when (cdr rows)
+         (setq rows (nreverse rows))
+         (let* ((representative-id
+                 (alist-get
+                  'representative_id (alist-get 'family (car rows))))
+                (representative
+                 (or (seq-find
+                      (lambda (row)
+                        (equal (alist-get 'id row) representative-id))
+                      rows)
+                     (car rows)))
+                (members (delq representative rows)))
+           (puthash
+            (alist-get 'id representative)
+            members
+            omnigent-session--family-members)
+           (dolist (member members)
+             (puthash (alist-get 'id member) t nested)))))
+     families)
+    (seq-remove
+     (lambda (row) (gethash (alist-get 'id row) nested)) sessions)))
+
+(defun omnigent-session--display-children (id)
+  "Return the family members and subagents displayed under session ID."
+  (append
+   (and omnigent-session--family-members
+        (gethash id omnigent-session--family-members))
+   (omnigent-sessions-children id)))
+
 (defun omnigent-session--session-pending-p (session)
   "Return non-nil if SESSION has a current pending elicitation."
   (let ((count (alist-get 'pending_elicitations_count session)))
@@ -2168,7 +2210,7 @@ The caller must obtain confirmation first."
    (lambda (child)
      (or (omnigent-session--session-pending-p child)
          (omnigent-session--descendant-pending-p child)))
-   (omnigent-sessions-children (alist-get 'id session))))
+   (omnigent-session--display-children (alist-get 'id session))))
 
 (defun omnigent-session--project-at-point ()
   "Return the project key on the heading at point."
@@ -2232,6 +2274,8 @@ The caller must obtain confirmation first."
         (mapc #'delete-overlay omnigent-session--busy-overlays)
         (setq omnigent-session--busy-overlays nil)
         (erase-buffer)
+        (setq omnigent-session--family-members
+              (make-hash-table :test 'equal))
         (let ((line-width
                (if-let* ((window (get-buffer-window buffer t)))
                  (window-body-width window)
@@ -2261,13 +2305,16 @@ The caller must obtain confirmation first."
                         '(unassigned))))
               (let* ((folded
                       (member key omnigent-session--folded-projects))
+                     (roots
+                      (omnigent-session--family-roots
+                       (nreverse (gethash key groups))))
                      last-session
                      (start (point))
                      (pending
                       (and folded
                            (seq-some
                             #'omnigent-session--descendant-pending-p
-                            (gethash key groups))))
+                            roots)))
                      (fringe (omnigent-session--fringe-p))
                      (name
                       (if (eq key 'unassigned)
@@ -2304,7 +2351,7 @@ The caller must obtain confirmation first."
                    'omnigent-session-exclamation
                    'omnigent-session-attention))
                 (unless folded
-                  (dolist (session (nreverse (gethash key groups)))
+                  (dolist (session roots)
                     (setq last-session session)
                     (omnigent-session--insert-session-row
                      session line-width 1 key))
@@ -2362,8 +2409,8 @@ The caller must obtain confirmation first."
   "Linked pull requests by session ID.")
 
 (defun omnigent-session--session-branch-p (id)
-  "Return non-nil when ID has child sessions or linked PRs."
-  (or (omnigent-sessions-children id)
+  "Return non-nil when ID has displayed descendants or linked PRs."
+  (or (omnigent-session--display-children id)
       (gethash id omnigent-session--pull-requests)))
 
 (defun omnigent-session--open-resource-button (button)
@@ -2401,8 +2448,9 @@ Use FACE for the full button label."
   "Insert SESSION and its unfolded rows within LINE-WIDTH at DEPTH in PROJECT."
   (let* ((start (point))
          (id (alist-get 'id session))
-         (children (omnigent-sessions-children id))
-         (branch (omnigent-session--session-branch-p id))
+         (children (omnigent-session--display-children id))
+         (branch
+          (or children (gethash id omnigent-session--pull-requests)))
          (folded
           (and branch
                (not (member id omnigent-session--expanded-sessions))))

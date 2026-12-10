@@ -437,13 +437,14 @@ only formats text; the caller decides how to present it."
  omnigent-transport-list-sessions
  (callback &optional project limit (headers nil headers-p))
  "List sessions for CALLBACK, optionally scoped to PROJECT with LIMIT.
+Include visible session family members.
 An empty PROJECT string selects unassigned sessions.
 Use HEADERS when supplied."
  (let
      ((path
        (concat
         (format
-         "/v1/sessions?limit=%d&sort_by=updated_at&order=desc&visibility=%s"
+         "/v1/sessions?limit=%d&sort_by=updated_at&order=desc&expand_families=true&visibility=%s"
          (max 1
               (min 1000 (or limit omnigent-transport-session-limit)))
          (if omnigent-transport--archived-view
