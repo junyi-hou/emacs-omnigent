@@ -79,9 +79,8 @@ the menu to toggle the draft between external and managed execution.
 External creation from a session row starts a new runner on that row's
 host and workspace. This also applies to an existing managed sandbox.
 If the row lacks the host or workspace, fetch the current session
-details. Quick creation from a row or file uses that workspace in place.
-The menu lets the user request a worktree. Managed creation uses the
-sandbox settings.
+details. Quick creation uses the selected workspace by default. Managed
+creation uses the sandbox settings.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point
@@ -99,9 +98,16 @@ Offer directories only. Fetch all listing pages and cache them during
 the prompt. Validate the chosen directory with a fresh request, including
 when the user types the path. Resolve relative input under the host's
 home directory. Accept absolute and host-relative tilde paths. Reject
-TRAMP paths. Send the host ID and native workspace path. An optional
-`git` object requests a new worktree with a branch name and optional base
-branch.
+TRAMP paths. Send the host ID and native workspace path.
+
+Press `g` to choose the current checkout, another checkout, or a new
+worktree. The client lists checkouts with
+`GET /v1/hosts/{host_id}/worktrees?path=...`. Set
+`omnigent-session-use-random-worktree` to `t` to request a fresh worktree
+by default in Git repositories. The client generates a `worktree-xxxxxxxx`
+branch name and uses the main checkout as the source. You can edit the
+branch name and choose a base branch in the picker. The server resolves the
+new checkout path during creation.
 
 #### Managed sandbox
 
@@ -111,9 +117,11 @@ providers and the server's default provider. If the draft has no profile,
 check `GET /v1/sandbox-profiles` and prompt when the provider requires a
 profile. Send the selected profile ID and revision.
 
-Managed requests omit the connected host and worktree settings. Optional
-Git repository URLs go in `workspaces`. A URL can include a
-`#branch` fragment. The server provisions the sandbox after creating
+Managed requests use the selected provider, profile, and repositories.
+Press `r` to choose repositories. The client offers GitHub repository
+completion when `GET /v1/info` advertises GitHub and the account is connected.
+You can also enter repository URLs with optional `#branch` fragments.
+The server provisions the sandbox after creating
 the session. Open the conversation as soon as the server returns its ID.
 Apply the same provisioning status rules to creation and forks. See
 [frontend.md](frontend.md#managed-sandbox-provisioning).

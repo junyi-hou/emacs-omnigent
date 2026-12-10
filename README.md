@@ -162,6 +162,7 @@ session. A child uses its parent's runner. Press `P` to choose a project.
 | `omnigent-session-default-host-type` | Choose `external` or `managed` execution. |
 | `omnigent-session-default-host` | Select an external execution host by ID. |
 | `omnigent-session-default-workspace` | Set an absolute path on the external host. |
+| `omnigent-session-use-random-worktree` | Start external Git sessions in fresh worktrees. |
 | `omnigent-session-default-agent` | Select an agent by registered name or ID. |
 | `omnigent-session-agent-overrides` | Apply fields for the configured or selected agent. |
 | `omnigent-session-default-sandbox` | Set defaults for managed sandboxes. |
@@ -181,7 +182,9 @@ model, effort, title, launch arguments, and worktree settings to
                          (base_branch . "main"))))))
 ```
 
-With no worktree branch, external sessions use the workspace in place.
+Press `g` in the external creation menu to choose the current checkout,
+a different checkout, or a new worktree. The menu shows the checkout path
+or the branch name for a new worktree.
 See [session creation](docs/session-tree.md#session-creation) for more details.
 
 | Display option | Default | Description |
