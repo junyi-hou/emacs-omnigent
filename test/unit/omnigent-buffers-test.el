@@ -416,6 +416,56 @@
      '((response . ((usage . ((total_tokens . 512)))))))
     (should (string-match-p "512 / 4.1k (12%%)" header-line-format))))
 
+(ert-deftest
+    omnigent-conversation-header-shows-main-and-linked-worktrees
+    ()
+  "Show the main checkout name and append the linked checkout name."
+  (omnigent-conversation-test--buffer
+    (let ((omnigent-host-address-function
+           (lambda (_) "runner.example"))
+          requests)
+      (cl-letf (((symbol-function 'omnigent-transport-request)
+                 (lambda (method path callback &optional _data)
+                   (push (list method path) requests)
+                   (funcall callback
+                            200
+                            '((data
+                               .
+                               [((path . "/srv/project")
+                                 (is_main . t))
+                                ((path . "/srv/checkouts/feature")
+                                 (is_main . :false))]))))))
+        (dolist (example
+                 '(("/srv/project/" . "project")
+                   ("/srv/checkouts/feature" . "project (feature)")))
+          (omnigent-conversation--snapshot
+           200
+           `((workspace . ,(car example))
+             (host_id . "runner-id")
+             (items . [])
+             (pending_inputs . [])
+             (pending_elicitations . [])))
+          (should
+           (equal
+            header-line-format
+            (format
+             " %s [runner.example] | unknown | unknown | unknown | unknown"
+             (cdr example))))
+          (omnigent-conversation--event
+           "session.model" '((model . "model")))
+          (should
+           (string-prefix-p
+            (format " %s [runner.example] | model |"
+                    (cdr example))
+            header-line-format)))
+        (should
+         (equal
+          (nreverse requests)
+          '(("GET"
+             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fproject%2F")
+            ("GET"
+             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fcheckouts%2Ffeature"))))))))
+
 (ert-deftest omnigent-conversation-message-label-faces ()
   "Use the prompt face for user and agent labels."
   (omnigent-conversation-test--buffer

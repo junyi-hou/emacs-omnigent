@@ -215,12 +215,15 @@ for error headings and interrupt markers. Apply Markdown to ready messages and
 highlight composer text according to [markdown-rendering.md](markdown-rendering.md).
 Do not add a plan panel in v1.
 
-Show the workspace folder name and the host name in brackets, followed by the
-model, reasoning effort, access mode, and context window usage. Get the host
-address from `omnigent-host-address-function` using the session's host ID and
-available fields. The buffer name shows the session name. Omit the harness and
-session name from the header. Show unknown values when they are unavailable.
-Update the header from session snapshots and stream events.
+Show the main worktree folder name as the project name. For a linked
+worktree, append its folder name in parentheses. Use the workspace folder
+name when worktree information is unavailable. Show the host name in
+brackets, followed by the model, reasoning effort, access mode, and context
+window usage. Get the host address from `omnigent-host-address-function`
+using the session's host ID and available fields. The buffer name shows the
+session name. Omit the harness and session name from the header. Show
+unknown values when they are unavailable.  Update the header from session
+snapshots and stream events.
 
 ## Elicitations
 

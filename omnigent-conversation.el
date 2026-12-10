@@ -29,6 +29,10 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Agent display name from the latest successful session snapshot.")
 (defvar-local omnigent-conversation-header-data nil
   "Session settings and context usage from snapshots and stream events.")
+(defvar-local omnigent-conversation--header-worktree-key nil
+  "Connection generation, host ID, and workspace for the worktree lookup.")
+(defvar-local omnigent-conversation--header-worktree-label nil
+  "Project and worktree names for the current session header.")
 (defvar omnigent-conversation--initial-sandbox-status nil
   "Sandbox launch status supplied while opening a newly created session.")
 (defvar-local omnigent-conversation--sandbox-status nil
@@ -749,6 +753,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                   (alist-get 'labels body))))
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
            (context_window . ,(alist-get 'context_window body))))
+        (omnigent-conversation--header-worktree)
         (unless omnigent--conversation-side-chat-p
           (clrhash omnigent-conversation--items)
           (setq
@@ -2758,6 +2763,65 @@ GROUPED displays reasoning text directly in its parent fold."
              "m"
            "k"))))))
 
+(defun omnigent-conversation--header-worktree ()
+  "Look up the main and active worktrees for the current session header."
+  (let* ((host omnigent-conversation-host-id)
+         (workspace
+          (alist-get 'workspace omnigent-conversation-header-data))
+         (key (list omnigent-transport--generation host workspace))
+         (buffer (current-buffer)))
+    (unless (equal key omnigent-conversation--header-worktree-key)
+      (setq
+       omnigent-conversation--header-worktree-key key
+       omnigent-conversation--header-worktree-label nil)
+      (when (and (stringp host)
+                 (not (string-empty-p host))
+                 (stringp workspace)
+                 (not (string-empty-p workspace)))
+        (omnigent-transport-request
+         "GET"
+         (format "/v1/hosts/%s/worktrees?path=%s"
+                 (url-hexify-string host)
+                 (url-hexify-string workspace))
+         (lambda (status body)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (when (and (eq
+                           key
+                           omnigent-conversation--header-worktree-key)
+                          (= (car key) omnigent-transport--generation)
+                          (not omnigent-conversation--invalid))
+                 (when (and (omnigent-transport-success-p status)
+                            (listp body))
+                   (let (main
+                         active)
+                     (dolist (row (append (alist-get 'data body) nil))
+                       (let ((path (alist-get 'path row)))
+                         (when (eq (alist-get 'is_main row) t)
+                           (setq main path))
+                         (when (and (stringp path)
+                                    (string-prefix-p
+                                     (file-name-as-directory path)
+                                     (file-name-as-directory
+                                      workspace))
+                                    (or (not active)
+                                        (> (length path)
+                                           (length active))))
+                           (setq active path))))
+                     (when (and main active)
+                       (let ((project
+                              (file-name-nondirectory
+                               (directory-file-name main))))
+                         (setq
+                          omnigent-conversation--header-worktree-label
+                          (if (equal main active)
+                              project
+                            (format "%s (%s)"
+                                    project
+                                    (file-name-nondirectory
+                                     (directory-file-name active))))))
+                       (omnigent-conversation--header-line)))))))))))))
+
 (defun omnigent-conversation--header-line ()
   "Update the header from the current session settings and context usage."
   (let* ((data omnigent-conversation-header-data)
@@ -2771,15 +2835,14 @@ GROUPED displays reasoning text directly in its parent fold."
           (and (stringp workspace)
                (not (string-empty-p workspace))
                (file-name-nondirectory
-                (directory-file-name workspace)))))
+                (directory-file-name workspace))))
+         (label
+          (or omnigent-conversation--header-worktree-label
+              (and folder (not (string-empty-p folder)) folder)
+              (if (equal workspace "/") "/" "unknown"))))
     (setq header-line-format
           (propertize (format " %s [%s] | %s | %s | %s | %s"
-                              (if (and folder
-                                       (not (string-empty-p folder)))
-                                  folder
-                                (if (equal workspace "/")
-                                    "/"
-                                  "unknown"))
+                              (replace-regexp-in-string "%" "%%" label)
                               (replace-regexp-in-string
                                "%" "%%"
                                (or host "unknown"))
