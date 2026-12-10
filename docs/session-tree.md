@@ -73,14 +73,15 @@ omitted title lets the server derive one.
 
 #### Execution host and workspace
 
-When the draft omits `host_type`, the server uses `"external"`.
-Creating from a session row with a host ID and workspace starts a new
-runner on that host in the same workspace. This also applies to an
-existing managed sandbox. If the row lacks the host or workspace,
-fetch the current session details. Quick creation from a row or file
-uses that workspace in place.  The creation menu lets the user request
-a worktree. If the configured host type is `"managed"`, the menu
-starts with a managed sandbox draft and skips the row location.
+The client starts with `omnigent-session-default-host-type`. Press `t` in
+the menu to toggle the draft between external and managed execution.
+
+External creation from a session row starts a new runner on that row's
+host and workspace. This also applies to an existing managed sandbox.
+If the row lacks the host or workspace, fetch the current session
+details. Quick creation from a row or file uses that workspace in place.
+The menu lets the user request a worktree. Managed creation uses the
+sandbox settings.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point
