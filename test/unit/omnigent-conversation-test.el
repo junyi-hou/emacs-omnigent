@@ -9,7 +9,9 @@
         (omnigent-sessions
          '(((id . "session-title") (title . "Before"))))
         event)
-    (cl-letf (((symbol-function
+    (cl-letf (((symbol-function 'omnigent-transport--send-request)
+               #'ignore)
+              ((symbol-function
                 'omnigent-transport-start-session-stream)
                (lambda (_id on-event &rest _callbacks)
                  (setq event on-event)
@@ -101,7 +103,9 @@
         stopped
         callback
         (omnigent-sessions--buffers nil))
-    (cl-letf (((symbol-function
+    (cl-letf (((symbol-function 'omnigent-transport--send-request)
+               #'ignore)
+              ((symbol-function
                 'omnigent-transport-start-session-stream)
                (lambda (_id
                         on-event
