@@ -310,8 +310,12 @@ ID, or `nil` for a request without one. Authentication headers take precedence.
 See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
 
 With `omnigent-auto-register-host` enabled, `omnigent-connect` starts or reuses
-a background host through the local CLI. If the server requires authentication,
-sign in with the CLI first. The host stays online after Emacs disconnects.
+a background host through the local CLI. If the CLI reports that the HTTPS
+host tunnel was rejected with HTTP 403, Emacs runs `omnigent login` in a
+hidden terminal. Enter your username and password in the minibuffer.
+Emacs shows the terminal if it cannot complete the prompts there.
+After login succeeds, Emacs retries registration once. The host stays
+online after Emacs disconnects.
 
 ## TRAMP performance
 

@@ -21,6 +21,7 @@
 (require 'omnigent-conversation)
 (require 'diff-mode)
 (require 'url-parse)
+(require 'term)
 
 (defvar omnigent--refresh-timer nil
   "Timer for the next automatic session list refresh.")
@@ -389,6 +390,145 @@ An empty URL tells the CLI to start or reuse the local server."
                      (buffer-name buffer)
                    "the CLI output"))))))
 
+(defun omnigent--host-login-prompt (process generation field deadline)
+  "Read FIELD for login PROCESS in GENERATION, or show its terminal.
+Wait for the corresponding CLI prompt until DEADLINE."
+  (let ((terminal (process-buffer process)))
+    (when (and (process-live-p process) (buffer-live-p terminal))
+      (cond
+       ((/= generation omnigent-transport--generation)
+        (delete-process process))
+       ((active-minibuffer-window)
+        (run-at-time 0.1 nil #'omnigent--host-login-prompt
+                     process
+                     generation
+                     field
+                     deadline))
+       ((and (memq field '(username password))
+             (with-current-buffer terminal
+               (save-excursion
+                 (goto-char (point-max))
+                 (beginning-of-line)
+                 (and
+                  (looking-at-p
+                   (if (eq field 'username)
+                       "Username\\(?: \\[.*\\]\\)?:[ 	]*\\'"
+                     "Password:[ 	]*\\'"))
+                  (or
+                   (eq field 'username)
+                   (not
+                    (save-excursion
+                      (goto-char (point-min))
+                      (re-search-forward
+                       "GetPassWarning\\|Password input may be echoed"
+                       nil t))))))))
+        (condition-case nil
+            (let
+                ((input
+                  (if (eq field 'username)
+                      (read-string "Omnigent CLI username: "
+                                   omnigent-username)
+                    ;; Click's hidden prompt uses getpass, which turns
+                    ;; off terminal echo before it writes the prompt.
+                    (read-passwd "Omnigent CLI password: "))))
+              (when (process-live-p process)
+                (cond
+                 ((/= generation omnigent-transport--generation)
+                  (delete-process process))
+                 ((string-match-p "[[:cntrl:]]" input)
+                  (pop-to-buffer terminal))
+                 (t
+                  (process-send-string process (concat input "\n"))
+                  (run-at-time 0.1 nil #'omnigent--host-login-prompt
+                               process generation
+                               (if (eq field 'username)
+                                   'password
+                                 'complete)
+                               (+ (float-time) 12))))))
+          (quit
+           (delete-process process))))
+       ((>= (float-time) deadline)
+        (pop-to-buffer terminal))
+       (t
+        (run-at-time 0.1 nil #'omnigent--host-login-prompt
+                     process
+                     generation
+                     field
+                     deadline))))))
+
+(defun omnigent--register-host-login (url buffer generation)
+  "Sign the CLI in to URL and retry registration in BUFFER for GENERATION."
+  (let* ((default-directory temporary-file-directory)
+         (executable
+          (or (executable-find omnigent-executable)
+              (user-error "Cannot find Omnigent CLI")))
+         (terminal
+          (make-term (format "Omnigent CLI Login %d"
+                             generation)
+                     executable
+                     nil "login" "--" url))
+         (process (get-buffer-process terminal))
+         (sentinel (process-sentinel process)))
+    (with-current-buffer terminal
+      (term-char-mode))
+    (set-process-sentinel
+     process
+     (lambda (login event)
+       (when sentinel
+         (funcall sentinel login event))
+       (when (and (eq (process-status login) 'exit)
+                  (not (zerop (process-exit-status login)))
+                  (= generation omnigent-transport--generation)
+                  (buffer-live-p terminal))
+         (message "Omnigent CLI login failed. See %s."
+                  (buffer-name terminal)))
+       (when (and (eq (process-status login) 'exit)
+                  (zerop (process-exit-status login))
+                  (= generation omnigent-transport--generation)
+                  (buffer-live-p terminal)
+                  (buffer-live-p buffer))
+         (condition-case err
+             (omnigent--launch-host
+              "omnigent-host-register"
+              url
+              buffer
+              #'omnigent--register-host-sentinel)
+           (error
+            (message "Omnigent host registration failed. %s."
+                     (error-message-string err)))))))
+    (run-at-time 0 nil #'omnigent--host-login-prompt
+                 process
+                 generation
+                 'username
+                 (+ (float-time) 12))
+    t))
+
+(defun omnigent--register-host-with-login
+    (process event url generation)
+  "Report PROCESS EVENT or try CLI login once for URL and GENERATION."
+  (unless
+      (and
+       (eq (process-status process) 'exit)
+       (not (zerop (process-exit-status process)))
+       (= generation omnigent-transport--generation)
+       (string-prefix-p "https://" url)
+       (buffer-live-p (process-buffer process))
+       (with-current-buffer (process-buffer process)
+         (save-excursion
+           (goto-char (point-min))
+           (re-search-forward
+            "^Connection refused (HTTP 403): \\(your stored login\\|the server repeatedly rejected the host tunnel\\)"
+            nil t)))
+       (condition-case nil
+           (omnigent--register-host-login
+            url
+            (process-buffer process) generation)
+         (error
+          nil)
+         (quit
+          nil)))
+    (omnigent--register-host-sentinel process event)))
+
 ;;;###autoload
 (defun omnigent-connect (url)
   "Select the Omnigent server at URL.
@@ -409,13 +549,15 @@ is non-nil."
                 (url-host (url-generic-parse-url url)))
                '("localhost" "127.0.0.1" "::1" "[::1]"))))
     (let ((buffer
-           (generate-new-buffer "*Omnigent Host Registration*")))
+           (generate-new-buffer "*Omnigent Host Registration*"))
+          (server omnigent-server-url)
+          (generation omnigent-transport--generation))
       (condition-case err
           (omnigent--launch-host
-           "omnigent-host-register"
-           omnigent-server-url
-           buffer
-           #'omnigent--register-host-sentinel)
+           "omnigent-host-register" server buffer
+           (lambda (process event)
+             (omnigent--register-host-with-login
+              process event server generation)))
         (error
          (kill-buffer buffer)
          (message "Omnigent host registration failed. %s"
