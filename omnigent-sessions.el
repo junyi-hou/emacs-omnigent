@@ -2028,10 +2028,7 @@ The caller must obtain confirmation first."
   :group 'omnigent)
 (defface omnigent-session-attention
   '((t :foreground "yellow" :weight bold))
-  "Face for the pending elicitation marker."
-  :group 'omnigent)
-(defface omnigent-session-updated '((t :foreground "white"))
-  "Face for the session update marker."
+  "Face for the pending elicitation marker on a project heading."
   :group 'omnigent)
 
 (define-fringe-bitmap
@@ -2466,15 +2463,23 @@ Use FACE for the full button label."
                  2
                0)))
          (title (alist-get 'title session))
-         (face (omnigent-session--session-face session))
+         (state-face (omnigent-session--session-face session))
          (age (omnigent--session-age (alist-get 'updated_at session)))
          (updated
-          (and (eq face 'omnigent-session-idle)
+          (and (eq state-face 'omnigent-session-idle)
                (not pending)
                (not busy)
                (not (eq (alist-get 'busy session) t))
                (omnigent-session--updated-since-visit-p session)))
          (fringe (omnigent-session--fringe-p))
+         (face
+          (cond
+           (pending
+            'warning)
+           ((and updated (or fringe age))
+            'success)
+           (t
+            state-face)))
          (updated-at
           (cond
            (fringe
@@ -2534,21 +2539,13 @@ Use FACE for the full button label."
       project
       'face
       face))
-    (cond
-     ((and fringe (or pending updated))
-      (if pending
-          (omnigent-session--put-fringe-marker
-           start
+    (when (and fringe (or pending updated))
+      (omnigent-session--put-fringe-marker
+       start
+       (if pending
            'omnigent-session-exclamation
-           'omnigent-session-attention)
-        (omnigent-session--put-fringe-marker
-         start 'omnigent-session-dot 'omnigent-session-updated)))
-     (pending
-      (put-text-property
-       (- (point) 1 (length updated-at))
-       (- (point) (length updated-at))
-       'face
-       'omnigent-session-attention)))
+         'omnigent-session-dot)
+       face))
     (unless folded
       (dolist (pr (gethash id omnigent-session--pull-requests))
         (let* ((state (downcase (or (alist-get 'state pr) "")))
