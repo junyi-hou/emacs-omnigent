@@ -81,10 +81,9 @@ The client starts with `omnigent-session-default-host-type`. Press `t` in
 the menu to toggle the draft between external and managed execution.
 
 External creation from a session row starts a new runner on that row's
-host and workspace. This also applies to an existing managed sandbox.
-If the row lacks the host or workspace, fetch the current session
-details. Quick creation uses the selected workspace by default. Managed
-creation uses the sandbox settings.
+host. This also applies to an existing managed sandbox. If the row
+lacks the host or workspace, fetch the current session
+details. Managed creation uses the sandbox settings.
 
 External sessions need an online execution host and a workspace on that
 host.  When no complete row location is available, use the session at point
@@ -104,14 +103,15 @@ when the user types the path. Resolve relative input under the host's
 home directory. Accept absolute and host-relative tilde paths. Reject
 TRAMP paths. Send the host ID and native workspace path.
 
-Press `g` to choose the current checkout, another checkout, or a new
-worktree. The client lists checkouts with
-`GET /v1/hosts/{host_id}/worktrees?path=...`. Set
-`omnigent-session-use-random-worktree` to `t` to request a fresh worktree
-by default in Git repositories. The client generates a `worktree-xxxxxxxx`
-branch name and uses the main checkout as the source. You can edit the
-branch name and choose a base branch in the picker. The server resolves the
-new checkout path during creation.
+The client uses `GET /v1/hosts/{host_id}/worktrees?path=...` to find
+the main checkout for the draft workspace. It keeps the input path
+when the host finds no Git repository. Press `g` to choose the main
+checkout, another checkout, or a new worktree. Set
+`omnigent-session-use-random-worktree` to `t` to request a fresh
+worktree by default in Git repositories. The client generates a
+`worktree-xxxxxxxx` branch name and uses the main checkout as the
+source. You can edit the branch name and choose a base branch in the
+picker. The server resolves the new checkout path during creation.
 
 #### Managed sandbox
 
