@@ -458,17 +458,22 @@ Use HEADERS when supplied."
      (omnigent-transport-request "GET" path callback))))
 
 (defun omnigent-transport-set-session-archived
-    (session-id archived callback)
-  "Set SESSION-ID's ARCHIVED state and call CALLBACK with status and body."
+    (session-id archived callback &optional delete-worktree)
+  "Set SESSION-ID's ARCHIVED state and call CALLBACK with status and body.
+When archiving, non-nil DELETE-WORKTREE requests worktree removal."
   (omnigent-transport--request
    session-id
    "PATCH"
    (omnigent-transport--session-path session-id)
    callback
-   `(("archived" .
-      ,(if archived
-           t
-         :json-false)))))
+   (cons
+    (cons
+     "archived"
+     (if archived
+         t
+       :json-false))
+    (when (and archived delete-worktree)
+      '(("delete_worktree" . t))))))
 
 (defun omnigent-transport-delete-session (session-id callback)
   "Delete SESSION-ID and call CALLBACK with status and response body."
