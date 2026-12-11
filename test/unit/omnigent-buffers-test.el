@@ -199,19 +199,9 @@
              (+ (point) 14) (line-end-position))
             (omnigent--session-age "2025-01-01")))
           (should
-           (eq
-            (get-text-property (+ (point) 12) 'face)
-            'omnigent-session-attention))
+           (eq (get-text-property (+ (point) 12) 'face) 'warning))
           (should
-           (eq
-            (face-attribute
-             'omnigent-session-attention
-             :weight)
-            'bold))
-          (should
-           (eq
-            (get-text-property (+ (point) 6) 'face)
-            'omnigent-session-idle))
+           (eq (get-text-property (+ (point) 6) 'face) 'warning))
           (let* ((spinner (car omnigent-session--busy-overlays))
                  (frame (overlay-get spinner 'display)))
             (should (timerp omnigent-session--busy-timer))
@@ -2248,7 +2238,7 @@ ls -la
 
 (ert-deftest omnigent-session-graphical-status-markers-use-left-fringe
     ()
-  "Show attention and unread updates in the left fringe."
+  "Use the same status face for each row and its left fringe marker."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
         (omnigent-session--visiting nil)
         (omnigent-sessions
@@ -2271,12 +2261,13 @@ ls -la
             (dolist (row
                      '(("Pending"
                         omnigent-session-exclamation
-                        omnigent-session-attention)
-                       ("Updated"
-                        omnigent-session-dot
-                        omnigent-session-updated)))
+                        warning)
+                       ("Updated" omnigent-session-dot success)))
               (search-forward (car row))
               (should (looking-at " 1hr$"))
+              (should
+               (eq
+                (get-text-property (1- (point)) 'face) (nth 2 row)))
               (should
                (seq-some
                 (lambda (overlay)
@@ -2290,6 +2281,10 @@ ls -la
             (omnigent-session-render)
             (goto-char (point-min))
             (search-forward "Updated")
+            (should
+             (eq
+              (get-text-property (1- (point)) 'face)
+              'omnigent-session-idle))
             (should-not (overlays-at (line-beginning-position)))))
       (kill-buffer "*omnigent-sessions*"))))
 
@@ -2333,9 +2328,13 @@ ls -la
                 (should
                  (eq
                   (get-text-property (line-beginning-position) 'face)
-                  (if (assq 'archived state)
-                      'omnigent-session-archived
-                    'omnigent-session-idle)))
+                  (cond
+                   ((assq 'archived state)
+                    'omnigent-session-archived)
+                   (state
+                    'omnigent-session-idle)
+                   (t
+                    'success))))
                 (should
                  (looking-at
                   (if state

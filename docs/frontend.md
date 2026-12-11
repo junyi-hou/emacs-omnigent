@@ -30,12 +30,13 @@ nearest surviving row before it. Indent each child session one level
 below its parent. Apply the same rule to descendants at every level.
 Follow the [child session freshness rules](session-tree.md#child-session-freshness).
 
-Show each session on one line. Show the conversation spinner before the title of each
-running or waiting session. Use the idle face for these rows. Show a yellow `!` in the
-left fringe when an elicitation is pending. If the fringe is unavailable, show `!` next
-to the age. Use the child's WebSocket `pending_elicitations_count` for its marker. When
-a fold hides a child with a pending request, show the marker on the visible folded
-ancestor. Stop using a child's cached count for that ancestor when its watch ends. Keep
+Show each session on one line. Show the conversation spinner before the
+title of each running or waiting session. Show `!` in the left fringe
+when an elicitation is pending. If the fringe is unavailable, show `!`
+next to the age. Use the child's WebSocket `pending_elicitations_count`
+for its marker. If a fold hides a child with a pending request, show
+the marker on the visible folded ancestor. Stop using a child's cached
+count for that ancestor when its watch ends. Keep
 using updates for a child that remains watched because its own conversation is
 open. Truncate long titles rather than wrap lines, and keep the attention marker visible
 in narrow windows. Do not show a legend in the buffer. Use `g` for manual refresh.
@@ -84,13 +85,16 @@ and `a` toggles archive. On a project heading, `d` deletes the project after
 confirmation. First, archive and unassign all of its sessions. If a session update
 fails, keep the project. The server has no project archive action.
 
-Use the session state face on the whole line, with a separate attention face on
-`!`. Provide faces for idle, failed, and archived sessions. Use the archived face for
-archived sessions regardless of their reported status. Omit the spinner for archived
-sessions. Show a white dot in the left fringe of an idle session when its server update
-time is later than the end of its last visit. If the fringe is unavailable, show the dot
-before the age. The attention marker takes priority. A visit lasts while the
-conversation is selected in a visible window. Clear the dot when a visit starts.
+Use the `warning` face for a session row with `!` and its marker. Show a
+dot in the left fringe of an idle session when its server update time
+is later than the end of its last visit. If the fringe is unavailable,
+show the dot before the age. Use the `success` face for the row and its
+dot. The attention marker takes priority. A visit lasts while the
+conversation is selected in a visible window. Clear the dot when a
+visit starts. For rows without a marker, use the idle, failed, or
+archived face. Use the archived face for these rows regardless of the
+reported status of the archived session. Omit the spinner for archived
+sessions.
 Show failed actions with the action, session title, and available status and
 diagnostics. Follow the [API callback
 design](api-callbacks.md#validation-and-error-presentation) for one-shot
