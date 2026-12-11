@@ -1668,40 +1668,7 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
                (eq
                 (alist-get 'request_managed_sandbox_host_id body) t))
             (omnigent-sessions--managed-host-id)))))
-    (let ((host (alist-get 'host_id fields))
-          (workspace (alist-get 'workspace fields)))
-      (if (and omnigent-use-random-worktree
-               host
-               workspace
-               (not (alist-get 'git fields))
-               (not (alist-get 'skip_random_worktree fields)))
-          (omnigent-transport-request
-           "GET"
-           (format "/v1/hosts/%s/worktrees?path=%s"
-                   (url-hexify-string host)
-                   (url-hexify-string workspace))
-           (lambda (status body)
-             (when (= generation omnigent-transport--generation)
-               (omnigent-sessions--post-create
-                (if (and (omnigent-transport-success-p status)
-                         (omnigent-sessions--rows-p body 'data 'path)
-                         (seq-some
-                          (lambda (row)
-                            (eq (alist-get 'is_main row) t))
-                          (alist-get 'data body)))
-                    (cons
-                     `(git
-                       (branch_name
-                        .
-                        ,(concat
-                          "worktree-"
-                          (substring
-                           (omnigent-sessions--managed-host-id)
-                           0 8))))
-                     fields)
-                  fields)
-                callback))))
-        (omnigent-sessions--post-create fields callback)))))
+    (omnigent-sessions--post-create fields callback)))
 
 (defun omnigent-sessions--managed-host-id ()
   "Generate a UUID v4 in the server's 32-digit host ID format."
@@ -1720,10 +1687,7 @@ HOST-ID is the requested ID of a new managed sandbox host."
         payload)
     (dolist (field fields)
       (when (and (cdr field)
-                 (not
-                  (memq
-                   (car field)
-                   '(excluded_pull_requests skip_random_worktree)))
+                 (not (eq (car field) 'excluded_pull_requests))
                  (not
                   (memq
                    (car field)
@@ -1975,7 +1939,7 @@ as an alist of session IDs and archive booleans in descendant-first order."
        (let* ((archived (not (eq (alist-get 'archived body) t)))
               (check-cleanup
                (and archived
-                    omnigent-use-random-worktree
+                    omnigent-session-use-random-worktree
                     omnigent-remove-worktree-if-archive))
               (worktrees (make-hash-table :test 'equal))
               cleanup-supported
@@ -2101,10 +2065,7 @@ The caller must obtain confirmation first."
   :group 'omnigent)
 (defface omnigent-session-attention
   '((t :foreground "yellow" :weight bold))
-  "Face for the pending elicitation marker."
-  :group 'omnigent)
-(defface omnigent-session-updated '((t :foreground "white"))
-  "Face for the session update marker."
+  "Face for the pending elicitation marker on a project heading."
   :group 'omnigent)
 
 (define-fringe-bitmap
@@ -2225,6 +2186,48 @@ The caller must obtain confirmation first."
 (defvar-local omnigent-session--expanded-sessions nil
   "Session IDs whose branches are expanded.")
 
+(defvar-local omnigent-session--family-members nil
+  "Map displayed family representative IDs to their sibling rows.")
+
+(defun omnigent-session--family-roots (sessions)
+  "Return the roots in project SESSIONS and record their family members."
+  (let ((families (make-hash-table :test 'equal))
+        (nested (make-hash-table :test 'equal)))
+    (dolist (session sessions)
+      (when-let* ((family (alist-get 'family session))
+                  (id (alist-get 'id family)))
+        (push session (gethash id families))))
+    (maphash
+     (lambda (_ rows)
+       (when (cdr rows)
+         (setq rows (nreverse rows))
+         (let* ((representative-id
+                 (alist-get
+                  'representative_id (alist-get 'family (car rows))))
+                (representative
+                 (or (seq-find
+                      (lambda (row)
+                        (equal (alist-get 'id row) representative-id))
+                      rows)
+                     (car rows)))
+                (members (delq representative rows)))
+           (puthash
+            (alist-get 'id representative)
+            members
+            omnigent-session--family-members)
+           (dolist (member members)
+             (puthash (alist-get 'id member) t nested)))))
+     families)
+    (seq-remove
+     (lambda (row) (gethash (alist-get 'id row) nested)) sessions)))
+
+(defun omnigent-session--display-children (id)
+  "Return the family members and subagents displayed under session ID."
+  (append
+   (and omnigent-session--family-members
+        (gethash id omnigent-session--family-members))
+   (omnigent-sessions-children id)))
+
 (defun omnigent-session--session-pending-p (session)
   "Return non-nil if SESSION has a current pending elicitation."
   (let ((count (alist-get 'pending_elicitations_count session)))
@@ -2241,7 +2244,7 @@ The caller must obtain confirmation first."
    (lambda (child)
      (or (omnigent-session--session-pending-p child)
          (omnigent-session--descendant-pending-p child)))
-   (omnigent-sessions-children (alist-get 'id session))))
+   (omnigent-session--display-children (alist-get 'id session))))
 
 (defun omnigent-session--project-at-point ()
   "Return the project key on the heading at point."
@@ -2305,6 +2308,8 @@ The caller must obtain confirmation first."
         (mapc #'delete-overlay omnigent-session--busy-overlays)
         (setq omnigent-session--busy-overlays nil)
         (erase-buffer)
+        (setq omnigent-session--family-members
+              (make-hash-table :test 'equal))
         (let ((line-width
                (if-let* ((window (get-buffer-window buffer t)))
                  (window-body-width window)
@@ -2334,13 +2339,16 @@ The caller must obtain confirmation first."
                         '(unassigned))))
               (let* ((folded
                       (member key omnigent-session--folded-projects))
+                     (roots
+                      (omnigent-session--family-roots
+                       (nreverse (gethash key groups))))
                      last-session
                      (start (point))
                      (pending
                       (and folded
                            (seq-some
                             #'omnigent-session--descendant-pending-p
-                            (gethash key groups))))
+                            roots)))
                      (fringe (omnigent-session--fringe-p))
                      (name
                       (if (eq key 'unassigned)
@@ -2377,7 +2385,7 @@ The caller must obtain confirmation first."
                    'omnigent-session-exclamation
                    'omnigent-session-attention))
                 (unless folded
-                  (dolist (session (nreverse (gethash key groups)))
+                  (dolist (session roots)
                     (setq last-session session)
                     (omnigent-session--insert-session-row
                      session line-width 1 key))
@@ -2435,8 +2443,8 @@ The caller must obtain confirmation first."
   "Linked pull requests by session ID.")
 
 (defun omnigent-session--session-branch-p (id)
-  "Return non-nil when ID has child sessions or linked PRs."
-  (or (omnigent-sessions-children id)
+  "Return non-nil when ID has displayed descendants or linked PRs."
+  (or (omnigent-session--display-children id)
       (gethash id omnigent-session--pull-requests)))
 
 (defun omnigent-session--open-resource-button (button)
@@ -2474,8 +2482,9 @@ Use FACE for the full button label."
   "Insert SESSION and its unfolded rows within LINE-WIDTH at DEPTH in PROJECT."
   (let* ((start (point))
          (id (alist-get 'id session))
-         (children (omnigent-sessions-children id))
-         (branch (omnigent-session--session-branch-p id))
+         (children (omnigent-session--display-children id))
+         (branch
+          (or children (gethash id omnigent-session--pull-requests)))
          (folded
           (and branch
                (not (member id omnigent-session--expanded-sessions))))
@@ -2491,15 +2500,23 @@ Use FACE for the full button label."
                  2
                0)))
          (title (alist-get 'title session))
-         (face (omnigent-session--session-face session))
+         (state-face (omnigent-session--session-face session))
          (age (omnigent--session-age (alist-get 'updated_at session)))
          (updated
-          (and (eq face 'omnigent-session-idle)
+          (and (eq state-face 'omnigent-session-idle)
                (not pending)
                (not busy)
                (not (eq (alist-get 'busy session) t))
                (omnigent-session--updated-since-visit-p session)))
          (fringe (omnigent-session--fringe-p))
+         (face
+          (cond
+           (pending
+            'warning)
+           ((and updated (or fringe age))
+            'success)
+           (t
+            state-face)))
          (updated-at
           (cond
            (fringe
@@ -2559,21 +2576,13 @@ Use FACE for the full button label."
       project
       'face
       face))
-    (cond
-     ((and fringe (or pending updated))
-      (if pending
-          (omnigent-session--put-fringe-marker
-           start
+    (when (and fringe (or pending updated))
+      (omnigent-session--put-fringe-marker
+       start
+       (if pending
            'omnigent-session-exclamation
-           'omnigent-session-attention)
-        (omnigent-session--put-fringe-marker
-         start 'omnigent-session-dot 'omnigent-session-updated)))
-     (pending
-      (put-text-property
-       (- (point) 1 (length updated-at))
-       (- (point) (length updated-at))
-       'face
-       'omnigent-session-attention)))
+         'omnigent-session-dot)
+       face))
     (unless folded
       (dolist (pr (gethash id omnigent-session--pull-requests))
         (let* ((state (downcase (or (alist-get 'state pr) "")))

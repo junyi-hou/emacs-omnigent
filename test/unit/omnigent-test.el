@@ -136,7 +136,7 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=42&sort_by=updated_at&order=desc&visibility=mine"))
+              "/v1/sessions?limit=42&sort_by=updated_at&order=desc&expand_families=true&visibility=mine"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore))))
 
@@ -152,7 +152,7 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&visibility=archived&project=Side%20Work"))
+              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&expand_families=true&visibility=archived&project=Side%20Work"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore "Side Work"))))
 
@@ -278,4 +278,114 @@
         (kill-buffer buffer)))))
 
 (provide 'omnigent-test)
+
+(ert-deftest omnigent-host-login-retries-after-interactive-login ()
+  "Run the CLI in a terminal and retry only after login succeeds."
+  (let ((omnigent-executable "/bin/omnigent")
+        (omnigent-transport--generation 42)
+        (url "https://server.example")
+        (terminal (generate-new-buffer " *test login terminal*"))
+        exit-status
+        sentinel
+        retry)
+    (unwind-protect
+        (with-temp-buffer
+          (let ((registration (current-buffer)))
+            (cl-letf (((symbol-function 'executable-find) #'identity)
+                      ((symbol-function 'make-term)
+                       (lambda (_name
+                                program startfile &rest arguments)
+                         (should (equal program "/bin/omnigent"))
+                         (should-not startfile)
+                         (should
+                          (equal arguments (list "login" "--" url)))
+                         terminal))
+                      ((symbol-function 'get-buffer-process)
+                       (lambda (buffer)
+                         (should (eq buffer terminal))
+                         'login))
+                      ((symbol-function 'process-sentinel) #'ignore)
+                      ((symbol-function 'set-process-sentinel)
+                       (lambda (_process callback)
+                         (setq sentinel callback)))
+                      ((symbol-function 'process-status)
+                       (lambda (_) 'exit))
+                      ((symbol-function 'process-exit-status)
+                       (lambda (_) exit-status))
+                      ((symbol-function 'term-char-mode)
+                       (lambda ()
+                         (should (eq (current-buffer) terminal))))
+                      ((symbol-function 'pop-to-buffer)
+                       (lambda (&rest _)
+                         (ert-fail
+                          "Login terminal should stay hidden")))
+                      ((symbol-function 'run-at-time)
+                       (lambda (_delay
+                                _repeat
+                                callback
+                                process
+                                generation
+                                field
+                                _deadline)
+                         (should
+                          (eq callback #'omnigent--host-login-prompt))
+                         (should (eq process 'login))
+                         (should (= generation 42))
+                         (should (eq field 'username))))
+                      ((symbol-function 'omnigent--launch-host)
+                       (lambda (_name server buffer callback)
+                         (should (equal server url))
+                         (should (eq buffer registration))
+                         (should
+                          (eq
+                           callback
+                           #'omnigent--register-host-sentinel))
+                         (setq retry t))))
+              (should
+               (omnigent--register-host-login url registration 42))
+              (setq exit-status 1)
+              (funcall sentinel 'login "failed")
+              (should-not retry)
+              (setq exit-status 0)
+              (funcall sentinel 'login "finished")
+              (should retry))))
+      (kill-buffer terminal))))
+
+(ert-deftest omnigent-host-login-reads-credentials-from-minibuffer ()
+  "Send each minibuffer response only after the corresponding CLI prompt."
+  (let ((omnigent-username "operator")
+        (omnigent-transport--generation 42)
+        sent)
+    (with-temp-buffer
+      (let ((terminal (current-buffer)))
+        (cl-letf (((symbol-function 'process-buffer)
+                   (lambda (_) terminal))
+                  ((symbol-function 'process-live-p) (lambda (_) t))
+                  ((symbol-function 'active-minibuffer-window)
+                   #'ignore)
+                  ((symbol-function 'run-at-time) #'ignore)
+                  ((symbol-function 'read-string)
+                   (lambda (_prompt initial)
+                     (should (equal initial "operator"))
+                     "operator"))
+                  ((symbol-function 'read-passwd)
+                   (lambda (_) "example password"))
+                  ((symbol-function 'process-send-string)
+                   (lambda (_process input) (push input sent)))
+                  ((symbol-function 'pop-to-buffer)
+                   (lambda (&rest _)
+                     (ert-fail
+                      "Recognized prompts should stay hidden"))))
+          (insert "Username [admin]: ")
+          (omnigent--host-login-prompt
+           'login 42 'username (+ (float-time) 12))
+          (omnigent--host-login-prompt
+           'login 42 'password (+ (float-time) 12))
+          (should (equal sent '("operator\n")))
+          (insert "operator\nPassword: ")
+          (omnigent--host-login-prompt
+           'login 42 'password (+ (float-time) 12))
+          (should
+           (equal sent '("example password\n" "operator\n"))))))))
+
 ;;; omnigent-test.el ends here

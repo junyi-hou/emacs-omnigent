@@ -2831,7 +2831,7 @@
         (alist-get 'archived (omnigent-sessions-row "child")))))))
 
 (ert-deftest omnigent-sessions-create-uses-selected-row-location ()
-  "Reuse the row for quick creation and honor the managed default in the menu."
+  "Honor the managed default from a row and reuse its location in external mode."
   (let ((omnigent-sessions
          '(((id . "external")
             (host_id . "remote-host")
@@ -2893,6 +2893,11 @@
             (goto-char (point-min))
             (setq payload nil)
             (omnigent-sessions-create)
+            (should
+             (equal (cdr (assoc "host_type" payload)) "managed"))
+            (should-not (assoc "host_id" payload))
+            (let ((omnigent-session-default-host-type "external"))
+              (omnigent-sessions-create))
             (should
              (equal (cdr (assoc "host_type" payload)) "external"))
             (should
@@ -2971,6 +2976,133 @@
          (gethash "source" omnigent-sessions--project-lists))
         [])))))
 
+(ert-deftest omnigent-sessions-create-random-worktree-from-main ()
+  "Start an external session on a fresh branch from the main checkout."
+  (let ((omnigent-session-default-host-type "external")
+        (omnigent-session-default-host "host")
+        (omnigent-session-default-workspace "/linked")
+        (omnigent-session-use-random-worktree t)
+        (omnigent--create-draft nil)
+        (omnigent--create-draft-agent-overrides nil)
+        payload)
+    (cl-letf (((symbol-function 'omnigent-sessions--read-agent)
+               (lambda (_generation callback &rest _)
+                 (funcall callback
+                          '((id . "agent") (name . "Agent")))))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (pcase (list method path)
+                   ('("GET" "/v1/hosts/host/worktrees?path=%2Flinked")
+                    (funcall callback
+                             200
+                             '((data
+                                .
+                                [((path . "/main") (is_main . t))
+                                 ((path . "/linked")
+                                  (branch . "linked"))]))))
+                   ('("POST" "/v1/sessions") (setq payload data))
+                   (_ (ert-fail (list method path)))))))
+      (omnigent-sessions-create)
+      (should (equal (cdr (assoc "workspace" payload)) "/main"))
+      (should
+       (string-match-p
+        "\\`worktree-[0-9a-f]\\{8\\}\\'"
+        (alist-get 'branch_name (cdr (assoc "git" payload)))))
+      (should-not (assoc "worktree_selection" payload)))))
+
+(ert-deftest omnigent-sessions-create-selects-an-existing-worktree ()
+  "Use an existing checkout when the user overrides the random default."
+  (let* ((omnigent-session-use-random-worktree t)
+         (omnigent--create-draft
+          (cons
+           omnigent-transport--generation
+           '((host_type . "external")
+             (host_id . "host")
+             (workspace . "/main")
+             (agent_id . "agent"))))
+         (lookups 0)
+         payload)
+    (cl-letf (((symbol-function 'omnigent--create-menu) #'ignore)
+              ((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (assoc "Current (/main)" choices))
+                 (should
+                  (seq-some
+                   (lambda (choice)
+                     (string-prefix-p "New worktree" (car choice)))
+                   choices))
+                 "other (/other)"))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (pcase (list method path)
+                   ('("GET" "/v1/hosts/host/worktrees?path=%2Fmain")
+                    (cl-incf lookups)
+                    (funcall callback
+                             200
+                             '((data
+                                .
+                                [((path . "/main") (is_main . t))
+                                 ((path . "/other")
+                                  (branch . "other"))]))))
+                   ('("POST" "/v1/sessions") (setq payload data))
+                   (_ (ert-fail (list method path)))))))
+      (omnigent--create-worktree)
+      (omnigent--create-submit)
+      (should (= lookups 1))
+      (should (equal (cdr (assoc "workspace" payload)) "/other"))
+      (should
+       (equal
+        (cdr (assoc "git" payload))
+        '((branch_name . "other") (existing_worktree . t)))))))
+
+(ert-deftest omnigent-sessions-create-selects-managed-repositories ()
+  "Get GitHub repository choices and send clone URLs for a managed draft."
+  (let* ((omnigent-session-use-random-worktree t)
+         (omnigent--create-draft
+          (cons
+           omnigent-transport--generation
+           '((host_type . "managed")
+             (agent_id . "agent")
+             (host_id . "external")
+             (workspace . "/external")
+             (sandbox_profile_id . "profile"))))
+         payload)
+    (cl-letf (((symbol-function 'omnigent--create-menu) #'ignore)
+              ((symbol-function 'completing-read-multiple)
+               (lambda (_prompt choices &rest _)
+                 (should (assoc "org/repo" choices))
+                 '("org/repo"
+                   "https://example.org/manual.git#topic")))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (pcase (list method path)
+                   ('("GET" "/v1/info")
+                    (funcall callback
+                             200
+                             '((enabled_connections . ["github"]))))
+                   ('("GET" "/v1/connections/github/repos")
+                    (funcall
+                     callback
+                     200
+                     '((connected . t)
+                       (repos
+                        .
+                        [((full_name . "org/repo")
+                          (clone_url
+                           . "https://github.com/org/repo.git"))]))))
+                   ('("POST" "/v1/sessions") (setq payload data))
+                   (_ (ert-fail (list method path)))))))
+      (omnigent--create-repository)
+      (omnigent--create-submit)
+      (should
+       (equal
+        (cdr (assoc "workspaces" payload))
+        ["https://github.com/org/repo.git"
+         "https://example.org/manual.git#topic"]))
+      (should-not (assoc "host_id" payload))
+      (should-not (assoc "workspace" payload))
+      (should-not (assoc "git" payload)))))
+
 (ert-deftest omnigent-sessions-toggle-archive-worktree-cleanup ()
   "Request cleanup only for newly archived worktrees when both options apply."
   (dolist (case
@@ -2982,7 +3114,7 @@
     (pcase-let ((`(,random-worktree
                    ,cleanup ,supported ,state ,delete)
                  case))
-      (let ((omnigent-use-random-worktree random-worktree)
+      (let ((omnigent-session-use-random-worktree random-worktree)
             (omnigent-remove-worktree-if-archive cleanup)
             writes)
         (cl-letf (((symbol-function
@@ -3021,47 +3153,3 @@
           (omnigent-sessions-toggle-archive
            "root" (lambda (status _body) (should (= status 200))))
           (should (equal writes `(("root") ("child" . ,delete)))))))))
-
-(ert-deftest omnigent-sessions-create-random-worktree-default ()
-  "Request a random branch only for Git workspaces without an explicit choice."
-  (dolist (case
-           '((t nil nil t)
-             (nil nil nil nil)
-             (t t nil nil)
-             (t nil ((branch_name . "custom")) nil)))
-    (pcase-let ((`(,repo ,skip ,git ,random-branch) case))
-      (let ((omnigent-use-random-worktree t)
-            payload)
-        (cl-letf (((symbol-function 'omnigent-transport-request)
-                   (lambda (method path callback &optional data)
-                     (if (equal method "GET")
-                         (progn
-                           (should
-                            (equal
-                             path
-                             "/v1/hosts/host/worktrees?path=%2Frepo"))
-                           (if repo
-                               (funcall callback
-                                        200
-                                        '((data
-                                           .
-                                           [((path . "/repo")
-                                             (is_main . t))])))
-                             (funcall callback 400 nil)))
-                       (setq payload data)
-                       (funcall callback 200 nil)))))
-          (omnigent-sessions--submit-create
-           omnigent-transport--generation
-           `((host_id . "host")
-             (workspace . "/repo")
-             (skip_random_worktree . ,skip)
-             (git . ,git))
-           #'ignore)
-          (let ((settings (alist-get "git" payload nil nil #'equal)))
-            (if random-branch
-                (should
-                 (string-match-p
-                  "\\`worktree-[[:xdigit:]]\\{8\\}\\'"
-                  (alist-get 'branch_name settings)))
-              (should (equal settings git))))
-          (should-not (assoc "skip_random_worktree" payload)))))))

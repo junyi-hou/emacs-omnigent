@@ -7,6 +7,7 @@
 
 (require 'cl-lib)
 (require 'comint)
+(require 'diff-mode)
 (require 'json)
 (require 'seq)
 (require 'wid-edit)
@@ -29,6 +30,10 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Agent display name from the latest successful session snapshot.")
 (defvar-local omnigent-conversation-header-data nil
   "Session settings and context usage from snapshots and stream events.")
+(defvar-local omnigent-conversation--header-worktree-key nil
+  "Connection generation, host ID, and workspace for the worktree lookup.")
+(defvar-local omnigent-conversation--header-worktree-label nil
+  "Project and worktree names for the current session header.")
 (defvar omnigent-conversation--initial-sandbox-status nil
   "Sandbox launch status supplied while opening a newly created session.")
 (defvar-local omnigent-conversation--sandbox-status nil
@@ -749,6 +754,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                   (alist-get 'labels body))))
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
            (context_window . ,(alist-get 'context_window body))))
+        (omnigent-conversation--header-worktree)
         (unless omnigent--conversation-side-chat-p
           (clrhash omnigent-conversation--items)
           (setq
@@ -1488,9 +1494,9 @@ Signal an error if point is not in a foldable block."
       (omnigent-conversation--transcript))))
 
 (defun omnigent-conversation--fold
-    (id heading body &optional face markdown)
+    (id heading body &optional face body-mode)
   "Insert a fold for ID with HEADING, BODY, and optional FACE.
-When MARKDOWN is non-nil, fontify the open body as Markdown.
+BODY-MODE selects Markdown or Diff mode fontification for the open body.
 A nil BODY indicates a group header whose children render separately."
   (let ((open (gethash id omnigent-conversation--folds))
         (start (point)))
@@ -1519,7 +1525,10 @@ A nil BODY indicates a group header whose children render separately."
          ((not open)
           (put-text-property
            start (point) 'invisible 'omnigent-conversation-fold))
-         (markdown
+         ((eq body-mode 'diff)
+          (with-silent-modifications
+            (omnigent-conversation--diff-apply (1+ start) (point))))
+         (body-mode
           (with-silent-modifications
             (omnigent-conversation--markdown-apply
              (1+ start) (point) nil))))
@@ -1536,9 +1545,9 @@ A nil BODY indicates a group header whose children render separately."
     (or (alist-get 'output output) (alist-get 'content output) ""))))
 
 (defun omnigent-conversation--tool-render
-    (id item outputs fallback &optional heading body markdown)
+    (id item outputs fallback &optional heading body body-mode)
   "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading.
-HEADING and BODY override the defaults.  MARKDOWN fontifies the open body."
+HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
   (let* ((output (gethash (alist-get 'call_id item) outputs))
          (arguments (alist-get 'arguments item))
          (args (omnigent-conversation--string arguments))
@@ -1590,7 +1599,7 @@ HEADING and BODY override the defaults.  MARKDOWN fontifies the open body."
          args)
        "\n\nOutput:\n" (omnigent-conversation--tool-output output)))
      nil
-     markdown)))
+     body-mode)))
 
 (defun omnigent-conversation--tool-arguments (item)
   "Parse the JSON arguments of tool ITEM."
@@ -1851,10 +1860,58 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
           (if (equal (alist-get 'name item) "read")
               "read"
             "edit")))
-    (omnigent-conversation--tool-render
-     id item outputs
-     (when paths
-       (concat verb " " (mapconcat #'identity paths ", "))))))
+    (let ((diff
+           (and (member (alist-get 'name item) '("Edit" "edit"))
+                (or (omnigent-conversation--tool-find-diff arguments)
+                    (omnigent-conversation--tool-find-diff
+                     (gethash (alist-get 'call_id item) outputs))))))
+      (if diff
+          (omnigent-conversation--tool-render id item outputs nil
+                                              (when paths
+                                                (concat
+                                                 verb " "
+                                                 (mapconcat
+                                                  #'identity paths
+                                                  ", ")))
+                                              diff 'diff)
+        (omnigent-conversation--tool-render
+         id item outputs
+         (when paths
+           (concat verb " " (mapconcat #'identity paths ", "))))))))
+
+(defun omnigent-conversation--tool-find-diff (value)
+  "Return a unified diff in VALUE or in a JSON field named diff or patch."
+  (cond
+   ((stringp value)
+    (or (and
+         (string-match-p
+          "\\(?:\\`diff --git \\|\\`--- .*\n\\+\\+\\+ \\|@@ .* @@\\)"
+          value)
+         value)
+        (condition-case nil
+            (omnigent-conversation--tool-find-diff
+             (json-parse-string value :object-type 'alist))
+          (error
+           nil))))
+   ((and (listp value) (consp (car value)))
+    (or (omnigent-conversation--tool-find-diff
+         (or (alist-get 'diff value) (alist-get 'patch value)))
+        (let (found)
+          (dolist (entry value)
+            (unless found
+              (setq found
+                    (omnigent-conversation--tool-find-diff
+                     (cdr entry)))))
+          found)))
+   ((vectorp value)
+    (let (found)
+      (mapc
+       (lambda (entry)
+         (unless found
+           (setq found
+                 (omnigent-conversation--tool-find-diff entry))))
+       value)
+      found))))
 
 (defun omnigent-conversation--tool-turn-diff (_id _item _outputs)
   "Hide the turn diff for _ID, _ITEM, and _OUTPUTS."
@@ -2262,6 +2319,24 @@ GROUPED displays reasoning text directly in its parent fold."
           (setq pos next))))
     (put-text-property
      begin end 'omnigent-conversation-markdown-done t)))
+
+(defun omnigent-conversation--diff-apply (begin end)
+  "Apply Diff mode faces between BEGIN and END."
+  (let ((text (buffer-substring-no-properties begin end)))
+    (with-temp-buffer
+      (insert text)
+      (diff-mode)
+      (font-lock-ensure)
+      (setq text (buffer-string)))
+    (let ((offset 0))
+      (while (< offset (length text))
+        (let ((next (next-property-change offset text (length text))))
+          (dolist (property '(face font-lock-face))
+            (when-let* ((value
+                         (get-text-property offset property text)))
+              (put-text-property
+               (+ begin offset) (+ begin next) property value)))
+          (setq offset next))))))
 
 (defun omnigent-conversation--markdown-fontify
     (start end &optional _loudly)
@@ -2758,6 +2833,65 @@ GROUPED displays reasoning text directly in its parent fold."
              "m"
            "k"))))))
 
+(defun omnigent-conversation--header-worktree ()
+  "Look up the main and active worktrees for the current session header."
+  (let* ((host omnigent-conversation-host-id)
+         (workspace
+          (alist-get 'workspace omnigent-conversation-header-data))
+         (key (list omnigent-transport--generation host workspace))
+         (buffer (current-buffer)))
+    (unless (equal key omnigent-conversation--header-worktree-key)
+      (setq
+       omnigent-conversation--header-worktree-key key
+       omnigent-conversation--header-worktree-label nil)
+      (when (and (stringp host)
+                 (not (string-empty-p host))
+                 (stringp workspace)
+                 (not (string-empty-p workspace)))
+        (omnigent-transport-request
+         "GET"
+         (format "/v1/hosts/%s/worktrees?path=%s"
+                 (url-hexify-string host)
+                 (url-hexify-string workspace))
+         (lambda (status body)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (when (and (eq
+                           key
+                           omnigent-conversation--header-worktree-key)
+                          (= (car key) omnigent-transport--generation)
+                          (not omnigent-conversation--invalid))
+                 (when (and (omnigent-transport-success-p status)
+                            (listp body))
+                   (let (main
+                         active)
+                     (dolist (row (append (alist-get 'data body) nil))
+                       (let ((path (alist-get 'path row)))
+                         (when (eq (alist-get 'is_main row) t)
+                           (setq main path))
+                         (when (and (stringp path)
+                                    (string-prefix-p
+                                     (file-name-as-directory path)
+                                     (file-name-as-directory
+                                      workspace))
+                                    (or (not active)
+                                        (> (length path)
+                                           (length active))))
+                           (setq active path))))
+                     (when (and main active)
+                       (let ((project
+                              (file-name-nondirectory
+                               (directory-file-name main))))
+                         (setq
+                          omnigent-conversation--header-worktree-label
+                          (if (equal main active)
+                              project
+                            (format "%s (%s)"
+                                    project
+                                    (file-name-nondirectory
+                                     (directory-file-name active))))))
+                       (omnigent-conversation--header-line)))))))))))))
+
 (defun omnigent-conversation--header-line ()
   "Update the header from the current session settings and context usage."
   (let* ((data omnigent-conversation-header-data)
@@ -2771,15 +2905,14 @@ GROUPED displays reasoning text directly in its parent fold."
           (and (stringp workspace)
                (not (string-empty-p workspace))
                (file-name-nondirectory
-                (directory-file-name workspace)))))
+                (directory-file-name workspace))))
+         (label
+          (or omnigent-conversation--header-worktree-label
+              (and folder (not (string-empty-p folder)) folder)
+              (if (equal workspace "/") "/" "unknown"))))
     (setq header-line-format
           (propertize (format " %s [%s] | %s | %s | %s | %s"
-                              (if (and folder
-                                       (not (string-empty-p folder)))
-                                  folder
-                                (if (equal workspace "/")
-                                    "/"
-                                  "unknown"))
+                              (replace-regexp-in-string "%" "%%" label)
                               (replace-regexp-in-string
                                "%" "%%"
                                (or host "unknown"))

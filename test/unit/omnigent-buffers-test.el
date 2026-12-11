@@ -199,19 +199,9 @@
              (+ (point) 14) (line-end-position))
             (omnigent--session-age "2025-01-01")))
           (should
-           (eq
-            (get-text-property (+ (point) 12) 'face)
-            'omnigent-session-attention))
+           (eq (get-text-property (+ (point) 12) 'face) 'warning))
           (should
-           (eq
-            (face-attribute
-             'omnigent-session-attention
-             :weight)
-            'bold))
-          (should
-           (eq
-            (get-text-property (+ (point) 6) 'face)
-            'omnigent-session-idle))
+           (eq (get-text-property (+ (point) 6) 'face) 'warning))
           (let* ((spinner (car omnigent-session--busy-overlays))
                  (frame (overlay-get spinner 'display)))
             (should (timerp omnigent-session--busy-timer))
@@ -337,84 +327,139 @@
 
 (ert-deftest omnigent-conversation-header-tracks-session-data ()
   "Show snapshot settings and update them from partial stream events."
-  (omnigent-conversation-test--buffer
-    (should
-     (string-prefix-p
-      " unknown [unknown] | unknown" header-line-format))
-    (should
-     (eq (get-text-property 0 'face header-line-format) 'diff-header))
-    (should
-     (equal
-      (mapcar
-       #'omnigent-conversation--token-count
-       '(10 1000 1001 1200 1000000 1050001))
-      '("10" "1k" "1.1k" "1.2k" "1m" "1.1m")))
-    (let ((omnigent-host-address-function
-           (lambda (context)
-             (should (equal (alist-get 'host_id context) "runner-id"))
-             "runner.example")))
+  (cl-letf (((symbol-function 'omnigent-transport--send-request)
+             #'ignore))
+    (omnigent-conversation-test--buffer
+      (should
+       (string-prefix-p
+        " unknown [unknown] | unknown" header-line-format))
+      (should
+       (eq
+        (get-text-property 0 'face header-line-format) 'diff-header))
+      (should
+       (equal
+        (mapcar
+         #'omnigent-conversation--token-count
+         '(10 1000 1001 1200 1000000 1050001))
+        '("10" "1k" "1.1k" "1.2k" "1m" "1.1m")))
+      (let ((omnigent-host-address-function
+             (lambda (context)
+               (should
+                (equal (alist-get 'host_id context) "runner-id"))
+               "runner.example")))
+        (omnigent-conversation--snapshot
+         200
+         '((title . "Test session")
+           (workspace . "/srv/project/")
+           (host_id . "runner-id")
+           (harness . "codex-native")
+           (llm_model . "model-a")
+           (reasoning_effort . "high")
+           (labels
+            . ((omnigent.codex_native.approval_mode . "read-only")))
+           (last_total_tokens . 100)
+           (context_window . 1000)
+           (items . [])
+           (pending_inputs . [])
+           (pending_elicitations . [])))
+        (should
+         (equal
+          header-line-format
+          " project [runner.example] | model-a | high | read-only | 100 / 1k (10%%)"))
+        (omnigent-conversation--event
+         "session.model" '((model . "model-b")))
+        (omnigent-conversation--event
+         "session.reasoning_effort" '((reasoning_effort . "low")))
+        (omnigent-conversation--event
+         "session.codex_approval_mode"
+         '((approval_mode . "full-access")))
+        (omnigent-conversation--event
+         "session.usage" '((context_tokens . 250)))
+        (should
+         (equal
+          header-line-format
+          " project [runner.example] | model-b | low | full-access | 250 / 1k (25%%)")))
+      (omnigent-conversation--event
+       "response.completed"
+       '((response
+          .
+          ((model . "agent-name")
+           (usage
+            .
+            ((model . "model-c")
+             (context_tokens . 300)
+             (total_tokens . 900)))))))
+      (should
+       (string-match-p "model-c.*300 / 1k (30%%)" header-line-format))
       (omnigent-conversation--snapshot
        200
-       '((title . "Test session")
-         (workspace . "/srv/project/")
-         (host_id . "runner-id")
-         (harness . "codex-native")
-         (llm_model . "model-a")
-         (reasoning_effort . "high")
-         (labels
-          . ((omnigent.codex_native.approval_mode . "read-only")))
-         (last_total_tokens . 100)
-         (context_window . 1000)
+       '((last_total_tokens . 42)
          (items . [])
          (pending_inputs . [])
          (pending_elicitations . [])))
+      (should (string-match-p "42 / unknown" header-line-format))
+      (omnigent-conversation--snapshot
+       200
+       '((context_window . 4096)
+         (items . [])
+         (pending_inputs . [])
+         (pending_elicitations . [])))
+      (should (string-match-p "unknown / 4.1k" header-line-format))
+      (omnigent-conversation--event
+       "response.completed"
+       '((response . ((usage . ((total_tokens . 512)))))))
       (should
-       (equal
-        header-line-format
-        " project [runner.example] | model-a | high | read-only | 100 / 1k (10%%)"))
-      (omnigent-conversation--event
-       "session.model" '((model . "model-b")))
-      (omnigent-conversation--event
-       "session.reasoning_effort" '((reasoning_effort . "low")))
-      (omnigent-conversation--event
-       "session.codex_approval_mode"
-       '((approval_mode . "full-access")))
-      (omnigent-conversation--event
-       "session.usage" '((context_tokens . 250)))
-      (should
-       (equal
-        header-line-format
-        " project [runner.example] | model-b | low | full-access | 250 / 1k (25%%)")))
-    (omnigent-conversation--event
-     "response.completed"
-     '((response
-        .
-        ((model . "agent-name")
-         (usage
-          .
-          ((model . "model-c")
-           (context_tokens . 300)
-           (total_tokens . 900)))))))
-    (should
-     (string-match-p "model-c.*300 / 1k (30%%)" header-line-format))
-    (omnigent-conversation--snapshot
-     200
-     '((last_total_tokens . 42)
-       (items . [])
-       (pending_inputs . [])
-       (pending_elicitations . [])))
-    (should (string-match-p "42 / unknown" header-line-format))
-    (omnigent-conversation--snapshot
-     200
-     '((context_window . 4096)
-       (items . [])
-       (pending_inputs . [])
-       (pending_elicitations . [])))
-    (should (string-match-p "unknown / 4.1k" header-line-format))
-    (omnigent-conversation--event
-     "response.completed"
-     '((response . ((usage . ((total_tokens . 512)))))))
-    (should (string-match-p "512 / 4.1k (12%%)" header-line-format))))
+       (string-match-p "512 / 4.1k (12%%)" header-line-format)))))
+
+(ert-deftest
+    omnigent-conversation-header-shows-main-and-linked-worktrees
+    ()
+  "Show the main checkout name and append the linked checkout name."
+  (omnigent-conversation-test--buffer
+    (let ((omnigent-host-address-function
+           (lambda (_) "runner.example"))
+          requests)
+      (cl-letf (((symbol-function 'omnigent-transport-request)
+                 (lambda (method path callback &optional _data)
+                   (push (list method path) requests)
+                   (funcall callback
+                            200
+                            '((data
+                               .
+                               [((path . "/srv/project")
+                                 (is_main . t))
+                                ((path . "/srv/checkouts/feature")
+                                 (is_main . :false))]))))))
+        (dolist (example
+                 '(("/srv/project/" . "project")
+                   ("/srv/checkouts/feature" . "project (feature)")))
+          (omnigent-conversation--snapshot
+           200
+           `((workspace . ,(car example))
+             (host_id . "runner-id")
+             (items . [])
+             (pending_inputs . [])
+             (pending_elicitations . [])))
+          (should
+           (equal
+            header-line-format
+            (format
+             " %s [runner.example] | unknown | unknown | unknown | unknown"
+             (cdr example))))
+          (omnigent-conversation--event
+           "session.model" '((model . "model")))
+          (should
+           (string-prefix-p
+            (format " %s [runner.example] | model |"
+                    (cdr example))
+            header-line-format)))
+        (should
+         (equal
+          (nreverse requests)
+          '(("GET"
+             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fproject%2F")
+            ("GET"
+             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fcheckouts%2Ffeature"))))))))
 
 (ert-deftest omnigent-conversation-message-label-faces ()
   "Use the prompt face for user and agent labels."
@@ -585,22 +630,24 @@
     omnigent-conversation-busy-indicator-ignores-late-session-list-update
     ()
   "Keep the prompt idle when the session list reports running after a turn."
-  (omnigent-conversation-test--buffer
-    (let ((omnigent-sessions
-           '(((id . "conv_test") (status . "idle"))))
-          (omnigent-sessions--buffers
-           (list (cons "conv_test" (current-buffer)))))
-      (omnigent-conversation--event
-       "session.status"
-       '((status . "running") (response_id . "turn")))
-      (should (timerp omnigent-conversation--busy-timer))
-      (omnigent-conversation--event
-       "session.status" '((status . "idle") (response_id . "turn")))
-      (should-not omnigent-conversation--busy-timer)
-      (omnigent-sessions--frame
-       '((type . "changed")
-         (items . [((id . "conv_test") (status . "running"))])))
-      (should-not omnigent-conversation--busy-timer))))
+  (cl-letf (((symbol-function 'omnigent-transport--send-request)
+             #'ignore))
+    (omnigent-conversation-test--buffer
+      (let ((omnigent-sessions
+             '(((id . "conv_test") (status . "idle"))))
+            (omnigent-sessions--buffers
+             (list (cons "conv_test" (current-buffer)))))
+        (omnigent-conversation--event
+         "session.status"
+         '((status . "running") (response_id . "turn")))
+        (should (timerp omnigent-conversation--busy-timer))
+        (omnigent-conversation--event
+         "session.status" '((status . "idle") (response_id . "turn")))
+        (should-not omnigent-conversation--busy-timer)
+        (omnigent-sessions--frame
+         '((type . "changed")
+           (items . [((id . "conv_test") (status . "running"))])))
+        (should-not omnigent-conversation--busy-timer)))))
 
 (ert-deftest
     omnigent-conversation-sandbox-progress-recovers-and-clears
@@ -1366,6 +1413,38 @@ ls -la
                     text
                     (concat "▼ \uf14a " heading "\n" body "\n\n")))))
             (should (string-empty-p text))))))))
+
+(ert-deftest omnigent-conversation-edit-tool-renders-diff-mode-patch
+    ()
+  "Keep edit details folded and render parsed patches with Diff mode faces."
+  (omnigent-conversation-test--buffer
+    (let
+        ((item
+          '((name . "Edit")
+            (arguments
+             .
+             "{\"file_path\":\"/repo/file.el\",\"patch\":\"--- a/file.el\\n+++ b/file.el\\n@@ -1 +1 @@\\n-old\\n+new\\n\"}")
+            (call_id . "edit")))
+         (outputs (make-hash-table :test 'equal)))
+      (puthash "edit" '((output . "Updated file.el")) outputs)
+      (omnigent-conversation--tool-dispatch "edit" item outputs)
+      (let* ((text (buffer-string))
+             (patch-start (string-match "--- a/file.el" text)))
+        (should (string-match-p "▶ \uf14a edit /repo/file.el" text))
+        (should patch-start)
+        (should (get-text-property patch-start 'invisible text))
+        (puthash "edit" t omnigent-conversation--folds)
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (omnigent-conversation--tool-dispatch "edit" item outputs))
+        (let ((added (string-match "new" (buffer-string))))
+          (should added)
+          (should
+           (memq
+            'diff-indicator-added
+            (ensure-list
+             (or (get-text-property added 'face)
+                 (get-text-property added 'font-lock-face))))))))))
 
 (ert-deftest omnigent-conversation-shell-heading-prefers-description
     ()
@@ -2159,7 +2238,7 @@ ls -la
 
 (ert-deftest omnigent-session-graphical-status-markers-use-left-fringe
     ()
-  "Show attention and unread updates in the left fringe."
+  "Use the same status face for each row and its left fringe marker."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
         (omnigent-session--visiting nil)
         (omnigent-sessions
@@ -2182,12 +2261,13 @@ ls -la
             (dolist (row
                      '(("Pending"
                         omnigent-session-exclamation
-                        omnigent-session-attention)
-                       ("Updated"
-                        omnigent-session-dot
-                        omnigent-session-updated)))
+                        warning)
+                       ("Updated" omnigent-session-dot success)))
               (search-forward (car row))
               (should (looking-at " 1hr$"))
+              (should
+               (eq
+                (get-text-property (1- (point)) 'face) (nth 2 row)))
               (should
                (seq-some
                 (lambda (overlay)
@@ -2201,6 +2281,10 @@ ls -la
             (omnigent-session-render)
             (goto-char (point-min))
             (search-forward "Updated")
+            (should
+             (eq
+              (get-text-property (1- (point)) 'face)
+              'omnigent-session-idle))
             (should-not (overlays-at (line-beginning-position)))))
       (kill-buffer "*omnigent-sessions*"))))
 
@@ -2244,9 +2328,13 @@ ls -la
                 (should
                  (eq
                   (get-text-property (line-beginning-position) 'face)
-                  (if (assq 'archived state)
-                      'omnigent-session-archived
-                    'omnigent-session-idle)))
+                  (cond
+                   ((assq 'archived state)
+                    'omnigent-session-archived)
+                   (state
+                    'omnigent-session-idle)
+                   (t
+                    'success))))
                 (should
                  (looking-at
                   (if state
@@ -2274,7 +2362,9 @@ ls -la
            '(((id . "side-test") (title . "Side test"))))
           (omnigent-sessions--buffers nil)
           buffer)
-      (cl-letf (((symbol-function
+      (cl-letf (((symbol-function 'omnigent-transport--send-request)
+                 #'ignore)
+                ((symbol-function
                   'omnigent-transport-start-session-stream)
                  (lambda (&rest _) nil)))
         (unwind-protect
@@ -3789,6 +3879,52 @@ ls -la
       (should (get-text-property (1- (point)) 'face))
       (search-forward "code")
       (should (get-text-property (1- (point)) 'face)))))
+
+(ert-deftest omnigent-session-renders-family-with-subagent-branches ()
+  "Group family siblings under the representative and retain subagent branches."
+  (let ((omnigent-sessions
+         '(((id . "sibling")
+            (title . "Family sibling")
+            (updated_at . "2026-12-10T02:00:00Z")
+            (family (id . "family") (representative_id . "root")))
+           ((id . "root")
+            (title . "Family root")
+            (updated_at . "2026-12-10T01:00:00Z")
+            (family (id . "family") (representative_id . "root")))
+           ((id . "standalone") (title . "Standalone"))))
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (buffer (get-buffer-create "*omnigent-sessions*")))
+    (puthash
+     "sibling"
+     '(((id . "agent")
+        (title . "Subagent")
+        (parent_session_id . "sibling")))
+     omnigent-sessions--children)
+    (unwind-protect
+        (with-current-buffer buffer
+          (omnigent-session-mode)
+          (omnigent-session-render)
+          (should (string-match-p "^  ▸ Family root" (buffer-string)))
+          (should-not
+           (string-match-p "Family sibling" (buffer-string)))
+          (should (string-match-p "Standalone" (buffer-string)))
+          (goto-char (point-min))
+          (forward-line 1)
+          (omnigent-session-toggle-tree)
+          (should
+           (string-match-p "^    ▸ Family sibling" (buffer-string)))
+          (should-not (string-match-p "Subagent" (buffer-string)))
+          (forward-line 1)
+          (omnigent-session-toggle-tree)
+          (should
+           (string-match-p "^        Subagent" (buffer-string)))
+          (should-not (omnigent-sessions-children "root"))
+          (should
+           (equal
+            (alist-get
+             'id (omnigent-sessions-row "sibling"))
+            "sibling")))
+      (kill-buffer buffer))))
 
 (ert-deftest
     omnigent-session-child-branches-default-folded-and-preserve-folds

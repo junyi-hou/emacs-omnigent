@@ -162,12 +162,14 @@ session. A child uses its parent's runner. Press `P` to choose a project.
 | `omnigent-session-default-host-type` | Choose `external` or `managed` execution. |
 | `omnigent-session-default-host` | Select an external execution host by ID. |
 | `omnigent-session-default-workspace` | Set an absolute path on the external host. |
+| `omnigent-session-use-random-worktree` | Start external Git sessions in fresh worktrees. |
 | `omnigent-session-default-agent` | Select an agent by registered name or ID. |
 | `omnigent-session-agent-overrides` | Apply fields for the configured or selected agent. |
 | `omnigent-session-default-sandbox` | Set defaults for managed sandboxes. |
 
-These options default to `nil`. With no agent default, creation prompts for an
-agent. Move model, effort, title, launch arguments, and worktree settings to
+The host type defaults to `external`. Press `t` in the menu to toggle the
+draft host type. With no agent default, creation prompts for an agent. Move
+model, effort, title, launch arguments, and worktree settings to
 `omnigent-session-agent-overrides`. Use the registered agent name as the key.
 
 ```elisp
@@ -180,7 +182,9 @@ agent. Move model, effort, title, launch arguments, and worktree settings to
                          (base_branch . "main"))))))
 ```
 
-With no worktree branch, external sessions use the workspace in place.
+Press `g` in the external creation menu to choose the current checkout,
+a different checkout, or a new worktree. The menu shows the checkout path
+or the branch name for a new worktree.
 See [session creation](docs/session-tree.md#session-creation) for more details.
 
 | Display option | Default | Description |
@@ -306,8 +310,12 @@ ID, or `nil` for a request without one. Authentication headers take precedence.
 See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
 
 With `omnigent-auto-register-host` enabled, `omnigent-connect` starts or reuses
-a background host through the local CLI. If the server requires authentication,
-sign in with the CLI first. The host stays online after Emacs disconnects.
+a background host through the local CLI. If the CLI reports that the HTTPS
+host tunnel was rejected with HTTP 403, Emacs runs `omnigent login` in a
+hidden terminal. Enter your username and password in the minibuffer.
+Emacs shows the terminal if it cannot complete the prompts there.
+After login succeeds, Emacs retries registration once. The host stays
+online after Emacs disconnects.
 
 ## TRAMP performance
 

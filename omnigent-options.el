@@ -25,13 +25,9 @@ When set to `corfu', enable Corfu in conversation buffers."
   :type '(choice (const :tag "None" nil) (const corfu))
   :group 'omnigent)
 
-(defcustom omnigent-session-default-host-type nil
-  "Execution host type for new sessions.  Nil uses the server default."
-  :type
-  '(choice
-    (const :tag "Use default" nil)
-    (const "external")
-    (const "managed"))
+(defcustom omnigent-session-default-host-type "external"
+  "Execution host type for new sessions."
+  :type '(choice (const "external") (const "managed"))
   :group 'omnigent-session-creation)
 
 (defcustom omnigent-session-default-host nil
@@ -46,15 +42,14 @@ Nil allows the current session or the workspace picker to supply the path."
   :type '(choice (const :tag "Use default" nil) string)
   :group 'omnigent-session-creation)
 
-(defcustom omnigent-use-random-worktree nil
-  "Create a randomly named worktree for new external sessions in Git workspaces.
-An explicit worktree choice takes precedence."
+(defcustom omnigent-session-use-random-worktree nil
+  "Create new external sessions in fresh worktrees in Git repositories."
   :type 'boolean
   :group 'omnigent-session-creation)
 
 (defcustom omnigent-remove-worktree-if-archive nil
   "Remove a session's worktree when archiving it.
-This requires `omnigent-use-random-worktree' and server support.
+This requires `omnigent-session-use-random-worktree' and server support.
 The server keeps the branch.  Uncommitted changes can be lost."
   :type 'boolean
   :group 'omnigent)

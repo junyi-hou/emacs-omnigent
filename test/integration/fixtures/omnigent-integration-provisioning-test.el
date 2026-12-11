@@ -191,7 +191,10 @@
                     (omnigent-integration--wait
                      (lambda ()
                        (omnigent-integration--session-row id))))
-                   (omnigent-sessions-create))
+                   ;; External creation reuses the selected row's host.
+                   (let ((omnigent-session-default-host-type
+                          "external"))
+                     (omnigent-sessions-create)))
                  (omnigent-integration--wait (lambda () created))
                  (let ((session
                         (omnigent-integration--get-json

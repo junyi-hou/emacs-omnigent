@@ -705,11 +705,18 @@ Return the output buffer.  Its exit status is in
               (kill-buffer buffer))))))))
 
 (defmacro omnigent-integration-with-run (variable &rest body)
-  "Bind VARIABLE to an isolated run while evaluating BODY, then clean up."
+  "Evaluate BODY with VARIABLE bound to an isolated run, then clean up.
+Use the run's environment for CLI calls made by BODY."
   (declare (indent 1) (debug (symbolp body)))
   `(let ((,variable (omnigent-integration-start)))
      (unwind-protect
-         (let ((user-emacs-directory
+         ;; Resolve a checkout path starting with ~ before changing HOME.
+         (let ((default-directory
+                (expand-file-name default-directory))
+               (process-environment
+                (copy-sequence
+                 (omnigent-integration-run-environment ,variable)))
+               (user-emacs-directory
                 (file-name-as-directory
                  (omnigent-integration-run-root ,variable))))
            ,@body)
