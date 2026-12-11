@@ -38,9 +38,13 @@ request succeeds. Refresh loaded pages for affected projects after the writes.
 Toggle Archive reads the selected session’s current server state. It archives
 or unarchives that session and all its descendants. Both operations preserve
 history and parent-child links. Press `A` to open the archived sessions view.
-The server controls agent cleanup.
-Archive does not request worktree deletion. Session management does not expose a Stop command;
-use Interrupt to cancel the current turn.
+The server controls agent cleanup. When both
+`omnigent-use-random-worktree` and `omnigent-remove-worktree-if-archive`
+are non-nil, request worktree removal for sessions that become archived and
+have a server-reported worktree branch. Check that the server advertises
+`archive_worktree_cleanup` before sending `delete_worktree`. The server
+keeps the Git branch. Worktree removal can discard uncommitted changes.
+Use Interrupt to cancel the current turn.
 
 Delete permanently removes the selected session and all its descendants.
 Request confirmation with `y-or-n-p` before deleting the subtree.
@@ -75,11 +79,10 @@ omitted title lets the server derive one.
 
 When the draft omits `host_type`, the server uses `"external"`.
 Creating from a session row with a host ID and workspace starts a new
-runner on that host in the same workspace. This also applies to an
-existing managed sandbox. If the row lacks the host or workspace,
-fetch the current session details. Quick creation from a row or file
-uses that workspace in place.  The creation menu lets the user request
-a worktree. If the configured host type is `"managed"`, the menu
+runner on that host. This also applies to an existing managed sandbox.
+If the row lacks the host or workspace, fetch the current session
+details. Quick creation from a row or file uses that workspace in place
+by default. The creation menu lets the user request a worktree. If the configured host type is `"managed"`, the menu
 starts with a managed sandbox draft and skips the row location.
 
 External sessions need an online execution host and a workspace on that
@@ -100,7 +103,9 @@ when the user types the path. Resolve relative input under the host's
 home directory. Accept absolute and host-relative tilde paths. Reject
 TRAMP paths. Send the host ID and native workspace path. An optional
 `git` object requests a new worktree with a branch name and optional base
-branch.
+branch. When `omnigent-use-random-worktree` is non-nil, check the selected
+workspace for Git worktrees and request a randomly named branch by default.
+An explicit worktree choice in the creation menu overrides this default.
 
 #### Managed sandbox
 
@@ -266,7 +271,7 @@ cover all known IDs at the server limit.
 
 Root-list cursor pagination beyond 1,000,
 search, custom ordering, automatic remote-host setup, TRAMP-to-host inference,
-managed sandbox creation, advanced creation options, and `delete_worktree` are
+managed sandbox creation and advanced creation options are
 post-v1. Selecting an existing online remote host is supported. V1 still lists
 archived sessions.
 

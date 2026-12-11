@@ -1224,10 +1224,10 @@ Call CANCEL when required selection does not complete."
   (let* ((settings (alist-get 'git (cdr omnigent--create-draft)))
          (branch (alist-get 'branch_name settings)))
     (condition-case nil
-        (let ((name
-               (read-string "New branch (empty for no worktree): "
-                            branch)))
-          (setf (alist-get 'git (cdr omnigent--create-draft))
+        (let* ((name
+                (read-string "New branch (empty for no worktree): "
+                             branch))
+               (git
                 (unless (string-empty-p name)
                   (let ((base
                          (read-string
@@ -1238,6 +1238,11 @@ Call CANCEL when required selection does not complete."
                       (list
                        (cons 'branch_name name)
                        (cons 'base_branch base)))))))
+          (setf
+           (alist-get
+            'skip_random_worktree (cdr omnigent--create-draft))
+           (string-empty-p name)
+           (alist-get 'git (cdr omnigent--create-draft)) git))
       (quit
        nil))
     (omnigent--create-menu)))

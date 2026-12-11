@@ -2970,3 +2970,98 @@
         (cadr
          (gethash "source" omnigent-sessions--project-lists))
         [])))))
+
+(ert-deftest omnigent-sessions-toggle-archive-worktree-cleanup ()
+  "Request cleanup only for newly archived worktrees when both options apply."
+  (dolist (case
+           '((t t t :json-false t)
+             (nil t t :json-false nil)
+             (t nil t :json-false nil)
+             (t t nil :json-false nil)
+             (t t t t nil)))
+    (pcase-let ((`(,random-worktree
+                   ,cleanup ,supported ,state ,delete)
+                 case))
+      (let ((omnigent-use-random-worktree random-worktree)
+            (omnigent-remove-worktree-if-archive cleanup)
+            writes)
+        (cl-letf (((symbol-function
+                    'omnigent-transport-list-child-sessions)
+                   (lambda (id callback &optional _after)
+                     (funcall callback
+                              200
+                              (if (equal id "root")
+                                  '((data . [((id . "child"))]))
+                                '((data . []))))))
+                  ((symbol-function 'omnigent-transport--request)
+                   (lambda (id method path callback &optional data)
+                     (cond
+                      ((equal path "/v1/info")
+                       (funcall callback
+                                200
+                                `((archive_worktree_cleanup
+                                   . ,supported))))
+                      ((equal method "GET")
+                       (funcall callback
+                                200
+                                `((archived . ,state)
+                                  (git_branch
+                                   .
+                                   ,(when (equal id "child")
+                                      "worktree-example")))))
+                      (t
+                       (push (cons
+                              id
+                              (alist-get "delete_worktree" data
+                                         nil
+                                         nil
+                                         #'equal))
+                             writes)
+                       (funcall callback 200 data))))))
+          (omnigent-sessions-toggle-archive
+           "root" (lambda (status _body) (should (= status 200))))
+          (should (equal writes `(("root") ("child" . ,delete)))))))))
+
+(ert-deftest omnigent-sessions-create-random-worktree-default ()
+  "Request a random branch only for Git workspaces without an explicit choice."
+  (dolist (case
+           '((t nil nil t)
+             (nil nil nil nil)
+             (t t nil nil)
+             (t nil ((branch_name . "custom")) nil)))
+    (pcase-let ((`(,repo ,skip ,git ,random-branch) case))
+      (let ((omnigent-use-random-worktree t)
+            payload)
+        (cl-letf (((symbol-function 'omnigent-transport-request)
+                   (lambda (method path callback &optional data)
+                     (if (equal method "GET")
+                         (progn
+                           (should
+                            (equal
+                             path
+                             "/v1/hosts/host/worktrees?path=%2Frepo"))
+                           (if repo
+                               (funcall callback
+                                        200
+                                        '((data
+                                           .
+                                           [((path . "/repo")
+                                             (is_main . t))])))
+                             (funcall callback 400 nil)))
+                       (setq payload data)
+                       (funcall callback 200 nil)))))
+          (omnigent-sessions--submit-create
+           omnigent-transport--generation
+           `((host_id . "host")
+             (workspace . "/repo")
+             (skip_random_worktree . ,skip)
+             (git . ,git))
+           #'ignore)
+          (let ((settings (alist-get "git" payload nil nil #'equal)))
+            (if random-branch
+                (should
+                 (string-match-p
+                  "\\`worktree-[[:xdigit:]]\\{8\\}\\'"
+                  (alist-get 'branch_name settings)))
+              (should (equal settings git))))
+          (should-not (assoc "skip_random_worktree" payload)))))))

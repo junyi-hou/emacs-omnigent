@@ -1668,7 +1668,40 @@ When RETURN-ROW is non-nil, pass the selected agent row for a choice."
                (eq
                 (alist-get 'request_managed_sandbox_host_id body) t))
             (omnigent-sessions--managed-host-id)))))
-    (omnigent-sessions--post-create fields callback)))
+    (let ((host (alist-get 'host_id fields))
+          (workspace (alist-get 'workspace fields)))
+      (if (and omnigent-use-random-worktree
+               host
+               workspace
+               (not (alist-get 'git fields))
+               (not (alist-get 'skip_random_worktree fields)))
+          (omnigent-transport-request
+           "GET"
+           (format "/v1/hosts/%s/worktrees?path=%s"
+                   (url-hexify-string host)
+                   (url-hexify-string workspace))
+           (lambda (status body)
+             (when (= generation omnigent-transport--generation)
+               (omnigent-sessions--post-create
+                (if (and (omnigent-transport-success-p status)
+                         (omnigent-sessions--rows-p body 'data 'path)
+                         (seq-some
+                          (lambda (row)
+                            (eq (alist-get 'is_main row) t))
+                          (alist-get 'data body)))
+                    (cons
+                     `(git
+                       (branch_name
+                        .
+                        ,(concat
+                          "worktree-"
+                          (substring
+                           (omnigent-sessions--managed-host-id)
+                           0 8))))
+                     fields)
+                  fields)
+                callback))))
+        (omnigent-sessions--post-create fields callback)))))
 
 (defun omnigent-sessions--managed-host-id ()
   "Generate a UUID v4 in the server's 32-digit host ID format."
@@ -1687,7 +1720,10 @@ HOST-ID is the requested ID of a new managed sandbox host."
         payload)
     (dolist (field fields)
       (when (and (cdr field)
-                 (not (eq (car field) 'excluded_pull_requests))
+                 (not
+                  (memq
+                   (car field)
+                   '(excluded_pull_requests skip_random_worktree)))
                  (not
                   (memq
                    (car field)
@@ -1895,8 +1931,10 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
         (car cursors))))
      (read-next))))
 
-(defun omnigent-sessions--write-archive (id archived done)
-  "Write ARCHIVED for ID, update its row, and pass the result to DONE."
+(defun omnigent-sessions--write-archive
+    (id archived done &optional delete-worktree)
+  "Write ARCHIVED for ID, update its row, and pass the result to DONE.
+Non-nil DELETE-WORKTREE requests worktree removal."
   (omnigent-sessions--row-write
    id
    `((archived
@@ -1905,7 +1943,11 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
            t
          :json-false)))
    (lambda (callback)
-     (omnigent-transport-set-session-archived id archived callback))
+     (if delete-worktree
+         (omnigent-transport-set-session-archived
+          id archived callback t)
+       (omnigent-transport-set-session-archived
+        id archived callback)))
    (lambda (status body projects current)
      (when (and current
                 archived
@@ -1930,41 +1972,72 @@ as an alist of session IDs and archive booleans in descendant-first order."
              (memq (alist-get 'archived body) '(t :json-false))))
        (funcall callback nil "Invalid session archive state"))
       (t
-       (let ((archived (not (eq (alist-get 'archived body) t)))
-             (root-state (alist-get 'archived body))
-             previous)
+       (let* ((archived (not (eq (alist-get 'archived body) t)))
+              (check-cleanup
+               (and archived
+                    omnigent-use-random-worktree
+                    omnigent-remove-worktree-if-archive))
+              (worktrees (make-hash-table :test 'equal))
+              cleanup-supported
+              previous)
          (cl-labels
-          ((record-next
+          ((collect
+            (session row)
+            (let ((state (alist-get 'archived row)))
+              (unless (eq archived (eq state t))
+                (when record
+                  (push (cons session state) previous))
+                (let ((branch (alist-get 'git_branch row)))
+                  (when (and cleanup-supported
+                             (stringp branch)
+                             (not (string-empty-p branch)))
+                    (puthash session t worktrees))))))
+           (record-next
             (order write)
             (let ((session (car order)))
               (if (equal session id)
                   (progn
-                    (push (cons id root-state) previous)
+                    (collect id body)
                     (funcall write))
                 (omnigent-transport-get-session
                  session
-                 (lambda (status body)
+                 (lambda (status child)
                    (cond
                     ((not (omnigent-transport-success-p status))
-                     (funcall callback status body))
-                    ((and (listp body)
+                     (funcall callback status child))
+                    ((and (listp child)
                           (memq
-                           (alist-get 'archived body)
+                           (alist-get 'archived child)
                            '(t :json-false)))
-                     (unless (eq
-                              archived
-                              (eq (alist-get 'archived body) t))
-                       (push (cons session (alist-get 'archived body))
-                             previous))
+                     (collect session child)
                      (record-next (cdr order) write))
                     (t
                      (funcall callback
                               nil
-                              "Invalid child archive state")))))))))
+                              "Invalid child archive state"))))))))
+           (prepare
+            (order write)
+            (if check-cleanup
+                (omnigent-transport-request
+                 "GET" "/v1/info"
+                 (lambda (status info)
+                   (setq cleanup-supported
+                         (and (omnigent-transport-success-p status)
+                              (listp info)
+                              (eq
+                               (alist-get
+                                'archive_worktree_cleanup info)
+                               t)))
+                   (if (or record cleanup-supported)
+                       (record-next order write)
+                     (funcall write))))
+              (record-next order write))))
           (omnigent-sessions--mutate-subtree
            id
            (lambda (session done)
-             (omnigent-sessions--write-archive session archived done))
+             (omnigent-sessions--write-archive
+              session archived done
+              (gethash session worktrees)))
            (lambda (status body)
              (funcall
               callback
@@ -1972,8 +2045,8 @@ as an alist of session IDs and archive booleans in descendant-first order."
               (if (and record (omnigent-transport-success-p status))
                   (nreverse previous)
                 body)))
-           (when record
-             #'record-next)))))))))
+           (when (or record check-cleanup)
+             #'prepare)))))))))
 
 (defun omnigent-sessions-restore-archive (states callback)
   "Restore each session's prior archive state in STATES.
