@@ -1417,6 +1417,38 @@ ls -la
                     (concat "▼ \uf14a " heading "\n" body "\n\n")))))
             (should (string-empty-p text))))))))
 
+(ert-deftest omnigent-conversation-edit-tool-renders-diff-mode-patch
+    ()
+  "Keep edit details folded and render parsed patches with Diff mode faces."
+  (omnigent-conversation-test--buffer
+    (let
+        ((item
+          '((name . "Edit")
+            (arguments
+             .
+             "{\"file_path\":\"/repo/file.el\",\"patch\":\"--- a/file.el\\n+++ b/file.el\\n@@ -1 +1 @@\\n-old\\n+new\\n\"}")
+            (call_id . "edit")))
+         (outputs (make-hash-table :test 'equal)))
+      (puthash "edit" '((output . "Updated file.el")) outputs)
+      (omnigent-conversation--tool-dispatch "edit" item outputs)
+      (let* ((text (buffer-string))
+             (patch-start (string-match "--- a/file.el" text)))
+        (should (string-match-p "▶ \uf14a edit /repo/file.el" text))
+        (should patch-start)
+        (should (get-text-property patch-start 'invisible text))
+        (puthash "edit" t omnigent-conversation--folds)
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (omnigent-conversation--tool-dispatch "edit" item outputs))
+        (let ((added (string-match "new" (buffer-string))))
+          (should added)
+          (should
+           (memq
+            'diff-indicator-added
+            (ensure-list
+             (or (get-text-property added 'face)
+                 (get-text-property added 'font-lock-face))))))))))
+
 (ert-deftest omnigent-conversation-shell-heading-prefers-description
     ()
   "Use the shell description when present and unwrap the command otherwise."
