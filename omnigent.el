@@ -1445,11 +1445,11 @@ Call CANCEL when required selection does not complete."
 
 (defun omnigent--create-default-worktree
     (draft callback &optional cancel)
-  "Apply the external worktree default to DRAFT before calling CALLBACK.
+  "Use the main checkout as DRAFT's workspace before calling CALLBACK.
+Set a fresh branch by default when requested.
 Call CANCEL after reporting a worktree lookup failure."
   (let ((fields (cdr draft)))
-    (if (and omnigent-session-use-random-worktree
-             (not (omnigent--create-managed-p))
+    (if (and (not (omnigent--create-managed-p))
              (not (alist-get 'parent_session_id fields))
              (alist-get 'host_id fields)
              (alist-get 'workspace fields)
@@ -1469,15 +1469,19 @@ Call CANCEL after reporting a worktree lookup failure."
                  (unless (or (alist-get 'git (cdr draft))
                              (alist-get
                               'worktree_selection (cdr draft)))
+                   (when main
+                     (setf (alist-get 'workspace (cdr draft))
+                           (alist-get 'path main)))
                    (setf (alist-get 'worktree_selection (cdr draft))
-                         (if main
-                             (list
-                              (alist-get 'path main)
-                              (cons
-                               'branch_name
-                               (omnigent--create-random-branch)))
-                           (list
-                            (alist-get 'workspace (cdr draft))))))
+                         (cons
+                          (alist-get 'workspace (cdr draft))
+                          (when (and
+                                 main
+                                 omnigent-session-use-random-worktree)
+                            (list
+                             (cons
+                              'branch_name
+                              (omnigent--create-random-branch)))))))
                  (funcall callback))
              (omnigent-sessions--error "List worktrees" status body)
              (when cancel
