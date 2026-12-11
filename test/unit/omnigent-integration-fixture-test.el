@@ -7,7 +7,45 @@
 ;;; Code:
 
 (require 'ert)
+(require 'omnigent)
 (require 'omnigent-integration-fixture)
+
+(ert-deftest omnigent-integration-disconnect-preserves-caller-hosts ()
+  "Keep the caller's remote daemons out of integration test cleanup."
+  (let* ((root "/fixture")
+         (environment
+          (omnigent-integration--isolated-environment
+           root "/official/repo"))
+         (process-environment
+          (cons "OMNIGENT_DATA_DIR=/caller/data" process-environment))
+         commands)
+    (cl-letf
+        (((symbol-function 'omnigent-integration-start)
+          (lambda ()
+            (omnigent-integration--make-run
+             :root root
+             :environment environment)))
+         ((symbol-function 'omnigent-integration-stop) #'ignore)
+         ((symbol-function 'omnigent-sessions-reset) #'ignore)
+         ((symbol-function 'omnigent-transport-reset) #'ignore)
+         ((symbol-function 'omnigent--reset) #'ignore)
+         ((symbol-function 'executable-find) #'identity)
+         ((symbol-function 'call-process)
+          (lambda (_program _infile _destination _display &rest args)
+            (push args commands)
+            (when (equal args '("host" "status" "--all" "--json"))
+              (insert
+               (if (equal (getenv "OMNIGENT_DATA_DIR") "/caller/data")
+                   "{\"daemons\":[{\"mode\":\"server\",\"target\":\"https://remote.example\"}]}"
+                 "{\"daemons\":[]}")))
+            0)))
+      (omnigent-integration-with-run
+       run
+       (unwind-protect
+           nil
+         (omnigent-disconnect))))
+    (should (equal commands '(("host" "status" "--all" "--json"))))
+    (should (equal (getenv "OMNIGENT_DATA_DIR") "/caller/data"))))
 
 (ert-deftest omnigent-integration-json-read-uses-wait-deadline ()
   "Give a JSON request the time left in its enclosing wait."
