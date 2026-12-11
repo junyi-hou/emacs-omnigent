@@ -710,7 +710,10 @@ Use the run's environment for CLI calls made by BODY."
   (declare (indent 1) (debug (symbolp body)))
   `(let ((,variable (omnigent-integration-start)))
      (unwind-protect
-         (let ((process-environment
+         ;; Resolve a checkout path starting with ~ before changing HOME.
+         (let ((default-directory
+                (expand-file-name default-directory))
+               (process-environment
                 (copy-sequence
                  (omnigent-integration-run-environment ,variable)))
                (user-emacs-directory
