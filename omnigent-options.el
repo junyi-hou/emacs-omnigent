@@ -47,6 +47,13 @@ Nil allows the current session or the workspace picker to supply the path."
   :type 'boolean
   :group 'omnigent-session-creation)
 
+(defcustom omnigent-remove-worktree-if-archive nil
+  "Remove a session's worktree when archiving it.
+This requires `omnigent-session-use-random-worktree' and server support.
+The server keeps the branch.  Uncommitted changes can be lost."
+  :type 'boolean
+  :group 'omnigent)
+
 (defcustom omnigent-session-default-agent nil
   "Registered agent name or ID for new sessions.
 Use the ID if multiple agents share the name.

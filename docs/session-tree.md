@@ -38,9 +38,13 @@ request succeeds. Refresh loaded pages for affected projects after the writes.
 Toggle Archive reads the selected session’s current server state. It archives
 or unarchives that session and all its descendants. Both operations preserve
 history and parent-child links. Press `A` to open the archived sessions view.
-The server controls agent cleanup.
-Archive does not request worktree deletion. Session management does not expose a Stop command;
-use Interrupt to cancel the current turn.
+The server controls agent cleanup. When both
+`omnigent-session-use-random-worktree` and `omnigent-remove-worktree-if-archive`
+are non-nil, request worktree removal for sessions that become archived and
+have a server-reported worktree branch. Check that the server advertises
+`archive_worktree_cleanup` before sending `delete_worktree`. The server
+keeps the Git branch. Worktree removal can discard uncommitted changes.
+Use Interrupt to cancel the current turn.
 
 Delete permanently removes the selected session and all its descendants.
 Request confirmation with `y-or-n-p` before deleting the subtree.
@@ -275,7 +279,7 @@ cover all known IDs at the server limit.
 
 Root-list cursor pagination beyond 1,000,
 search, custom ordering, automatic remote-host setup, TRAMP-to-host inference,
-managed sandbox creation, advanced creation options, and `delete_worktree` are
+managed sandbox creation and advanced creation options are
 post-v1. Selecting an existing online remote host is supported. V1 still lists
 archived sessions.
 

@@ -3102,3 +3102,54 @@
       (should-not (assoc "host_id" payload))
       (should-not (assoc "workspace" payload))
       (should-not (assoc "git" payload)))))
+
+(ert-deftest omnigent-sessions-toggle-archive-worktree-cleanup ()
+  "Request cleanup only for newly archived worktrees when both options apply."
+  (dolist (case
+           '((t t t :json-false t)
+             (nil t t :json-false nil)
+             (t nil t :json-false nil)
+             (t t nil :json-false nil)
+             (t t t t nil)))
+    (pcase-let ((`(,random-worktree
+                   ,cleanup ,supported ,state ,delete)
+                 case))
+      (let ((omnigent-session-use-random-worktree random-worktree)
+            (omnigent-remove-worktree-if-archive cleanup)
+            writes)
+        (cl-letf (((symbol-function
+                    'omnigent-transport-list-child-sessions)
+                   (lambda (id callback &optional _after)
+                     (funcall callback
+                              200
+                              (if (equal id "root")
+                                  '((data . [((id . "child"))]))
+                                '((data . []))))))
+                  ((symbol-function 'omnigent-transport--request)
+                   (lambda (id method path callback &optional data)
+                     (cond
+                      ((equal path "/v1/info")
+                       (funcall callback
+                                200
+                                `((archive_worktree_cleanup
+                                   . ,supported))))
+                      ((equal method "GET")
+                       (funcall callback
+                                200
+                                `((archived . ,state)
+                                  (git_branch
+                                   .
+                                   ,(when (equal id "child")
+                                      "worktree-example")))))
+                      (t
+                       (push (cons
+                              id
+                              (alist-get "delete_worktree" data
+                                         nil
+                                         nil
+                                         #'equal))
+                             writes)
+                       (funcall callback 200 data))))))
+          (omnigent-sessions-toggle-archive
+           "root" (lambda (status _body) (should (= status 200))))
+          (should (equal writes `(("root") ("child" . ,delete)))))))))
