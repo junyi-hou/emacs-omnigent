@@ -198,9 +198,45 @@
                   (point-max))
         1))))
 
+(defun omnigent-integration--check-messaging-disconnect
+    (id buffer host)
+  "Check disconnect with an active conversation BUFFER and remote HOST.
+Use a pending REST request for session ID to check callback invalidation."
+  (let* ((stream
+          (buffer-local-value 'omnigent-conversation--stream buffer))
+         (sse (omnigent-stream-process stream))
+         (ws
+          (omnigent-integration--wait
+           (lambda ()
+             (when (omnigent-session-updates-connected
+                    omnigent-sessions-updates)
+               (omnigent-session-updates-websocket
+                omnigent-sessions-updates)))))
+         callback-called)
+    (should (process-live-p sse))
+    (should (websocket-openp ws))
+    (should (process-live-p host))
+    (let ((request
+           (omnigent-transport-get-session
+            id (lambda (_status _body) (setq callback-called t)))))
+      (unwind-protect
+          (progn
+            (should (buffer-live-p request))
+            (should-not callback-called)
+            (omnigent-disconnect)
+            (omnigent-integration--wait
+             (lambda ()
+               (and (not (buffer-live-p request))
+                    (not (websocket-openp ws))
+                    (not (process-live-p host)))))
+            (should-not callback-called)
+            (should-not (process-live-p sse))
+            (should-not (buffer-live-p buffer)))
+        (when (buffer-live-p request)
+          (kill-buffer request))))))
 
 (ert-deftest omnigent-integration-messaging ()
-  "Send messages, watch replies stream, and reopen the same session."
+  "Send messages, watch replies stream, reopen the session, and disconnect."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-run
@@ -208,6 +244,8 @@
    (let*
        ((omnigent-server-url
          (omnigent-integration-run-server-url run))
+        (process-environment
+         (omnigent-integration-run-environment run))
         (omnigent-auth-token-function nil)
         (omnigent-open-session-list-on-connect t)
         (prompt
@@ -241,6 +279,8 @@
              (let* ((id
                      (omnigent-integration--mock-session
                       run "Messaging journey"))
+                    (host
+                     (car (omnigent-integration-run-processes run)))
                     (buffer
                      (omnigent-integration--open-session-row id))
                     (history
@@ -260,11 +300,15 @@
                              (buffer-string))
                     (signal (car err) (cdr err))))
                  (kill-buffer buffer))
-               (with-current-buffer
-                   (omnigent-integration--open-session-row id)
-                 (omnigent-integration--check-messaging-history
-                  history)
-                 (should (string-suffix-p "> " (buffer-string))))))
-         (omnigent-disconnect))))))
+               (let ((reopened
+                      (omnigent-integration--open-session-row id)))
+                 (with-current-buffer reopened
+                   (omnigent-integration--check-messaging-history
+                    history)
+                   (should (string-suffix-p "> " (buffer-string))))
+                 (omnigent-integration--check-messaging-disconnect
+                  id reopened host))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
 
 ;;; omnigent-integration-messaging-test.el ends here
