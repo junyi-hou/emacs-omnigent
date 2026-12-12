@@ -143,5 +143,25 @@
     (should
      (equal (mapcar #'car requests) '("GET" "GET" "POST" "POST")))))
 
+(ert-deftest omnigent-workspace-search-encodes-literal-query ()
+  "Pass a literal query to the session content search endpoint."
+  (cl-letf
+      (((symbol-function 'omnigent-transport--request)
+        (lambda (id method path callback)
+          (should (equal id "session"))
+          (should (equal method "GET"))
+          (should
+           (equal
+            path
+            (concat
+             "/v1/sessions/session/resources/environments/default/"
+             "content-search?q=a%20%26%20b&case_sensitive=false&regex=false")))
+          (funcall callback 200 '((matches . []))))))
+    (omnigent-workspace-search
+     "session" "a & b"
+     (lambda (status body)
+       (should (equal status 200))
+       (should (equal body '((matches . []))))))))
+
 (provide 'omnigent-workspace-test)
 ;;; omnigent-workspace-test.el ends here

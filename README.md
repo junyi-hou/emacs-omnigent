@@ -121,6 +121,11 @@ Run `M-x omnigent-workspace-find-file` from a conversation, session row,
 or workspace preview to browse the session's files. Select a directory to
 list its contents, or enter a file path relative to the directory shown.
 
+With Consult installed, run `M-x omnigent-workspace-search-content` from a
+conversation or session row. Type text to search the workspace on the server.
+The minibuffer updates with matching paths and lines. Select a match to open
+a read-only copy at that line. The runner needs workspace access and ripgrep.
+
 ### Session Buffer
 
 Run `omnigent-session-list` to show or hide the session list.
