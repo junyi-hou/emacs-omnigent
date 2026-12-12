@@ -3,6 +3,26 @@
 (require 'cl-lib)
 (require 'omnigent)
 
+(ert-deftest omnigent-conversation-image-fallback ()
+  "Keep labels for assistant images that Emacs cannot display."
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'display-images-p)
+               (lambda (&rest _) t)))
+      (omnigent-conversation--insert-message-body
+       "response-image"
+       '((type . "message")
+         (role . "assistant")
+         (content
+          .
+          [((type . "input_image")
+            (image_url . "data:image/png;base64,invalid!"))
+           ((type . "output_image")
+            (filename . "remote.png")
+            (image_url . "https://example.invalid/remote.png"))]))))
+    (should (equal (buffer-string) "[Image]\n[remote.png]\n\n"))
+    (should-not
+     (text-property-not-all (point-min) (point-max) 'display nil))))
+
 (ert-deftest omnigent-conversation-title-tracks-stream-updates ()
   "Rename an open conversation when its title changes."
   (let ((omnigent-sessions--buffers nil)
