@@ -87,7 +87,7 @@
                                            "*omnigent-sessions*"))))
                (cl-letf (((symbol-function 'read-string)
                           (lambda (&rest _) project)))
-                 (funcall #'omnigent-session-create-project))
+                 (omnigent-session-create-project '(4)))
                (goto-char
                 (omnigent-integration--wait
                  (lambda ()
