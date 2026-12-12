@@ -110,19 +110,56 @@ Use START when Emacs reports a new window start during scrolling."
   "Hunks displayed in the current buffer pair.")
 (defvar-local omnigent-diff--side nil
   "Source side displayed in this pane.")
+(defvar-local omnigent-diff--comments nil
+  "Saved review comments displayed by this buffer pair.")
 (defvar-local omnigent--workspace-id nil
   "Session ID for the current diff buffer.")
+
+(declare-function omnigent-diff-add-comment "omnigent" (begin end))
+
+(defvar omnigent-diff-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
+    map)
+  "Keymap for reviewing side-by-side patches.")
 
 (define-derived-mode omnigent-diff-mode special-mode "Omnigent Diff"
   "Display one pane of a server patch."
   (setq truncate-lines t)
   (add-hook 'post-command-hook #'omnigent-diff--sync-peer nil t)
-  (add-hook 'window-scroll-functions #'omnigent-diff--scroll nil t))
+  (add-hook 'window-scroll-functions #'omnigent-diff--scroll nil t)
+  (add-hook 'window-configuration-change-hook #'omnigent-diff--resize
+            nil
+            t))
 
 (defun omnigent-diff--scroll (window start)
   "Synchronize the other pane after WINDOW scrolls."
   (when (eq window (selected-window))
     (omnigent-diff--sync-peer start)))
+
+(defun omnigent-diff--width (left right)
+  "Return the comment width shared by LEFT and RIGHT."
+  (apply #'min
+         (mapcar
+          (lambda (buffer)
+            (if-let* ((window (get-buffer-window buffer)))
+                (max 10 (1- (window-body-width window)))
+              36))
+          (list left right))))
+
+(defun omnigent-diff--resize ()
+  "Reflow the current review comments when a pane changes width."
+  (when (and omnigent-diff--comments
+             (get-buffer-window (current-buffer))
+             (buffer-live-p omnigent-diff--peer)
+             (get-buffer-window omnigent-diff--peer)
+             (not
+              (eql
+               omnigent-diff--comment-width
+               (omnigent-diff--width
+                (current-buffer) omnigent-diff--peer))))
+    (omnigent-diff--update-comments
+     (current-buffer) omnigent-diff--comments)))
 
 (defun omnigent-diff--parse (patch)
   "Read text hunks and source coordinates from unified PATCH."
@@ -264,13 +301,285 @@ Use START when Emacs reports a new window start during scrolling."
           'omnigent-diff-line
           number))))))
 
+(defvar-local omnigent-diff--editor-save nil
+  "Function that saves this comment editor's draft.")
+(defvar-local omnigent-diff--editor-pending nil
+  "Non-nil while the current comment draft is saving.")
+(defvar-local omnigent-diff--comment-width nil
+  "Width used to wrap review comments in the current diff.")
+
+(defun omnigent-diff--revision-from-anchor (anchor)
+  "Return the PR URL and revision pair recorded in ANCHOR."
+  (mapcar
+   (lambda (key) (alist-get key anchor)) '(pr_url base_sha head_sha)))
+
+(defun omnigent-diff--range (begin end)
+  "Return the path and anchor for the active region from BEGIN to END."
+  (unless (and omnigent-diff--revision (use-region-p) (< begin end))
+    (user-error
+     "Select lines in a full PR diff with known revisions"))
+  (let* ((file (get-text-property begin 'omnigent-diff-file))
+         (hunk (get-text-property begin 'omnigent-diff-hunk))
+         (first (get-text-property begin 'omnigent-diff-line))
+         (last (get-text-property (1- end) 'omnigent-diff-line)))
+    (unless (and file
+                 first last
+                 (save-excursion
+                   (goto-char begin)
+                   (let ((expected first)
+                         (valid t))
+                     (while (and valid (< (point) end))
+                       (unless (get-text-property
+                                (point) 'omnigent-diff-comment-row)
+                         (setq valid
+                               (and (eq
+                                     hunk
+                                     (get-text-property
+                                      (point) 'omnigent-diff-hunk))
+                                    (equal
+                                     expected
+                                     (get-text-property
+                                      (point) 'omnigent-diff-line))))
+                         (cl-incf expected))
+                       (forward-line 1))
+                     valid)))
+      (user-error
+       "Select contiguous source lines on one side of one hunk"))
+    (pcase-let ((`(,url ,base ,head) omnigent-diff--revision))
+      (cons
+       file
+       `((pr_url . ,url)
+         (base_sha . ,base)
+         (head_sha . ,head)
+         (side . ,omnigent-diff--side)
+         (line . ,last)
+         ,@
+         (unless (= first last)
+           `((start_line . ,first))))))))
+
+(defun omnigent-diff--comments-path (id)
+  "Return the session comments route for ID."
+  (omnigent-transport--session-path id "/comments"))
+
+(defun omnigent-diff--review-supported (callback)
+  "Call CALLBACK if the server advertises PR comment support."
+  (omnigent-transport-request
+   "GET" "/v1/info"
+   (lambda (status body)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (message "%s"
+                (omnigent-transport-error-message
+                 "Check PR comment support" status body)))
+      ((eq (alist-get 'comment_anchor_metadata body) t)
+       (funcall callback))
+      (t
+       (message
+        "This server does not support session PR comments"))))))
+
+(defun omnigent-diff--list-comments
+    (id url callback &optional cursor collected)
+  "Read saved comments for ID and URL, following CURSOR with COLLECTED results."
+  (omnigent-transport--request
+   id "GET"
+   (concat
+    (omnigent-diff--comments-path id) "?include_pr_comments=true"
+    (when cursor
+      (concat "&after=" (url-hexify-string cursor))))
+   (lambda (status body)
+     (if (omnigent-transport-success-p status)
+         (let ((comments (append (alist-get 'comments body) nil))
+               (next (alist-get 'next_cursor body)))
+           (setq collected
+                 (nconc
+                  collected
+                  (seq-filter
+                   (lambda (comment)
+                     (and (equal
+                           "draft"
+                           (alist-get 'status comment))
+                          (equal
+                           url
+                           (alist-get
+                            'pr_url
+                            (alist-get 'anchor_metadata comment)))))
+                   comments)))
+           (if (and (stringp next) (not (equal cursor next)))
+               (omnigent-diff--list-comments id url callback
+                                             next
+                                             collected)
+             (funcall callback collected)))
+       (message "%s"
+                (omnigent-transport-error-message
+                 "Read PR comments" status body))))))
+
+(defun omnigent-diff--same-anchor-p (expected actual)
+  "Return non-nil if EXPECTED and ACTUAL describe the same source range."
+  (seq-every-p
+   (lambda (key)
+     (equal (alist-get key expected) (alist-get key actual)))
+   '(pr_url base_sha head_sha side line start_line)))
+
+(defun omnigent-diff--save-comment (id file anchor body callback)
+  "Save BODY for session ID, FILE and ANCHOR, then call CALLBACK."
+  (omnigent-transport--request
+   id "POST" (omnigent-diff--comments-path id)
+   (lambda (status result)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (funcall callback
+                nil
+                (omnigent-transport-error-message
+                 "Save PR comment" status result)))
+      ((and (stringp (alist-get 'id result))
+            (equal id (alist-get 'conversation_id result))
+            (equal file (alist-get 'path result))
+            (omnigent-diff--same-anchor-p
+             anchor (alist-get 'anchor_metadata result)))
+       (funcall callback result nil))
+      (t
+       (funcall
+        callback
+        nil
+        "The server did not return the requested PR comment anchor")
+       (when-let* ((comment-id (alist-get 'id result)))
+         (omnigent-transport--request
+          id "DELETE"
+          (concat
+           (omnigent-diff--comments-path id)
+           "/"
+           (url-hexify-string comment-id))
+          (lambda (delete-status delete-body)
+            (unless (or (omnigent-transport-success-p delete-status)
+                        (eq 404 delete-status))
+              (message "%s"
+                       (omnigent-transport-error-message
+                        "Remove comment with incorrect anchor"
+                        delete-status
+                        delete-body)))))))))
+   `((path . ,file)
+     (body . ,body)
+     (start_index . 0)
+     (end_index . 0)
+     (anchor_metadata . ,anchor))))
+
+(defun omnigent-diff--matching-comments
+    (file side line revision comments)
+  "Return COMMENTS for FILE, SIDE, LINE and REVISION."
+  (seq-filter
+   (lambda (comment)
+     (let ((anchor (alist-get 'anchor_metadata comment)))
+       (and (equal file (alist-get 'path comment))
+            (equal side (alist-get 'side anchor))
+            (equal line (alist-get 'line anchor))
+            (equal
+             revision (omnigent-diff--revision-from-anchor anchor)))))
+   comments))
+
+(defun omnigent-diff--comment-lines (comments width)
+  "Return display rows for COMMENTS wrapped to WIDTH."
+  (with-temp-buffer
+    (let ((fill-column width))
+      (dolist (comment comments)
+        (let ((start (point)))
+          (insert "Review: " (string-trim (alist-get 'body comment)))
+          (fill-region start (point))
+          (goto-char (point-max))
+          (insert "\n"))))
+    (butlast (split-string (buffer-string) "\n" nil))))
+
+(defun omnigent-diff--insert-comments (left right file old new width)
+  "Insert paired review rows for FILE at OLD and NEW in LEFT and RIGHT.
+Wrap comment text to WIDTH columns."
+  (let ((lines
+         (seq-mapn (lambda (buffer number)
+                     (with-current-buffer buffer
+                       (when-let* ((comments
+                                    (and
+                                     number
+                                     (omnigent-diff--matching-comments
+                                      file
+                                      omnigent-diff--side
+                                      number
+                                      omnigent-diff--revision
+                                      omnigent-diff--comments))))
+                         (omnigent-diff--comment-lines
+                          comments width))))
+                   (list left right)
+                   (list old new))))
+    (while (or (car lines) (cadr lines))
+      (seq-mapn (lambda (buffer rows)
+                  (with-current-buffer buffer
+                    (let ((inhibit-read-only t))
+                      (insert
+                       (propertize (concat (car rows) "\n")
+                                   'face
+                                   'font-lock-comment-face
+                                   'omnigent-diff-comment-row
+                                   t)))))
+                (list left right)
+                lines)
+      (setq lines (mapcar #'cdr lines)))))
+
+(defun omnigent-diff--update-comments (buffer comments)
+  "Display COMMENTS in BUFFER and its peer, keeping the selected source line."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (and omnigent-diff--revision
+                 (buffer-live-p omnigent-diff--peer))
+        (let* ((file (get-text-property (point) 'omnigent-diff-file))
+               (line (get-text-property (point) 'omnigent-diff-line))
+               (peer omnigent-diff--peer)
+               (first
+                (if (equal omnigent-diff--side "LEFT")
+                    buffer
+                  peer))
+               (second
+                (if (eq first buffer)
+                    peer
+                  buffer))
+               (hunks omnigent-diff--hunks))
+          (dolist (pane (list first second))
+            (with-current-buffer pane
+              (setq omnigent-diff--comments comments)))
+          (omnigent-diff--render first second hunks)
+          (when line
+            (omnigent-diff--goto-line file line))
+          (when (eq buffer (window-buffer (selected-window)))
+            (omnigent-diff--sync-peer)))))))
+
+(defun omnigent-diff--goto-line (file line)
+  "Move point to source LINE in FILE in the current pane."
+  (let ((position (point-min)))
+    (while (and (< position (point-max))
+                (not
+                 (and (equal
+                       file
+                       (get-text-property
+                        position 'omnigent-diff-file))
+                      (equal
+                       line
+                       (get-text-property
+                        position 'omnigent-diff-line)))))
+      (setq position
+            (next-single-property-change position 'omnigent-diff-line
+                                         nil
+                                         (point-max))))
+    (when (< position (point-max))
+      (goto-char position)
+      t)))
+
 (defun omnigent-diff--render (left right hunks)
   "Draw aligned HUNKS into LEFT and RIGHT."
   (dolist (buffer (list left right))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer))))
-  (let (previous-file)
+  (let ((width (omnigent-diff--width left right))
+        previous-file)
+    (dolist (buffer (list left right))
+      (with-current-buffer buffer
+        (setq omnigent-diff--comment-width width)))
     (dolist (hunk hunks)
       (let* ((file (omnigent-diff--hunk-file hunk))
              (rows
@@ -292,6 +601,17 @@ Use START when Emacs reports a new window start during scrolling."
         (seq-mapn (lambda (before after)
                     (omnigent-diff--insert left file hunk old before)
                     (omnigent-diff--insert right file hunk new after)
+                    (when (or (buffer-local-value
+                               'omnigent-diff--comments left)
+                              (buffer-local-value
+                               'omnigent-diff--comments right))
+                      (omnigent-diff--insert-comments
+                       left right file
+                       (unless (eq (car before) 'padding)
+                         old)
+                       (unless (eq (car after) 'padding)
+                         new)
+                       width))
                     (unless (eq (car before) 'padding)
                       (cl-incf old))
                     (unless (eq (car after) 'padding)
@@ -382,6 +702,23 @@ Use START when Emacs reports a new window start during scrolling."
             (set-window-point window 1)
             (set-window-start window 1))
           (select-window right-window)
+          (when revision
+            (omnigent-diff--review-supported
+             (lambda ()
+               (omnigent-diff--list-comments
+                id (car revision)
+                (lambda (comments)
+                  (when (buffer-live-p right)
+                    (omnigent-diff--update-comments
+                     right
+                     (seq-uniq
+                      (append
+                       (buffer-local-value
+                        'omnigent-diff--comments right)
+                       comments)
+                      (lambda (a b)
+                        (equal
+                         (alist-get 'id a) (alist-get 'id b)))))))))))
           right)))))
 
 (defun omnigent--diff-result
@@ -478,8 +815,9 @@ With a double prefix, compare a selected base commit to the PR head."
              :key (lambda (pr) (alist-get 'url pr))
              :test #'equal)))
       (request
-       (route query action callback)
-       "Read ROUTE with QUERY for ACTION and pass the result to CALLBACK."
+       (route query action callback &optional fallback)
+       "Read ROUTE with QUERY for ACTION and pass the result to CALLBACK.
+Call FALLBACK if the request fails."
        (when (linked-p)
          (omnigent-transport--request
           id "GET"
@@ -496,9 +834,11 @@ With a double prefix, compare a selected base commit to the PR head."
               (unless (and (omnigent-transport-success-p status)
                            (listp body)
                            (funcall callback status body))
-                (message "%s"
-                         (omnigent-transport-error-message
-                          action status body))))))))
+                (if fallback
+                    (funcall fallback)
+                  (message "%s"
+                           (omnigent-transport-error-message
+                            action status body)))))))))
       (show-diff
        (route query target action)
        "Read the patch at ROUTE and QUERY for ACTION and display TARGET."
@@ -554,7 +894,30 @@ With a double prefix, compare a selected base commit to the PR head."
                           "Fetch commit diff")))
                      t))))
               t)))
-       (show-diff "/diff" nil url "Fetch PR diff")))))
+       (let ((show-unpinned
+              (lambda ()
+                (show-diff "/diff" nil url "Fetch PR diff"))))
+         (request
+          "" nil "Fetch PR revisions"
+          (lambda (_status body)
+            (let* ((pr (alist-get 'pr body))
+                   (base (alist-get 'base_sha pr))
+                   (head (alist-get 'head_sha pr)))
+              (if (and (stringp base)
+                       (not (string-empty-p base))
+                       (stringp head)
+                       (not (string-empty-p head)))
+                  (show-diff
+                   "/diff"
+                   (concat
+                    "&base_sha="
+                    (url-hexify-string base)
+                    "&head_sha="
+                    (url-hexify-string head))
+                   url "Fetch PR diff")
+                (funcall show-unpinned)))
+            t)
+          show-unpinned))))))
 
 (defun omnigent-diff--workspace (id)
   "Fetch the workspace diff for session ID and display it in a buffer."

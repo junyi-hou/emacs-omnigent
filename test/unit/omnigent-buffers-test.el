@@ -2990,19 +2990,22 @@ ls -la
               (((symbol-function 'omnigent-transport--request)
                 (lambda (id method path callback &optional _)
                   (should (equal (list id method) '("items" "GET")))
-                  (should
-                   (equal
-                    path
-                    (concat
-                     "/v1/sessions/items/resources/github/diff?pr_url="
-                     (url-hexify-string url))))
-                  (funcall callback 200 '((patch . "PR patch")))))
+                  (let ((query (concat "?pr_url=" (url-hexify-string url))))
+                    (cond
+                     ((equal path (concat "/v1/sessions/items/resources/github" query))
+                      (funcall callback 200 '((pr (base_sha . "base") (head_sha . "head")))))
+                     (t
+                      (should
+                       (equal path (concat "/v1/sessions/items/resources/github/diff"
+                                           query "&base_sha=base&head_sha=head")))
+                      (funcall callback 200 '((patch . "PR patch")
+                                              (base_sha . "base") (head_sha . "head"))))))))
                ((symbol-function 'omnigent--diff-result)
-                (lambda (id target status patch)
-                  (setq displayed (list id target status patch)))))
+                (lambda (id target status patch revision)
+                  (setq displayed (list id target status patch revision)))))
             (call-interactively (key-binding (kbd "d")))
             (should
-             (equal displayed (list "items" url 200 "PR patch")))))
+             (equal displayed (list "items" url 200 "PR patch" (list url "base" "head"))))))
       (kill-buffer "*omnigent-sessions*"))))
 
 (ert-deftest omnigent-removal-freezes-draft-and-rejects-late-prs ()
