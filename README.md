@@ -339,6 +339,10 @@ Emacs downloads it through the session API and opens a read-only local copy.
 The preview keeps the session and the relative path for attaching the file
 or selected lines.
 
+Run `M-x omnigent-workspace-find-file` from a conversation, session row,
+or workspace preview to browse the session's files. Select a directory to
+list its contents, or enter a file path relative to the directory shown.
+
 From a regular remote file buffer, `omnigent-attach-file-to-session` checks
 whether the file path starts with a session's mapped workspace directory,
 including its TRAMP prefix. It compares the path text without resolving

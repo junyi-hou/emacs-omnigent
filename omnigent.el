@@ -5262,6 +5262,76 @@ With a double prefix, compare a selected base commit to the PR head."
         (omnigent-session--session-id-at-point))
       (user-error "No session at point")))
 
+;;;###autoload
+(defun omnigent-workspace-find-file (&optional session-id)
+  "Browse and open a read-only file from SESSION-ID through its workspace API.
+With no SESSION-ID, use the conversation, session row, or preview at point.
+Select a directory to browse it, or enter a path relative to the shown directory."
+  (interactive)
+  (let ((preview omnigent--workspace-file-source))
+    (when (and (not session-id)
+               preview
+               (/= (car preview) omnigent-transport--generation))
+      (user-error
+       "Workspace preview belongs to a previous connection"))
+    (omnigent--workspace-read-filename
+     (or session-id
+         (nth 1 preview)
+         (omnigent-workspace--session-at-point))
+     "")))
+
+(defun omnigent--workspace-read-filename (session-id directory)
+  "Prompt for a file in DIRECTORY of SESSION-ID after retrieving its entries."
+  (let ((source (current-buffer))
+        (generation omnigent-transport--generation))
+    (omnigent-workspace-list-directory
+     session-id directory
+     (lambda (status entries)
+       (when (and (buffer-live-p source)
+                  (= generation omnigent-transport--generation))
+         (if (not (omnigent-transport-success-p status))
+             (message "%s"
+                      (omnigent-transport-error-message
+                       "List workspace directory" status entries))
+           (with-current-buffer source
+             (omnigent--workspace-choose-file
+              session-id directory entries))))))))
+
+(defun omnigent--workspace-choose-file (session-id directory entries)
+  "Select a file or directory from ENTRIES in DIRECTORY of SESSION-ID."
+  (let* ((prefix
+          (if (string-empty-p directory)
+              ""
+            (file-name-as-directory directory)))
+         (names
+          (mapcar
+           (lambda (entry)
+             (let ((name (alist-get 'name entry)))
+               (if (equal (alist-get 'type entry) "directory")
+                   (file-name-as-directory name)
+                 name)))
+           entries))
+         (choice
+          (completing-read
+           (format "Workspace file /%s: " prefix)
+           (if (string-empty-p prefix)
+               names
+             (cons "../" names)))))
+    (cond
+     ((string-empty-p choice)
+      nil)
+     ((and (equal choice "../") (not (string-empty-p prefix)))
+      (omnigent--workspace-read-filename
+       session-id
+       (directory-file-name (or (file-name-directory directory) ""))))
+     (t
+      (omnigent-workspace--check-path choice)
+      (let ((path (concat prefix choice)))
+        (if (directory-name-p choice)
+            (omnigent--workspace-read-filename
+             session-id (directory-file-name path))
+          (omnigent--workspace-open-file session-id path)))))))
+
 (defun omnigent-workspace-diff ()
   "Show the workspace patch for the current session."
   (interactive)

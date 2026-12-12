@@ -277,6 +277,33 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(ert-deftest omnigent-workspace-find-file-browses-and-opens ()
+  "List the root and selected directory before opening the selected file."
+  (let ((choices '("src/" "file.txt"))
+        directories
+        opened)
+    (cl-letf (((symbol-function 'omnigent-workspace-list-directory)
+               (lambda (id path callback)
+                 (push (list id path) directories)
+                 (funcall callback
+                          200
+                          (if (string-empty-p path)
+                              '(((name . "src") (type . "directory")))
+                            '(((name . "file.txt")
+                               (type . "file")))))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt candidates &rest _)
+                 (let ((choice (pop choices)))
+                   (should (member choice candidates))
+                   choice)))
+              ((symbol-function 'omnigent--workspace-open-file)
+               (lambda (&rest args) (setq opened args))))
+      (omnigent-workspace-find-file "session"))
+    (should
+     (equal
+      (nreverse directories) '(("session" "") ("session" "src"))))
+    (should (equal opened '("session" "src/file.txt")))))
+
 (provide 'omnigent-test)
 
 (ert-deftest omnigent-host-login-retries-after-interactive-login ()
