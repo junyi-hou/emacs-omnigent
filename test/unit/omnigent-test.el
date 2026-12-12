@@ -423,3 +423,134 @@
                (lambda (id title) (setq opened (list id title)))))
       (omnigent-session-search)
       (should (equal opened '("child" "Review"))))))
+
+(ert-deftest omnigent-rewind-keeps-fork-attachments-in-message-content
+    ()
+  "Send a fork-owned attachment reference with the edited rewind prompt."
+  (let* ((attachment
+          '((type . "input_image")
+            (file_id . "file_fork")
+            (filename . "diagram.png")))
+         (event
+          (omnigent-transport--user-message-event
+           "Edited prompt" nil (list attachment)))
+         (content
+          (alist-get
+           "content" (alist-get "data" event nil nil #'equal)
+           nil nil #'equal)))
+    (should
+     (equal
+      (aref content 0)
+      '(("type" . "input_text") ("text" . "Edited prompt"))))
+    (should (equal (aref content 1) attachment))))
+
+(ert-deftest omnigent-rewind-opens-fork-before-deleting-source ()
+  "Keep the window and title and delete only the old session without Git cleanup."
+  (let ((source (generate-new-buffer " *rewind source*"))
+        (target (generate-new-buffer " *rewind target*"))
+        delete-path
+        refreshed)
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer source)
+          (insert "/rewind")
+          (setq-local omnigent-conversation--prompt-start
+                      (copy-marker (point-min)))
+          (with-current-buffer target
+            (setq-local omnigent-conversation--prompt-start
+                        (copy-marker (point-min))))
+          (cl-letf
+              (((symbol-function 'omnigent--conversation-buffer)
+                (lambda (id title)
+                  (should (equal id "conv_fork"))
+                  (should (equal title "Original name"))
+                  target))
+               ((symbol-function 'omnigent-transport--request)
+                (lambda (id method path callback &rest args)
+                  (should (equal id "conv_source"))
+                  (should-not args)
+                  (should (eq (window-buffer) target))
+                  (if (equal method "GET")
+                      (progn
+                        (should
+                         (member
+                          path
+                          '("/v1/sessions/conv_source/child_sessions?limit=1"
+                            "/v1/sessions/conv_source/side_chats?limit=1")))
+                        (funcall callback
+                                 200
+                                 '((data . [])
+                                   (has_more . :json-false))))
+                    (should (equal method "DELETE"))
+                    (setq delete-path path)
+                    (funcall callback 200 nil))))
+               ((symbol-function 'omnigent-session-refresh)
+                (lambda () (setq refreshed t))))
+            (omnigent--conversation-rewind-result
+             source
+             (selected-window)
+             "/rewind"
+             "conv_source"
+             "Original name"
+             200
+             '((session_id . "conv_fork")
+               (prompt . "Earlier prompt")
+               (attachments
+                .
+                [((type . "input_file")
+                  (file_id . "file_fork")
+                  (filename . "brief.pdf"))]))))
+          (should (eq (window-buffer) target))
+          (should-not (buffer-live-p source))
+          (should (equal delete-path "/v1/sessions/conv_source"))
+          (should refreshed)
+          (with-current-buffer target
+            (should
+             (string-prefix-p "Earlier prompt" (buffer-string)))
+            (should
+             (equal
+              (alist-get
+               'file_id (car (omnigent--attachment-paths)))
+              "file_fork"))))
+      (when (buffer-live-p source)
+        (kill-buffer source))
+      (when (buffer-live-p target)
+        (kill-buffer target)))))
+
+(ert-deftest omnigent-rewind-unsupported-harness-preserves-draft ()
+  "Reject a rewind in a Codex session before any network request."
+  (with-temp-buffer
+    (insert "/rewind")
+    (setq-local omnigent-conversation-header-data
+                '((harness . "codex-native")))
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (&rest _) (ert-fail "Unexpected request"))))
+      (should-error
+       (omnigent--conversation-dispatch "/rewind")
+       :type 'user-error)
+      (should (equal (buffer-string) "/rewind")))))
+
+
+(ert-deftest omnigent-rewind-preserves-source-with-child-sessions ()
+  "Keep the original session when the server would delete a child with it."
+  (with-temp-buffer
+    (let (requests)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (_id method path callback &rest _)
+                   (push (cons method path) requests)
+                   (should (equal method "GET"))
+                   (funcall callback
+                            200
+                            '((data . [((id . "conv_child"))])
+                              (has_more . :json-false))))))
+        (omnigent--conversation-rewind-delete-source
+         (current-buffer)
+         "conv_source"
+         "/rewind"
+         '("/child_sessions" "/side_chats"))
+        (should
+         (equal
+          requests
+          '(("GET"
+             .
+             "/v1/sessions/conv_source/child_sessions?limit=1"))))))))

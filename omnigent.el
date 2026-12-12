@@ -312,9 +312,15 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
   (when (equal name "session.title")
     (omnigent--conversation-title (alist-get 'title data))))
 
+(defvar-local omnigent--conversation-rewind-pending nil
+  "Non-nil while this client is processing a rewind in the current session.")
+
 (defun omnigent--conversation-superseded-event (name data)
   "Open the new conversation from SSE event NAME and DATA."
   (when (and (equal name "session.superseded")
+             (not
+              (and omnigent--conversation-rewind-pending
+                   (equal (alist-get 'reason data) "rewind")))
              (equal
               (alist-get 'conversation_id data)
               omnigent-conversation-session-id)
@@ -2487,7 +2493,7 @@ AFTER is the cursor used for the current page."
            (point-max))))))
 
 (defun omnigent--attachment-paths ()
-  "Return the file paths in the composer attachment block."
+  "Return workspace paths and stored attachment blocks from the composer."
   (when-let* ((bounds (omnigent--attachment-bounds)))
     (let ((pos (car bounds))
           paths)
@@ -2499,7 +2505,10 @@ AFTER is the cursor used for the current page."
                  pos 'omnigent-attachment-path
                  nil (cdr bounds))))
           (when path
-            (push (buffer-substring-no-properties pos end) paths))
+            (push (if (eq path t)
+                      (buffer-substring-no-properties pos end)
+                    path)
+                  paths))
           (setq pos end)))
       (nreverse paths))))
 
@@ -2551,7 +2560,7 @@ Construct the path without checking it on the runner."
                       (current-buffer) path))))
 
 (defun omnigent--attachment-set (paths)
-  "Replace the composer attachment block with PATHS."
+  "Replace the composer attachments with workspace paths or blocks in PATHS."
   (let ((bounds (omnigent--attachment-bounds)))
     (save-excursion
       (when bounds
@@ -2565,15 +2574,20 @@ Construct the path without checking it on the runner."
               (unless first
                 (insert ", "))
               (setq first nil)
-              (insert-text-button path
-                                  'action
-                                  #'omnigent--attachment-open
-                                  'follow-link
-                                  t
-                                  'omnigent-attachment-path
-                                  t
-                                  'rear-nonsticky
-                                  t)))
+              (if (stringp path)
+                  (insert-text-button path
+                                      'action
+                                      #'omnigent--attachment-open
+                                      'follow-link
+                                      t
+                                      'omnigent-attachment-path
+                                      t
+                                      'rear-nonsticky
+                                      t)
+                (insert
+                 (propertize (alist-get 'filename path)
+                             'omnigent-attachment-path
+                             path)))))
           (insert "]")
           (add-text-properties
            start
@@ -2647,8 +2661,15 @@ Construct the path without checking it on the runner."
                    nil omnigent-conversation--prompt-start)
                   omnigent-conversation--prompt-start))
              (name (buffer-substring-no-properties start end))
-             (paths (omnigent--attachment-paths)))
-        (omnigent--attachment-set (delete name paths))))
+             (paths (omnigent--attachment-paths))
+             (attachment
+              (get-text-property start 'omnigent-attachment-path)))
+        (omnigent--attachment-set
+         (delete
+          (if (eq attachment t)
+              name
+            attachment)
+          paths))))
      (t
       (backward-delete-char-untabify arg)))))
 
@@ -2829,6 +2850,10 @@ DRAFT is the bare slash command to clear after a successful request."
                 ("/compact" . "Compact the session context.")
                 ("/btw" . "[question] Open a private side chat.")
                 ("/side" . "[question] Open a private side chat."))
+              (when (omnigent--conversation-rewind-harness-p)
+                '(("/rewind"
+                   .
+                   "Select a prompt to edit and resend.")))
               (when (omnigent-conversation--goal-supported-p)
                 '(("/goal"
                    .
@@ -3237,8 +3262,9 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
        (omnigent-conversation--notify-input-change)
        (signal (car err) (cdr err))))))
 
-(defun omnigent--conversation-message (text &optional verbatim)
-  "Submit TEXT as a user message.
+(defun omnigent--conversation-message
+    (text &optional verbatim attachments)
+  "Submit TEXT and ATTACHMENTS as a user message.
 Add a tool hint for session mentions unless VERBATIM is non-nil."
   (let ((omnigent--conversation-submitted-draft
          omnigent--conversation-submitted-draft))
@@ -3262,7 +3288,8 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
       text
       (and omnigent-conversation--managed
            (not omnigent--conversation-side-chat-p)
-           (not omnigent-conversation--has-user-input))))))
+           (not omnigent-conversation--has-user-input))
+      attachments))))
 
 (defun omnigent--conversation-skills-result
     (buffer text name args status body)
@@ -3415,6 +3442,326 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
   (omnigent--conversation-validate-command text t)
   (omnigent-conversation-clear))
 
+(defun omnigent--conversation-rewind-harness-p ()
+  "Return non-nil for a Claude session that can use rewind."
+  (and (not omnigent--conversation-side-chat-p)
+       (member
+        (alist-get 'harness omnigent-conversation-header-data)
+        '("claude-sdk" "claude-native"))))
+
+(defun omnigent--conversation-rewind-choice (item number)
+  "Return the numbered completion choice for a rewindable ITEM, or nil."
+  (when (and (equal (alist-get 'type item) "message")
+             (equal (alist-get 'role item) "user")
+             (not (eq (alist-get 'is_meta item) t))
+             (stringp (alist-get 'id item)))
+    (let* ((content (append (alist-get 'content item) nil))
+           (text
+            (mapconcat (lambda (part) (or (alist-get 'text part) ""))
+                       (seq-filter
+                        (lambda (part)
+                          (equal (alist-get 'type part) "input_text"))
+                        content)
+                       " ")))
+      (cons
+       (format "%d. %s"
+               number
+               (if (string-blank-p text)
+                   "(Attachments)"
+                 (string-trim
+                  (replace-regexp-in-string
+                   "[[:space:]]+" " " text))))
+       (alist-get 'id item)))))
+
+(defun omnigent--conversation-rewind-request
+    (source window draft id cursor choices)
+  "Read a page of prompts from ID, after CURSOR, and add them to CHOICES.
+SOURCE owns the request, WINDOW shows the replacement, and DRAFT is the command."
+  (omnigent-transport--request
+   id "GET"
+   (omnigent-transport--session-path
+    id
+    (concat
+     "/items?type=message&order=desc&limit=100"
+     (when cursor
+       (concat "&after=" (url-hexify-string cursor)))))
+   (lambda (status body)
+     (when (buffer-live-p source)
+       (with-current-buffer source
+         (let ((continued nil)
+               (next (and (listp body) (alist-get 'last_id body))))
+           (unwind-protect
+               (cond
+                ((or omnigent-conversation--invalid
+                     (not
+                      (equal id omnigent-conversation-session-id))))
+                ((not (omnigent-transport-success-p status))
+                 (message "%s"
+                          (omnigent-transport-error-message
+                           "Read rewind prompts" status body)))
+                ((not
+                  (and (listp body)
+                       (vectorp (alist-get 'data body))
+                       (memq
+                        (alist-get 'has_more body) '(t :json-false))))
+                 (message "Invalid rewind prompt page"))
+                (t
+                 (let ((number (length choices))
+                       page)
+                   (seq-doseq (item (alist-get 'data body))
+                     (when-let*
+                         ((choice
+                           (omnigent--conversation-rewind-choice
+                            item (1+ number))))
+                       (push choice page)
+                       (cl-incf number)))
+                   (setq choices (nconc choices (nreverse page))))
+                 (if (eq (alist-get 'has_more body) t)
+                     (if (and (stringp next)
+                              (not (string-empty-p next))
+                              (not (equal next cursor)))
+                         (progn
+                           (omnigent--conversation-rewind-request
+                            source window draft id next choices)
+                           (setq continued t))
+                       (message "Invalid rewind prompt cursor"))
+                   (when choices
+                     (let* ((generation
+                             omnigent-transport--generation)
+                            (selected
+                             (condition-case nil
+                                 (completing-read
+                                  "Rewind to prompt: " choices
+                                  nil t)
+                               (quit
+                                nil)))
+                            (item-id (cdr (assoc selected choices))))
+                       (when (and item-id
+                                  (= generation
+                                     omnigent-transport--generation)
+                                  (buffer-live-p source)
+                                  (not
+                                   (buffer-local-value
+                                    'omnigent-conversation--invalid
+                                    source)))
+                         (let
+                             ((title
+                               (or
+                                (alist-get
+                                 'title (omnigent-sessions-row id))
+                                (alist-get
+                                 'title
+                                 omnigent-conversation--workspace-context))))
+                           (omnigent-transport--request
+                            id "POST"
+                            (omnigent-transport--session-path
+                             id "/rewind")
+                            (apply-partially
+                             #'omnigent--conversation-rewind-result
+                             source window draft id title)
+                            `(("item_id" . ,item-id)))
+                           (setq continued t)))))
+                   (unless choices
+                     (message
+                      "This session has no prompts to rewind to")))))
+             (unless continued
+               (when (buffer-live-p source)
+                 (with-current-buffer source
+                   (setq
+                    omnigent--conversation-rewind-pending nil
+                    omnigent-conversation--sending nil)))))))))))
+
+(defun omnigent--conversation-rewind-attachments
+    (id attachments done &optional result)
+  "Resolve ATTACHMENTS for session ID and call DONE with the resulting blocks.
+RESULT contains the blocks already resolved, in reverse order."
+  (if-let* ((attachment (car attachments)))
+      (let* ((filename (alist-get 'filename attachment))
+             (type (alist-get 'type attachment))
+             (uri
+              (or (alist-get 'image_url attachment)
+                  (alist-get 'file_data attachment)))
+             (file-id (alist-get 'file_id attachment))
+             (resume
+              (lambda (uploaded)
+                (if (and (stringp uploaded)
+                         (stringp filename)
+                         (member type '("input_image" "input_file")))
+                    (push `((type . ,type)
+                            (file_id . ,uploaded)
+                            (filename . ,filename))
+                          result)
+                  (message "Could not restore rewind attachment %s"
+                           filename))
+                (omnigent--conversation-rewind-attachments
+                 id (cdr attachments) done
+                 result))))
+        (if (and (not file-id) (stringp uri) (stringp filename))
+            (condition-case nil
+                (omnigent-transport-upload-inline-attachment
+                 id filename uri
+                 (lambda (status body)
+                   (funcall resume
+                            (and (omnigent-transport-success-p status)
+                                 (alist-get 'id body)))))
+              (error
+               (funcall resume nil)))
+          (funcall resume file-id)))
+    (funcall done (nreverse result))))
+
+(defun omnigent--conversation-rewind-open
+    (source window draft id title target prompt attachments)
+  "Open TARGET with TITLE, PROMPT and ATTACHMENTS in WINDOW and delete ID.
+SOURCE holds the original DRAFT."
+  (let ((buffer (omnigent--conversation-buffer target title)))
+    (with-current-buffer buffer
+      (when (= omnigent-conversation--prompt-start (point-max))
+        (let ((inhibit-read-only t))
+          (goto-char (point-max))
+          (insert prompt)
+          (omnigent--attachment-set attachments))))
+    (when (and (window-live-p window)
+               (eq (window-buffer window) source))
+      (set-window-buffer window buffer))
+    (omnigent--conversation-rewind-delete-source
+     source id draft '("/child_sessions" "/side_chats"))))
+
+(defun omnigent--conversation-rewind-delete-source
+    (source id draft checks)
+  "Delete ID after CHECKS confirm it has no child or side chats.
+Keep SOURCE available if its DRAFT has changed."
+  (if-let* ((path (car checks)))
+      (omnigent-transport--request
+       id
+       "GET"
+       (omnigent-transport--session-path id (concat path "?limit=1"))
+       (lambda (status body)
+         (let ((rows (and (listp body) (alist-get 'data body))))
+           (if (and (omnigent-transport-success-p status)
+                    (vectorp rows)
+                    (= (length rows) 0)
+                    (eq (alist-get 'has_more body) :json-false))
+               (omnigent--conversation-rewind-delete-source
+                source id draft (cdr checks))
+             (message
+              "Rewind kept the original session because it has or may have related chats")))))
+    ;; DELETE without delete_branch preserves the shared worktree.
+    (omnigent-transport-delete-session
+     id
+     (lambda (status body)
+       (if (omnigent-transport-success-p status)
+           (progn
+             (when (buffer-live-p source)
+               (with-current-buffer source
+                 (if (equal
+                      draft
+                      (buffer-substring-no-properties
+                       omnigent-conversation--prompt-start
+                       (point-max)))
+                     (kill-buffer source)
+                   (setq buffer-read-only t))))
+             (omnigent-session-refresh))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   "Delete original session" status body)))))))
+
+(defun omnigent--conversation-rewind-result
+    (source window draft id title status body)
+  "Use rewind response STATUS and BODY for ID to replace SOURCE in WINDOW.
+DRAFT is the original composer command.  The server copies TITLE to the fork."
+  (when (buffer-live-p source)
+    (with-current-buffer source
+      (let ((target (and (listp body) (alist-get 'session_id body)))
+            (prompt (and (listp body) (alist-get 'prompt body)))
+            (attachments
+             (and (listp body) (alist-get 'attachments body))))
+        (if (and (not omnigent-conversation--invalid)
+                 (omnigent-transport-success-p status)
+                 (stringp target)
+                 (not (string-empty-p target))
+                 (not (equal id target))
+                 (stringp prompt)
+                 (or (null attachments) (vectorp attachments)))
+            (progn
+              (when (eq (alist-get 'attachments_incomplete body) t)
+                (message
+                 "Some rewind attachments could not be restored"))
+              (omnigent--conversation-rewind-attachments
+               target (append attachments nil)
+               (lambda (blocks)
+                 (when (buffer-live-p source)
+                   (with-current-buffer source
+                     (setq
+                      omnigent--conversation-rewind-pending nil
+                      omnigent-conversation--sending nil)
+                     (unless omnigent-conversation--invalid
+                       (omnigent--conversation-rewind-open
+                        source
+                        window
+                        draft
+                        id
+                        title
+                        target
+                        prompt
+                        blocks)))))))
+          (setq
+           omnigent--conversation-rewind-pending nil
+           omnigent-conversation--sending nil)
+          (unless omnigent-conversation--invalid
+            (message "%s"
+                     (if (omnigent-transport-success-p status)
+                         "Invalid rewind response"
+                       (omnigent-transport-error-message
+                        "Rewind" status body)))))))))
+
+(defun omnigent--conversation-rewind-command (text)
+  "Rewind to a selected Claude prompt when the server supports command TEXT."
+  (omnigent--conversation-validate-command text t)
+  (unless (omnigent--conversation-rewind-harness-p)
+    (user-error "/rewind is available only in Claude sessions"))
+  (when (omnigent-conversation--write-blocked-p)
+    (user-error "This session is unavailable for writes"))
+  (let ((source (current-buffer))
+        (window (selected-window))
+        (id omnigent-conversation-session-id))
+    (setq
+     omnigent--conversation-rewind-pending t
+     omnigent-conversation--sending t)
+    (message "Loading rewind prompts…")
+    (condition-case err
+        (omnigent-transport-request
+         "GET" "/v1/info"
+         (lambda (status body)
+           (when (buffer-live-p source)
+             (with-current-buffer source
+               (condition-case failure
+                   (if (and (not omnigent-conversation--invalid)
+                            (omnigent-transport-success-p status)
+                            (listp body)
+                            (eq (alist-get 'session_rewind body) t))
+                       (omnigent--conversation-rewind-request
+                        source window text id nil nil)
+                     (setq
+                      omnigent--conversation-rewind-pending nil
+                      omnigent-conversation--sending nil)
+                     (unless omnigent-conversation--invalid
+                       (message
+                        "%s"
+                        (if (omnigent-transport-success-p status)
+                            "This server does not support /rewind"
+                          (omnigent-transport-error-message
+                           "Check rewind support" status body)))))
+                 (error
+                  (setq
+                   omnigent--conversation-rewind-pending nil
+                   omnigent-conversation--sending nil)
+                  (message "%s" (error-message-string failure))))))))
+      (error
+       (setq
+        omnigent--conversation-rewind-pending nil
+        omnigent-conversation--sending nil)
+       (signal (car err) (cdr err))))))
+
 (defun omnigent--conversation-compact-command (text)
   "Compact the session for command TEXT."
   (omnigent--conversation-validate-command text t)
@@ -3494,6 +3841,7 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
     ("effort" . ,#'omnigent--conversation-effort-command)
     ("new" . ,#'omnigent--conversation-new-command)
     ("clear" . ,#'omnigent--conversation-clear-command)
+    ("rewind" . ,#'omnigent--conversation-rewind-command)
     ("compact" . ,#'omnigent--conversation-compact-command)
     ("context" . ,#'omnigent--conversation-unsupported-command)
     ("mcp" . ,#'omnigent--conversation-unsupported-command)
@@ -3554,13 +3902,21 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
                 (if (and (stringp harness)
                          (string-match-p "codex" harness))
                     "Attached file"
-                  "Attached")))
-          (omnigent--conversation-message
-           (concat
-            (mapconcat
-             (lambda (path) (format "[%s: %s]" label path)) paths
-             "\n")
-            "\n\n" prompt)))
+                  "Attached"))
+               (workspace-paths (seq-filter #'stringp paths)))
+          (omnigent--conversation-message (if workspace-paths
+                                              (concat
+                                               (mapconcat
+                                                (lambda (path)
+                                                  (format "[%s: %s]"
+                                                          label path))
+                                                workspace-paths
+                                                "\n")
+                                               "\n\n" prompt)
+                                            prompt)
+                                          nil
+                                          (seq-remove
+                                           #'stringp paths)))
       (omnigent--conversation-dispatch text))))
 
 (defun omnigent-conversation-send ()
