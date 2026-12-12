@@ -14,6 +14,11 @@
 (require 'transient)
 (require 'omnigent-options)
 
+(declare-function consult--read "consult" (table &rest options))
+(declare-function consult--lookup-member "consult"
+                  (selected candidates &rest ignored))
+(defvar consult-async-split-style)
+
 (declare-function corfu-mode "corfu" (&optional arg))
 (require 'omnigent-transport)
 (require 'omnigent-sessions)
@@ -5261,6 +5266,118 @@ With a double prefix, compare a selected base commit to the PR head."
           omnigent-conversation-session-id
         (omnigent-session--session-id-at-point))
       (user-error "No session at point")))
+
+(defun omnigent--workspace-search-result (sink status body)
+  "Show matches or report an error from STATUS and BODY using SINK."
+  (let* ((matches (and (listp body) (alist-get 'matches body)))
+         (warning (and (listp body) (alist-get 'warning body))))
+    (cond
+     ((not (omnigent-transport-success-p status))
+      (message "%s"
+               (omnigent-transport-error-message
+                "Search workspace" status body)))
+     ((and (listp body) (alist-get 'error body))
+      (message "%s"
+               (omnigent-transport-error-message
+                "Search workspace" nil body)))
+     ((not (vectorp matches))
+      (message "Search workspace: invalid search response"))
+     (t
+      (let (candidates)
+        (seq-doseq (match matches)
+          (when (listp match)
+            (let ((path (alist-get 'path match))
+                  (line (alist-get 'line match))
+                  (text (alist-get 'text match)))
+              (when (and (stringp path)
+                         (integerp line)
+                         (> line 0)
+                         (stringp text))
+                (push (propertize (format "%s:%d: %s" path line text)
+                                  'omnigent-match
+                                  (cons path line))
+                      candidates)))))
+        (when candidates
+          (funcall sink (nreverse candidates)))
+        (cond
+         ((and (stringp warning) (not (string-empty-p warning)))
+          (message "Search workspace: %s" warning))
+         ((eq (alist-get 'truncated body) t)
+          (message
+           "Search workspace: partial results. Refine the query."))
+         ((not candidates)
+          (message "Search workspace: no matches"))))))))
+
+(defun omnigent--workspace-search-source (session-id sink)
+  "Return a Consult source that sends SESSION-ID search results to SINK."
+  (let ((generation omnigent-transport--generation)
+        (revision 0)
+        query
+        timer)
+    (lambda (action)
+      (pcase action
+        ((pred stringp)
+         (unless (equal action query)
+           (setq query action)
+           (cl-incf revision)
+           (when timer
+             (cancel-timer timer))
+           (funcall sink 'flush)
+           (setq timer
+                 (when (and (not (string-blank-p action))
+                            (<= (length action) 4096))
+                   (let ((request-revision revision))
+                     (run-at-time
+                      0.25 nil
+                      (lambda ()
+                        (when (= generation
+                                 omnigent-transport--generation)
+                          (omnigent-workspace-search
+                           session-id action
+                           (lambda (status body)
+                             (when (and
+                                    (= revision request-revision)
+                                    (=
+                                     generation
+                                     omnigent-transport--generation))
+                               (omnigent--workspace-search-result
+                                sink status body))))))))))
+           (when (> (length action) 4096)
+             (message
+              "Search workspace: query exceeds 4096 characters"))))
+        ((or 'cancel 'destroy)
+         (cl-incf revision)
+         (setq query nil)
+         (when timer
+           (cancel-timer timer))
+         (setq timer nil)
+         (funcall sink action))
+        (_ (funcall sink action))))))
+
+;;;###autoload
+(defun omnigent-workspace-search-content (&optional session-id)
+  "Search file contents in SESSION-ID and open a match in a read-only preview.
+Use the current conversation or session row when SESSION-ID is nil.
+Consult updates the candidates as the server returns matches for the input."
+  (interactive)
+  (unless (require 'consult nil t)
+    (user-error "Install Consult to search workspace contents"))
+  (let* ((id (or session-id (omnigent-workspace--session-at-point)))
+         (generation omnigent-transport--generation)
+         (consult-async-split-style 'none)
+         (choice
+          (consult--read
+           (lambda (sink) (omnigent--workspace-search-source id sink))
+           :prompt "Workspace text: "
+           :require-match t
+           :sort nil
+           :lookup #'consult--lookup-member))
+         (match
+          (and choice (get-text-property 0 'omnigent-match choice))))
+    (unless (= generation omnigent-transport--generation)
+      (user-error "Server changed during workspace search"))
+    (when match
+      (omnigent--workspace-open-file id (car match) (cdr match)))))
 
 ;;;###autoload
 (defun omnigent-workspace-find-file (&optional session-id)

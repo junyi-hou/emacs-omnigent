@@ -39,9 +39,13 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Install tmux on macOS
+      - name: Install integration tools on macOS
         if: runner.os == 'macOS'
-        run: brew install tmux
+        run: brew install tmux ripgrep
+
+      - name: Install ripgrep on Linux
+        if: runner.os == 'Linux'
+        run: command -v rg || sudo apt-get install -y ripgrep
 
       - name: Install integration dependencies
         # The unit test steps already ran test-deps on this runner.

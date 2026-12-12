@@ -60,6 +60,18 @@ CONTEXT is a session or host alist with a host_id."
   (omnigent-transport--session-path
    session-id (concat "/resources/environments/default/" suffix)))
 
+(defun omnigent-workspace-search (session-id query callback)
+  "Search SESSION-ID for literal QUERY and pass status and body to CALLBACK."
+  (omnigent-transport--request
+   session-id "GET"
+   (omnigent-workspace--path
+    session-id
+    (concat
+     "content-search?q="
+     (url-hexify-string query)
+     "&case_sensitive=false&regex=false"))
+   callback))
+
 (defun omnigent-workspace--rpc-path (session-id method)
   "Return the relay URL path for SESSION-ID and workspace METHOD."
   (omnigent-transport--session-path
