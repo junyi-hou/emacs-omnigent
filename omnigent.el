@@ -2099,7 +2099,7 @@ Close this conversation buffer after the session becomes archived."
          (kill-buffer buffer))))))
 
 (defvar omnigent--conversation-opening-side-chat nil
-  "Non-nil while initializing a side chat buffer.")
+  "Non-nil while initializing a side chat, or 'new for a fresh fork.")
 
 (define-derived-mode
  omnigent-conversation-mode
@@ -2112,7 +2112,8 @@ Use `omnigent-conversation-open' to create a conversation buffer."
  (setq
   default-directory (expand-file-name "~/" "/")
   omnigent-conversation-session-id omnigent-conversation--session-id
-  omnigent--conversation-side-chat-p omnigent--conversation-opening-side-chat
+  omnigent--conversation-side-chat-p (and omnigent--conversation-opening-side-chat t)
+  omnigent--conversation-skip-history (eq omnigent--conversation-opening-side-chat 'new)
   omnigent-conversation--sandbox-status omnigent-conversation--initial-sandbox-status
   omnigent-conversation--managed (and omnigent-conversation--initial-sandbox-status t)
   omnigent-conversation--items (make-hash-table :test 'equal)
@@ -2646,7 +2647,7 @@ Construct the path without checking it on the runner."
                 (error
                  (message "Could not load skills for completion: %s"
                           (error-message-string err))))))))
-      omnigent--conversation-side-chat-p
+      omnigent--conversation-skip-history
       (lambda ()
         (and (buffer-live-p buffer)
              (with-current-buffer buffer
@@ -2658,7 +2659,8 @@ Construct the path without checking it on the runner."
 
 (defun omnigent--conversation-buffer (id title &optional side-chat)
   "Return the conversation buffer for session ID, creating it with TITLE.
-When SIDE-CHAT is non-nil, skip skill completion discovery."
+When SIDE-CHAT is non-nil, skip skill completion discovery.
+Use 'new to also skip history loading for a fresh side chat."
   (let ((buffer (omnigent-sessions-buffer id)))
     (if buffer
         (with-current-buffer buffer
@@ -2848,7 +2850,7 @@ in the echo area."
                      (omnigent--conversation-buffer id
                                                     (alist-get
                                                      'title session)
-                                                    t)
+                                                    'new)
                    (error
                     (setq status nil)
                     (format "Side chat %s: %s"

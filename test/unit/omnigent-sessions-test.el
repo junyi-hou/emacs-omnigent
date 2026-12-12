@@ -351,7 +351,7 @@
 
 (ert-deftest omnigent-conversation-side-chat-skips-skill-completion ()
   "Fetch the skill catalog on connect only for a regular conversation."
-  (dolist (side-chat '(nil t))
+  (dolist (side-chat '(nil t new))
     (let ((omnigent--conversation-opening-side-chat side-chat)
           (omnigent-conversation--session-id "session")
           requested)
@@ -365,7 +365,7 @@
                           state
                           skip-history
                           _retry-predicate)
-                   (should (eq skip-history side-chat))
+                   (should (eq skip-history (eq side-chat 'new)))
                    (funcall state 'connected)
                    nil))
                 ((symbol-function 'omnigent-transport--request)

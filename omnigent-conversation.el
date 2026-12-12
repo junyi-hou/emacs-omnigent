@@ -48,6 +48,9 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 (defvar-local omnigent-conversation--elicitation-submitting nil)
 (defvar-local omnigent-conversation--stream nil)
 (defvar-local omnigent-conversation--items nil)
+(defvar-local omnigent--conversation-skip-history nil
+  "Non-nil when a fresh side chat uses only live transcript events.")
+
 (defvar-local omnigent--conversation-side-chat-p nil
   "Non-nil when this conversation buffer is a side chat.")
 
@@ -755,7 +758,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
            (context_window . ,(alist-get 'context_window body))))
         (omnigent-conversation--header-worktree)
-        (unless omnigent--conversation-side-chat-p
+        (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
           (setq
            omnigent-conversation--order nil
