@@ -338,6 +338,13 @@ side-by-side view cannot represent the patch. Use the local home
 directory as the default directory. Show a message if the fetch succeeds
 with an empty patch.
 
+On a full PR diff with both revision IDs, select lines within one hunk
+and press `C-c C-c` to edit a session comment. Press `C-c C-c` in the
+editor to save it. Display the saved comment inline and pad the opposite
+pane to keep source lines aligned. Check the server capability before
+saving PR comments. Use the revisions and line numbers from the
+server-fetched patch so the workflow works without a checkout or TRAMP.
+
 ## Workspace patches
 
 Bind `d` on session rows to show workspace changes. Bind `C-c C-g` in the
