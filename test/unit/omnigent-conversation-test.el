@@ -20,8 +20,39 @@
             (filename . "remote.png")
             (image_url . "https://example.invalid/remote.png"))]))))
     (should (equal (buffer-string) "[Image]\n[remote.png]\n\n"))
+    (should-not (next-button (point-min)))
     (should-not
      (text-property-not-all (point-min) (point-max) 'display nil))))
+
+(ert-deftest omnigent-conversation-opens-workspace-images ()
+  "Open an embedded image through the workspace API from its image or label."
+  (dolist (graphical '(nil t))
+    (with-temp-buffer
+      (setq-local omnigent-conversation-session-id "image-session")
+      (setq-local omnigent-conversation--workspace-context
+                  '((workspace . "/workspace")))
+      (let (request)
+        (cl-letf (((symbol-function 'display-images-p)
+                   (lambda () graphical))
+                  ((symbol-function 'create-image)
+                   (lambda (&rest _) '(image :type png)))
+                  ((symbol-function 'omnigent-workspace-read-file)
+                   (lambda (session path _callback)
+                     (setq request (list session path)))))
+          (omnigent-conversation--insert-message-image
+           '((filename . "/workspace/screenshots/test image.png")
+             (image_url . "data:image/png;base64,iVBORw0KGgo=")))
+          (goto-char (point-min))
+          (should
+           (equal
+            (get-text-property (point) 'display)
+            (and graphical '(image :type png))))
+          (should (button-at (point)))
+          (push-button (point))
+          (should
+           (equal
+            request
+            '("image-session" "screenshots/test image.png"))))))))
 
 (ert-deftest omnigent-conversation-title-tracks-stream-updates ()
   "Rename an open conversation when its title changes."
