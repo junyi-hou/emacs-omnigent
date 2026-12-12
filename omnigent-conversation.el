@@ -2232,8 +2232,104 @@ GROUPED displays reasoning text directly in its parent fold."
             (goto-char next)))
         (list start end width)))))
 
-(defun omnigent-conversation--markdown-align-tables ()
-  "Align pipe-delimited Markdown tables using display properties."
+(defun omnigent-conversation--markdown-wrap-cell
+    (cell width row-start)
+  "Split visible CELL text into lines of WIDTH, relative to ROW-START."
+  (pcase-let ((`(,start ,end ,_) cell))
+    (let ((pos start)
+          parts)
+      (while (< pos end)
+        (let* ((next (next-property-change pos nil end))
+               (display (get-text-property pos 'display)))
+          (unless (get-text-property pos 'invisible)
+            (let ((part
+                   (if (stringp display)
+                       (copy-sequence display)
+                     (buffer-substring pos next))))
+              (when (eq
+                     (get-text-property pos 'keymap)
+                     omnigent-conversation--markdown-link-map)
+                (add-text-properties
+                 0 (length part)
+                 (list
+                  'omnigent-conversation-link-offset
+                  (- pos row-start))
+                 part))
+              (push part parts)))
+          (setq pos next)))
+      (let* ((value (apply #'concat (nreverse parts)))
+             (end (length value))
+             (start 0)
+             lines)
+        (while (< start end)
+          (let ((pos start)
+                (used 0)
+                break)
+            (while (and (< pos end)
+                        (<= (+ used (char-width (aref value pos)))
+                            width))
+              (let ((char (aref value pos)))
+                (when (and (> pos start) (memq char '(?\s ?\t)))
+                  (setq break pos))
+                (cl-incf used (char-width char))
+                (cl-incf pos)))
+            (let ((stop
+                   (if (and (< pos end)
+                            (not (memq (aref value pos) '(?\s ?\t))))
+                       (or break (max (1+ start) pos))
+                     pos)))
+              (push (substring value start stop) lines)
+              (setq start stop)
+              (while (and (< start end)
+                          (memq (aref value start) '(?\s ?\t)))
+                (cl-incf start)))))
+        (nreverse lines)))))
+
+(defun omnigent-conversation--markdown-wrap-row
+    (row widths alignments indent)
+  "Display ROW across multiple lines using WIDTHS, ALIGNMENTS, and INDENT."
+  (let* ((pipes (cdr row))
+         (start (car pipes))
+         (end (1+ (car (last pipes))))
+         (cells
+          (cl-mapcar
+           (lambda (cell width)
+             (omnigent-conversation--markdown-wrap-cell
+              cell width start))
+           (car row) (append widths nil)))
+         lines)
+    (while (or (null lines) (seq-some #'identity cells))
+      (push (concat
+             "|"
+             (mapconcat #'identity
+                        (cl-mapcar
+                         (lambda (lines width alignment)
+                           (let* ((text (or (car lines) ""))
+                                  (extra
+                                   (max 0
+                                        (- width
+                                           (string-width text))))
+                                  (left
+                                   (pcase alignment
+                                     ('r extra)
+                                     ('c (/ extra 2))
+                                     (_ 0))))
+                             (concat
+                              (make-string (1+ left) ?\s)
+                              text
+                              (make-string (1+ (- extra left)) ?\s)
+                              "|")))
+                         cells (append widths nil) alignments)
+                        ""))
+            lines)
+      (setq cells (mapcar #'cdr cells)))
+    (put-text-property
+     start end 'display
+     (mapconcat #'identity (nreverse lines)
+                (concat "\n" (make-string indent ?\s))))))
+
+(defun omnigent-conversation--markdown-align-tables (width prefix)
+  "Align pipe tables within WIDTH columns, allowing PREFIX columns for display."
   (save-excursion
     (goto-char (point-min))
     (while (re-search-forward "^[ \t]*|" nil t)
@@ -2281,52 +2377,79 @@ GROUPED displays reasoning text directly in its parent fold."
                      column
                      (max (aref widths column) (nth 2 cell)))
                     (cl-incf column))))
-              (put-text-property
-               rule-start rule-end 'display
-               (concat
-                "+"
-                (mapconcat (lambda (width)
-                             (make-string (+ width 2) ?-))
-                           widths
-                           "+")
-                "+"))
-              (dolist (row rows)
-                (let ((pipes (cdr row))
-                      (column 0)
-                      padding)
-                  (dolist (cell (car row))
-                    (let* ((extra
-                            (- (aref widths column) (nth 2 cell)))
-                           (left
-                            (pcase (nth column alignments)
-                              ('r extra)
-                              ('c (/ extra 2))
-                              (_ 0))))
+              (let* ((indent
+                      (save-excursion
+                        (goto-char (cadr header))
+                        (current-column)))
+                     (budget
+                      (- width prefix indent (1+ (* 3 columns))))
+                     (wrap
+                      (and (>= budget (* 2 columns))
+                           (> (seq-reduce #'+ widths 0) budget))))
+                (when wrap
+                  ;; Share space between columns up to each natural width.
+                  (let ((natural (copy-sequence widths)))
+                    (fillarray widths 0)
+                    (while (> budget 0)
+                      (dotimes (column columns)
+                        (when (and (> budget 0)
+                                   (< (aref widths column)
+                                      (aref natural column)))
+                          (cl-incf (aref widths column))
+                          (cl-decf budget))))))
+                (put-text-property
+                 rule-start rule-end 'display
+                 (concat
+                  "+"
+                  (mapconcat (lambda (width)
+                               (make-string (+ width 2) ?-))
+                             widths
+                             "+")
+                  "+"))
+                (if wrap
+                    (dolist (row rows)
+                      (omnigent-conversation--markdown-wrap-row
+                       row widths alignments indent))
+                  (dolist (row rows)
+                    (let ((pipes (cdr row))
+                          (column 0)
+                          padding)
+                      (dolist (cell (car row))
+                        (let* ((extra
+                                (- (aref widths column) (nth 2 cell)))
+                               (left
+                                (pcase (nth column alignments)
+                                  ('r extra)
+                                  ('c (/ extra 2))
+                                  (_ 0))))
+                          (put-text-property
+                           (car pipes) (nth 0 cell) 'display
+                           (concat
+                            padding
+                            (if padding
+                                " | "
+                              "| ")
+                            (make-string left ?\s)))
+                          (setq padding
+                                (make-string (- extra left) ?\s))
+                          (put-text-property
+                           (nth 1 cell)
+                           (cadr pipes)
+                           'invisible
+                           'markdown-markup)
+                          (pop pipes)
+                          (cl-incf column)))
                       (put-text-property
-                       (car pipes) (nth 0 cell) 'display
-                       (concat
-                        padding
-                        (if padding
-                            " | "
-                          "| ")
-                        (make-string left ?\s)))
-                      (setq padding (make-string (- extra left) ?\s))
-                      (put-text-property
-                       (nth 1 cell)
-                       (cadr pipes)
-                       'invisible
-                       'markdown-markup)
-                      (pop pipes)
-                      (cl-incf column)))
-                  (put-text-property
-                   (car pipes)
-                   (1+ (car pipes))
-                   'display
-                   (concat padding " |")))))))))))
+                       (car pipes)
+                       (1+ (car pipes))
+                       'display
+                       (concat padding " |")))))))))))))
 
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
-  (let ((text (buffer-substring-no-properties begin end)))
+  (let ((text (buffer-substring-no-properties begin end))
+        (width (window-max-chars-per-line (get-buffer-window nil t)))
+        (prefix (get-text-property begin 'line-prefix)))
     (with-temp-buffer
       (insert text)
       (let ((markdown-mode-hook nil))
@@ -2346,7 +2469,11 @@ GROUPED displays reasoning text directly in its parent fold."
                markdown-mode-mouse-map)))
         (font-lock-ensure))
       (when hide
-        (omnigent-conversation--markdown-align-tables))
+        (omnigent-conversation--markdown-align-tables
+         width
+         (if (stringp prefix)
+             (string-width prefix)
+           0)))
       (unless hide
         (remove-text-properties
          (point-min) (point-max) '(invisible nil)))
