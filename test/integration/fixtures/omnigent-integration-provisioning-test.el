@@ -31,7 +31,7 @@
      omnigent-conversation--sandbox-overlay 'before-string)))
 
 (ert-deftest omnigent-integration-managed-provisioning ()
-  "Get a reply to the first managed message and reuse the provisioned host."
+  "Get a managed reply, read a workspace file, and reuse the provisioned host."
   (let ((omnigent-integration--server-command
          #'omnigent-integration--managed-server-command)
         (omnigent-integration--server-environment
@@ -185,6 +185,51 @@
                     (lambda ()
                       (ignore-errors
                         (omnigent-integration--get-json path)))))
+                 (let* ((path "managed-workspace.txt")
+                        (contents "Managed workspace file contents\n")
+                        (omnigent-host-address-function
+                         (lambda (_context) (error "No SSH mapping")))
+                        listing
+                        preview)
+                   (with-temp-file (expand-file-name path workspace)
+                     (insert contents))
+                   (omnigent-workspace-list-directory
+                    id ""
+                    (lambda (status body)
+                      (setq listing (cons status body))))
+                   (omnigent-integration--wait (lambda () listing))
+                   (should
+                    (omnigent-transport-success-p (car listing)))
+                   (should
+                    (seq-find
+                     (lambda (entry)
+                       (equal (alist-get 'name entry) path))
+                     (cdr listing)))
+                   (unwind-protect
+                       (with-current-buffer buffer
+                         (omnigent--workspace-open-file id path)
+                         (setq
+                          preview
+                          (omnigent-integration--wait
+                           (lambda ()
+                             (seq-find
+                              (lambda (candidate)
+                                (equal
+                                 (buffer-local-value
+                                  'omnigent--workspace-file-source
+                                  candidate)
+                                 (list
+                                  omnigent-transport--generation
+                                  id
+                                  path)))
+                              (buffer-list)))))
+                         (with-current-buffer preview
+                           (should buffer-read-only)
+                           (should-not
+                            (file-remote-p buffer-file-name))
+                           (should (equal (buffer-string) contents))))
+                     (when (buffer-live-p preview)
+                       (kill-buffer preview))))
                  (omnigent-session-list)
                  (with-current-buffer "*omnigent-sessions*"
                    (goto-char
