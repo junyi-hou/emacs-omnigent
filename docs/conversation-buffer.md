@@ -90,11 +90,7 @@ Use the official web frontend as a reference for snapshot and stream
 reconciliation. Do not copy a FIFO fallback that can remove an unrelated
 pending message when replaying an event already represented in the
 snapshot. If the stream or snapshot fails, report the error; do not silently
-present an empty transcript as complete. Follow
-[reconnection.md](reconnection.md) for read-only recovery state and
-snapshot-failure invalidation. The conversation layer retries temporary
-snapshot failures with capped backoff. If recovery invalidates the buffer, the
-user must close and reopen it to try again.
+present an empty transcript as complete. Follow [reconnection.md](reconnection.md) for snapshot recovery and retries.
 
 A snapshot refresh replaces transcript state with server state. The presentation
 layer reconciles that state with existing blocks by item ID. Keep unchanged
@@ -160,9 +156,10 @@ ID. Preserve fold state across snapshot refreshes. See
 
 ## Composer and sending
 
-The composer is enabled unless the conversation is read-only, such as after a session is
-removed, while disconnected or recovering, or after a snapshot failure invalidates the
-buffer. Read-only recovery state also disables send, interrupt, and elicitation actions.
+The composer remains editable after a stream disconnect or snapshot failure
+when session permissions allow. Sending starts recovery if necessary. Interrupt
+and elicitation submission require a live stream and a valid snapshot. A removed
+session remains read-only.
 Session status alone does not block typing. Send and interrupt requests follow
 the [API callback design](api-callbacks.md). Transport delivers outcomes; conversation
 callbacks own draft updates and outcome handling. Keep the draft until a successful
@@ -211,11 +208,9 @@ hint. The transcript hides the hint. Server access rules still apply.
   into the recovered queue. A previously queued message can appear as
   committed history or be absent from the recovered state. Full recovery of
   earlier client state is not required. Preserve composer text across
-  refreshes in an open buffer.  Keep the visible state and drafts read-only
-  during automatic snapshot retries.  If recovery invalidates the buffer, stop
-  applying live events and report the error. Ask the user to copy drafts
-  before closing and reopening the conversation. Reopening a buffer restores
-  only server state, not local drafts.
+  refreshes in an open buffer. Keep the composer editable during automatic
+  snapshot retries. If recovery invalidates the buffer, stop applying live events
+  and report the error. Keep the draft available for another send attempt.
 - **Uncertain sends**: keep the composer draft and show a persistent warning that the
   server may have accepted it. Do not automatically resend it. A failed or uncertain
   send must not appear as confirmed queued input.

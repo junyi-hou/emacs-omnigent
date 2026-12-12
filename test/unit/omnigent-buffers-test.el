@@ -3424,7 +3424,7 @@ ls -la
     (should-not omnigent-conversation--pending-inputs)
     (omnigent-conversation--snapshot 500 nil)
     (should omnigent-conversation--invalid)
-    (should buffer-read-only)
+    (should-not buffer-read-only)
     (should
      (equal
       (buffer-substring-no-properties

@@ -65,7 +65,7 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Number of consecutive snapshot failures awaiting recovery.")
 (defvar-local omnigent-conversation--connected t)
 (defvar-local omnigent-conversation--stream-disconnected nil
-  "Non-nil after the stream drops and until live traffic resumes.")
+  "Non-nil while recovering from a stream or snapshot failure.")
 (defvar-local omnigent-conversation--reconnecting-send nil
   "Submission callback waiting for live traffic and a fresh snapshot.")
 (defvar-local omnigent-conversation--pending-event-count 0)
@@ -526,8 +526,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 
 (defun omnigent-conversation--session-restricted-p ()
   "Return non-nil when session state disallows editing."
-  (or omnigent-conversation--invalid
-      omnigent-conversation--permission-read-only
+  (or omnigent-conversation--permission-read-only
       (member
        (alist-get 'stage omnigent-conversation--sandbox-status)
        '("failed" "action_required"))))
@@ -535,6 +534,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 (defun omnigent-conversation--write-blocked-p ()
   "Return non-nil when session state prevents writes."
   (or buffer-read-only
+      omnigent-conversation--invalid
       (not omnigent-conversation--connected)
       omnigent-conversation--loading))
 
@@ -562,7 +562,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
   "Apply stream connection STATE to this conversation."
   (unless omnigent-conversation--invalid
     (setq omnigent-conversation--connected (eq state 'connected))
-    (when omnigent-conversation--connected
+    (when (and omnigent-conversation--connected
+               (not omnigent-conversation--loading))
       (setq omnigent-conversation--stream-disconnected nil))
     (when (eq state 'disconnected)
       (when omnigent-conversation--reconnecting-send
@@ -589,10 +590,11 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
      omnigent-conversation--pending-event-bytes 0)
     (omnigent-conversation--read-only)))
 
-(defun omnigent-conversation--freeze ()
-  "Stop recovery and preserve this conversation and its drafts as read-only."
+(defun omnigent-conversation--freeze (&optional editable)
+  "Stop recovery and keep the draft editable when EDITABLE is non-nil."
   (setq
    omnigent-conversation--invalid t
+   omnigent-conversation--stream-disconnected editable
    omnigent-conversation--loading nil
    omnigent-conversation--connected nil
    omnigent-conversation--pending-events nil
@@ -605,7 +607,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
   "Freeze this buffer after snapshot failure STATUS and BODY and report recovery."
   (unless omnigent-conversation--invalid
     (let ((sending omnigent-conversation--reconnecting-send))
-      (omnigent-conversation--freeze)
+      (omnigent-conversation--freeze (not (equal status 404)))
       (when (equal status 404)
         (omnigent-sessions--frame
          `((type . "removed")
@@ -636,7 +638,13 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
          (omnigent-transport-error-message
           "Omnigent snapshot failed" status body)
          (substitute-command-keys
-          "Use \\[omnigent-conversation-reconnect] to reconnect this session"))))))
+          (cond
+           (buffer-read-only
+            "Use \\[omnigent-conversation-reconnect] to reconnect")
+           (sending
+            "Send again to retry")
+           (t
+            "Send or use \\[omnigent-conversation-reconnect] to reconnect"))))))))
 
 (defun omnigent-conversation--snapshot-valid-p (body)
   "Check required snapshot arrays and fields before replacing state with BODY."
@@ -799,6 +807,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                      "response.reasoning_text.delta"
                      "response.reasoning_summary_text.delta"))
             (omnigent-conversation--event (car event) (cdr event))))
+        (when omnigent-conversation--connected
+          (setq omnigent-conversation--stream-disconnected nil))
         (omnigent-conversation--read-only)
         (run-hooks 'omnigent-conversation-elicitation-change-hook)
         (run-hooks 'omnigent-conversation-change-hook)))))

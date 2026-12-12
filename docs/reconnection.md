@@ -90,8 +90,7 @@ interactive loading of older history remains deferred.
 
 Each conversation recovers independently. A working WebSocket does not prove that
 its SSE streams work, or that their snapshots loaded successfully. Follow the frontend
-policy: do not add stale-state visual indicators in v1. Opening a conversation does not
-make its disconnected or invalid state editable.
+policy: do not add stale-state visual indicators in v1. Opening an existing conversation does not start recovery.
 
 ### Subscription readiness and overlap
 
@@ -165,17 +164,20 @@ checks do not remove the subscription gap described above.
 
 Any failed snapshot read, malformed required data, or snapshot timeout invalidates that
 conversation buffer. Stop its stream, reconnect timer, and pending recovery work.
-Discard buffered events and reject late callbacks. Preserve the last displayed state,
-composer text, and elicitation drafts as read-only. Do not apply further live updates or
-enable mutating actions in that buffer.
+Discard buffered events and reject late callbacks. Preserve the last display and
+local drafts. Keep the composer editable when session permissions allow. Block
+server writes while the conversation is invalid or recovering.
 
-Report the error with its available status and diagnostics. Ask the user to close and
-reopen the conversation to try again. Reopening an existing invalid buffer must not
-silently restart recovery. Closing it loses local drafts under the existing buffer
-lifecycle policy, so the error must tell the user to copy any drafts first.
+Report the error with its status and diagnostics. Editing a draft does not start
+recovery. Sending a draft starts recovery immediately and cancels any scheduled
+retry. If recovery is already active, the message waits for it to finish.
+Submit the message only after the stream receives live traffic and the snapshot
+confirms write access. If recovery fails, report the error and keep the draft
+editable so the user can send it again. The user can also invoke `C-c C-r` to
+recover without sending.
 
-Temporary snapshot failures retry automatically with capped backoff. Existing SSE and WebSocket connection retries
-remain in scope, but must not revive an invalidated conversation.
+Temporary snapshot failures can retry automatically with capped backoff.
+Keep the composer editable during these retries.
 
 ## Drafts and mutating requests
 
@@ -197,9 +199,9 @@ Reuse the existing transport handles, attempt counters, session hooks, and conve
 state. No separate recovery service or generic retry framework is required. Transport
 detects connection loss and reconnects streams. It serializes snapshot operations and
 forwards their results without automatically retrying failed reads. Conversation
-handling retries temporary snapshot failures and leaves other failures frozen until
-manual recovery. Session management refreshes
-its list and watch set. Conversation handling reconciles snapshots and preserves drafts.
+handling retries temporary snapshot failures. For other failures, the user can
+start recovery by sending a draft or invoking `C-c C-r`. Session management
+refreshes its list and watch set. Conversation handling reconciles snapshots and preserves drafts.
 The frontend reports recovery failures without adding stale-state visual indicators.
 
 This work does not manage SSH tunnels, restart servers or hosts, recover lost server
@@ -224,8 +226,11 @@ data, or guarantee that an agent continues through a server outage.
   including committed A with pending B and duplicate consumption of A.
 - Fail or time out a snapshot read while SSE remains healthy, and return malformed
   required data. Check that each failure stops recovery, preserves the display and
-  drafts as read-only, reports an error, and allows manual recovery with `C-c C-r`.
-  Deliver late callbacks and check that they cannot revive the invalid buffer.
+  drafts, and reports an error. Edit the composer and check that editing alone
+  starts no recovery. Send and check that the prompt waits for both live traffic
+  and a valid snapshot. If the next snapshot fails, check that the draft remains
+  editable. Deliver late callbacks and check that they cannot revive the invalid
+  buffer.
 - Request another refresh during a snapshot read. Check that only one snapshot operation
   is active and that successful completion permits a coalesced refresh.
 - Overflow the temporary event buffer. Check invalidation without automatic retry.
@@ -244,4 +249,5 @@ data, or guarantee that an agent continues through a server outage.
 
 The conversation command `omnigent-conversation-reconnect` (`C-c C-r`) restarts
 the session stream and loads a fresh snapshot without replacing the composer draft.
-Successful recovery restores editing when the stream is connected and permissions allow it.
+Successful recovery restores server writes when the stream is connected and
+permissions allow them.
