@@ -1860,7 +1860,7 @@ When MENU is non-nil, return to it if profile selection is canceled."
 
 ;;;###autoload
 (defun omnigent-conversation-fork (edit)
-  "Fork the current session using its execution host type.
+  "Fork the current session on its host and workspace.
 With prefix argument EDIT, open the fork menu."
   (interactive "P")
   (unless (derived-mode-p 'omnigent-conversation-mode)
@@ -1878,7 +1878,7 @@ With prefix argument EDIT, open the fork menu."
              (generation . ,omnigent-transport--generation)
              (host_type
               .
-              ,(when omnigent-conversation--managed
+              ,(when (and edit omnigent-conversation--managed)
                  "managed"))
              (sandbox . ,(list omnigent-transport--generation))
              (host_id . ,omnigent-conversation-host-id)

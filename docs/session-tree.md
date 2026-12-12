@@ -291,7 +291,8 @@ and opens the fork after launch succeeds.
 
 ### Fork menu
 
-For a connected host, keep the quick fork on the source host and workspace. Use
+Keep the quick fork on the source host and workspace, including when the
+source uses a managed sandbox. Use
 `C-u C-c C-f` to open a Fork Transient with those values filled in.
 Use the same async host and workspace picker as session creation.
 Allow the user to choose a new worktree branch. Use the source agent
@@ -305,9 +306,8 @@ launch its runner on the selected host. If launch fails, report the fork ID
 so the user can find the session that already exists. Keep the fork request
 separate from runner launch.
 
-For a managed fork, choose the managed host type in the menu. When the
-source is known to use a managed sandbox, the quick fork uses a new
-sandbox. The server inherits the source repositories. The client can
+To provision a new managed sandbox, use the managed host type in the fork
+menu. The server inherits the source repositories. The client can
 select a provider and profile through the same discovery requests as
 creation. The fork request leaves host and workspace binding to the
 server.
