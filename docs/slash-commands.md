@@ -36,6 +36,7 @@ permission controls are deferred.
 | `/effort [level]` | Reuse the existing effort command. Select a level without an argument; set the supplied level directly. |
 | `/compact` | Dispatch from the composer through an internal POST. Reject arguments. No separate interactive function is required. |
 | `/clear` | Call a new interactive clear command. Follow the server to the new session, create its conversation buffer, and select it in the current window. |
+| `/rewind` | Pick an earlier Claude prompt and open it as a draft in a replacement session. |
 | `/context` | No-op. The header line presents context information. |
 | `/mcp` | No-op. MCP controls are deferred. |
 | `/permissions` | No-op. A permission setting command is planned; harness-specific handling is deferred. |
@@ -50,6 +51,15 @@ its conversation buffer in the current window. The installed server's native cle
 path reports the replacement through `session.superseded`; the client must follow
 that event and use the replacement session ID. Check other harness paths before
 assuming they use the same event. Reject arguments to `/clear` and `/new`.
+
+Rewind requires Claude SDK or Claude Code native and a server that reports
+`session_rewind`. Choose an earlier user prompt. The server creates a session
+with the history before that prompt and copies the title. Emacs opens the new
+session in the same window and puts the prompt and its attachments in the
+composer. After the new session opens, Emacs deletes the source session without
+asking for confirmation. The delete request keeps the worktree. Emacs keeps the
+source session if it has child or side chats, or if the server cannot check
+for them. Emacs reports a failed deletion and keeps the new session open.
 
 The installed server's `compact` control event forwards only the event type to the
 runner. The official frontend instead sends `/compact` as a message for some

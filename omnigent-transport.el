@@ -317,25 +317,25 @@ Use the HTTP status when available, and always kill the response buffer."
              (encode-coding-string (car header) 'utf-8)
              (encode-coding-string (cdr header) 'utf-8)))
           (omnigent-transport--merge-headers
-           (when data
+           (when (and data (not (stringp data)))
              '(("Content-Type" . "application/json")))
            headers)))
         (url-request-data
          (when data
-           (encode-coding-string (json-encode data) 'utf-8))))
+           (if (stringp data)
+               data
+             (encode-coding-string (json-encode data) 'utf-8)))))
     (url-retrieve
-     (omnigent-transport--url path)
-     #'omnigent-transport--url-callback
-     (list callback generation)
-     t
-     t)))
+     (omnigent-transport--url path) #'omnigent-transport--url-callback
+     (list callback generation) t t)))
 
 (cl-defun
  omnigent-transport--request
  (session-id
   method path callback &optional data (headers nil headers-p))
  "Send METHOD to PATH for SESSION-ID and call CALLBACK with status and body.
-Encode DATA as JSON.  Resolve HEADERS only when the caller omitted them."
+Encode DATA as JSON, or send a byte string as supplied.
+Resolve HEADERS only when the caller omitted them."
  (unless (string-prefix-p "/" path)
    (error "Omnigent API path must start with /: %s" path))
  (let ((headers
@@ -483,6 +483,43 @@ When archiving, non-nil DELETE-WORKTREE requests worktree removal."
    (omnigent-transport--session-path session-id)
    callback))
 
+(defun omnigent-transport-upload-inline-attachment
+    (id name uri callback)
+  "Upload base64 data URI to session ID as NAME, and pass results to CALLBACK."
+  (unless (string-match
+           "\\`data:\\([[:alnum:]/.+-]+\\)[^,]*;base64,\\(.*\\)\\'"
+           uri)
+    (error "Invalid inline attachment"))
+  (let*
+      ((mime (match-string 1 uri))
+       (bytes (base64-decode-string (match-string 2 uri)))
+       (boundary
+        (concat
+         "omnigent-"
+         (secure-hash
+          'sha256 (format "%s%s" (current-time) (random)))))
+       (filename (replace-regexp-in-string "[/\\\\\"\r\n]" "_" name))
+       (data
+        (concat
+         (encode-coding-string
+          (format
+           "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
+           boundary filename mime)
+          'utf-8)
+         bytes
+         (encode-coding-string
+          (format "\r\n--%s--\r\n" boundary) 'utf-8))))
+    (omnigent-transport--request
+     id
+     "POST"
+     (omnigent-transport--session-path id "/resources/files")
+     callback
+     data
+     (omnigent-transport--merge-headers
+      (omnigent-transport--request-headers id)
+      `(("Content-Type" .
+         ,(concat "multipart/form-data; boundary=" boundary)))))))
+
 (defun omnigent-transport-list-child-sessions
     (parent-id callback &optional after)
   "List children of PARENT-ID after AFTER and pass the result to CALLBACK."
@@ -506,13 +543,19 @@ while the sandbox is unavailable."
        (not restricted)
        (not sandbox-status)))
 
-(defun omnigent-transport--user-message-event (text &optional initial)
-  "Build a user message event for TEXT.
+(defun omnigent-transport--user-message-event
+    (text &optional initial attachments)
+  "Build a user message event for TEXT and ATTACHMENTS.
 When INITIAL is non-nil, mark it as the first message."
   `(("type" . "message")
     ("data" .
      (("role" . "user")
-      ("content" . [(("type" . "input_text") ("text" . ,text))]) ,@
+      ("content" .
+       ,(vconcat
+         (list
+          (list (cons "type" "input_text") (cons "text" text)))
+         attachments))
+      ,@
       (when initial
         '(("initial_message" . t)))))))
 
