@@ -2843,6 +2843,72 @@ ls -la
            200
            "Commit patch")))))))
 
+(ert-deftest omnigent-session-pr-comparison-diff ()
+  "Compare a selected PR boundary to the pinned head with a double prefix."
+  (let* ((url "https://github.com/example/project/pull/42")
+         (head (make-string 40 ?a))
+         (sha (make-string 40 ?b))
+         (omnigent-session--pull-requests
+          (make-hash-table :test 'equal))
+         (current-prefix-arg '(16))
+         (query (concat "?pr_url=" (url-hexify-string url)))
+         (responses
+          (list
+           (cons (concat query) `((pr (head_sha . ,head))))
+           (cons
+            (concat "/commits" query "&head_sha=" head)
+            `((data
+               .
+               [((sha . ,sha)
+                 (title . "Fix parser")
+                 (head_of . [((number . 41))]))])))
+           (cons
+            (concat
+             "/compare-diff" query "&head_sha=" head "&from_sha=" sha)
+            '((patch . "Comparison patch")))))
+         displayed)
+    (puthash
+     "items" `(((url . ,url))) omnigent-session--pull-requests)
+    (with-temp-buffer
+      (insert
+       (propertize "PR #42"
+                   'omnigent-session-resource
+                   (cons "items" url)))
+      (omnigent-session-mode)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (id method path callback)
+                   (should (equal (list id method) '("items" "GET")))
+                   (let ((response (pop responses)))
+                     (should
+                      (equal
+                       path
+                       (concat
+                        "/v1/sessions/items/resources/github"
+                        (car response))))
+                     (funcall callback 200 (cdr response)))))
+                ((symbol-function 'completing-read)
+                 (lambda (prompt choices _predicate require-match)
+                   (should
+                    (equal prompt "Compare base commit to PR HEAD: "))
+                   (should require-match)
+                   (let ((choice
+                          "bbbbbbb Fix parser (head of PR #41)"))
+                     (should (equal (cdr (assoc choice choices)) sha))
+                     choice)))
+                ((symbol-function 'omnigent--diff-result)
+                 (lambda (id target status patch)
+                   (setq displayed (list id target status patch)))))
+        (call-interactively (key-binding (kbd "d")))
+        (should-not responses)
+        (should
+         (equal
+          displayed
+          (list
+           "items"
+           (concat url "/compare/" sha ".." head)
+           200
+           "Comparison patch")))))))
+
 (ert-deftest omnigent-session-pr-diff ()
   "Use the owning session on a PR row and fetch the PR patch with d."
   (let ((omnigent-session--pull-requests

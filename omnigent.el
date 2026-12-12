@@ -5002,30 +5002,50 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
 
 (defun omnigent-session-diff-at-point (commit)
   "Show the workspace or PR diff at point.
-With prefix argument COMMIT on a PR row, select one commit to view."
+On a PR row, use one prefix argument COMMIT to view one commit.
+Use a double prefix to compare a selected base commit to the PR head."
   (interactive "P")
   (if (get-text-property
        (line-beginning-position) 'omnigent-session-resource)
       (omnigent-session-pull-request-diff commit)
     (omnigent-workspace-diff)))
 
-(defun omnigent-session--read-pr-commit (commits)
-  "Read a commit from COMMITS and return its full SHA, or nil on quit."
+(defun omnigent-session--read-pr-commit (commits &optional compare)
+  "Read a commit from COMMITS and return its full SHA, or nil on quit.
+When COMPARE is non-nil, prompt for a base and label related PRs."
   (let ((choices
          (mapcar
           (lambda (commit)
             (let ((sha (alist-get 'sha commit)))
               (cons
-               (format "%s %s"
-                       (substring sha 0 7)
-                       (alist-get 'title commit))
+               (format "%s %s%s"
+                       (substring sha 0 7) (alist-get 'title commit)
+                       (if-let* ((related
+                                  (and compare
+                                       (seq-into
+                                        (alist-get
+                                         'head_of commit)
+                                        'list))))
+                           (format " (head of %s)"
+                                   (mapconcat (lambda (pr)
+                                                (format "PR #%s"
+                                                        (alist-get
+                                                         'number pr)))
+                                              related
+                                              ", "))
+                         ""))
                sha)))
           commits)))
     (if choices
         (condition-case nil
             (cdr
              (assoc
-              (completing-read "PR commit: " choices nil t) choices))
+              (completing-read (if compare
+                                   "Compare base commit to PR HEAD: "
+                                 "PR commit: ")
+                               choices
+                               nil t)
+              choices))
           (quit
            nil))
       (message "No commits available for this PR")
@@ -5033,13 +5053,15 @@ With prefix argument COMMIT on a PR row, select one commit to view."
 
 (defun omnigent-session-pull-request-diff (&optional commit)
   "Show the diff for the linked PR at point.
-With prefix argument COMMIT, select one commit and show its diff."
+With prefix argument COMMIT, select one commit and show its diff.
+With a double prefix, compare a selected base commit to the PR head."
   (interactive "P")
   (pcase-let ((`(,id . ,url)
                (or (get-text-property
                     (line-beginning-position)
                     'omnigent-session-resource)
                    (user-error "No pull request at point")))
+              (compare (equal commit '(16)))
               (buffer (current-buffer))
               (generation omnigent-transport--generation))
     (cl-labels
@@ -5099,13 +5121,25 @@ With prefix argument COMMIT, select one commit and show its diff."
                    (when (vectorp commits)
                      (when-let* ((sha
                                   (omnigent-session--read-pr-commit
-                                   commits)))
-                       (show-diff
-                        "/commit-diff"
-                        (concat
-                         "&commit_sha=" (url-hexify-string sha))
-                        (concat url "/commits/" sha)
-                        "Fetch commit diff"))
+                                   commits
+                                   compare)))
+                       (if compare
+                           (show-diff
+                            "/compare-diff"
+                            (concat
+                             "&head_sha="
+                             (url-hexify-string head)
+                             "&from_sha="
+                             (url-hexify-string sha))
+                            (concat
+                             url "/compare/" sha ".." head)
+                            "Fetch PR comparison")
+                         (show-diff
+                          "/commit-diff"
+                          (concat
+                           "&commit_sha=" (url-hexify-string sha))
+                          (concat url "/commits/" sha)
+                          "Fetch commit diff")))
                      t))))
               t)))
        (show-diff "/diff" nil url "Fetch PR diff")))))
