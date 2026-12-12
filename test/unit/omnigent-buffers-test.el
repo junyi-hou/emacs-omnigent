@@ -84,6 +84,39 @@
           (should-not
            (omnigent-session--updated-since-visit-p session)))))))
 
+(ert-deftest omnigent-session-toggle-unread-from-row-and-conversation ()
+  "Toggle the row marker and keep a manual mark until the next visit."
+  (let* ((session '((id . "a") (title . "Example") (updated_at . 2)))
+         (omnigent-sessions (list session))
+         (omnigent-session--visiting "a")
+         (omnigent-session--last-visits (make-hash-table :test 'equal)))
+    (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
+              ((symbol-function 'omnigent-session--fringe-p) #'ignore)
+              ((symbol-function 'omnigent--session-age) (lambda (_) "1m"))
+              ((symbol-function 'frame-visible-p) (lambda (&optional _) t))
+              ((symbol-function 'current-time) (lambda () 3)))
+      (save-window-excursion
+        (with-temp-buffer
+          (setq-local major-mode 'omnigent-conversation-mode)
+          (setq-local omnigent-conversation-session-id "a")
+          (set-window-buffer (selected-window) (current-buffer))
+          (call-interactively #'omnigent-session-toggle-unread)
+          (should (omnigent-session--updated-since-visit-p session))
+          (with-temp-buffer
+            (set-window-buffer (selected-window) (current-buffer))
+            (omnigent--selection)
+            (omnigent-session--insert-session-row session 80 0 nil)
+            (goto-char (point-min))
+            (should (eq (get-text-property (point) 'face) 'success))
+            (should (search-forward "• 1m" nil t))
+            (call-interactively #'omnigent-session-toggle-unread)
+            (should-not (omnigent-session--updated-since-visit-p session))
+            (call-interactively #'omnigent-session-toggle-unread)
+            (should (omnigent-session--updated-since-visit-p session)))
+          (set-window-buffer (selected-window) (current-buffer))
+          (omnigent--selection)
+          (should-not (omnigent-session--updated-since-visit-p session)))))))
+
 (ert-deftest omnigent-session-render-truncates-title-to-window-width
     ()
   "Keep a long session title on one line before its age label."
