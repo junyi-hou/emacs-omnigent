@@ -181,24 +181,79 @@
   "Return known children of session ID."
   (gethash id omnigent-sessions--children))
 
+(defvar omnigent-sessions--side-chats (make-hash-table :test 'equal)
+  "Map source session IDs to saved side chat rows.")
+
+(defvar omnigent-sessions--side-chat-requests (make-hash-table :test 'equal)
+  "Map source session IDs to active side chat list requests.")
+
+(defun omnigent-sessions--refresh-side-chats (id)
+  "Load all saved side chats for ID and refresh the session list."
+  (unless (gethash id omnigent-sessions--side-chat-requests)
+    (let ((request (make-symbol "side-chats"))
+          (path (omnigent-transport--session-path id "/side_chats"))
+          rows)
+      (puthash id request omnigent-sessions--side-chat-requests)
+      (cl-labels
+          ((page
+            (cursors)
+            (omnigent-transport--request
+             id "GET"
+             (if cursors
+                 (concat path "?after=" (url-hexify-string (car cursors)))
+               path)
+             (lambda (status body)
+               (when (eq request
+                         (gethash id omnigent-sessions--side-chat-requests))
+                 (let* ((valid
+                         (and (omnigent-transport-success-p status)
+                              (omnigent-sessions--rows-p body 'data 'id)))
+                        (more (and valid (eq (alist-get 'has_more body) t)))
+                        (cursor (and more (alist-get 'last_id body))))
+                   (when valid
+                     (dolist (row (append (alist-get 'data body) nil))
+                       (push (cons '(omnigent-side-chat . t) row) rows)))
+                   (if (and (stringp cursor)
+                            (not (string-empty-p cursor))
+                            (not (member cursor cursors)))
+                       (page (cons cursor cursors))
+                     (remhash id omnigent-sessions--side-chat-requests)
+                     (cond
+                      ((and valid (not more))
+                       (puthash id (nreverse rows) omnigent-sessions--side-chats)
+                       (omnigent-session-render))
+                      ((eql status 404)
+                       ;; Older servers do not expose side chat listings.
+                       (remhash id omnigent-sessions--side-chats)
+                       (omnigent-session-render))
+                      ((not valid)
+                       (omnigent-sessions--error
+                        "List side chats" status body))
+                      (t
+                       (omnigent-sessions--error
+                        "List side chats" nil "Invalid page cursor"))))))))))
+        (page nil)))))
+
 (defun omnigent-sessions-row (id)
-  "Return the root or child session row for ID."
+  "Return the root, child, or side chat session row for ID."
   (or (cl-find
        id
        (omnigent-sessions-visible)
        :key (lambda (row) (alist-get 'id row))
        :test #'equal)
       (catch 'row
-        (maphash
-         (lambda (_ rows)
-           (when-let* ((row
-                        (cl-find
-                         id rows
-                         :key
-                         (lambda (row) (alist-get 'id row))
-                         :test #'equal)))
-             (throw 'row row)))
-         omnigent-sessions--children))))
+        (dolist (table (list omnigent-sessions--children
+                             omnigent-sessions--side-chats))
+          (maphash
+           (lambda (_ rows)
+             (when-let* ((row
+                          (cl-find
+                           id rows
+                           :key
+                           (lambda (row) (alist-get 'id row))
+                           :test #'equal)))
+               (throw 'row row)))
+           table)))))
 
 (defun omnigent-sessions--merge-child (row fields)
   "Return ROW with the supplied FIELDS updated."
@@ -1104,6 +1159,8 @@ Pass the status and response body to CALLBACK when supplied."
    omnigent-sessions--refresh-live-rows nil)
   (clrhash omnigent-sessions--children)
   (clrhash omnigent-sessions--child-requests)
+  (clrhash omnigent-sessions--side-chats)
+  (clrhash omnigent-sessions--side-chat-requests)
   (setq omnigent-sessions--watched-ids nil)
   (clrhash omnigent-sessions--missing-projects)
   (setq
@@ -2223,11 +2280,12 @@ The caller must obtain confirmation first."
      (lambda (row) (gethash (alist-get 'id row) nested)) sessions)))
 
 (defun omnigent-session--display-children (id)
-  "Return the family members and subagents displayed under session ID."
+  "Return the family members, subagents, and side chats under session ID."
   (append
    (and omnigent-session--family-members
         (gethash id omnigent-session--family-members))
-   (omnigent-sessions-children id)))
+   (append (omnigent-sessions-children id)
+           (gethash id omnigent-sessions--side-chats))))
 
 (defun omnigent-session--session-pending-p (session)
   "Return non-nil if SESSION has a current pending elicitation."
@@ -2535,7 +2593,9 @@ Use FACE for the full button label."
          (title
           (if (and (stringp title) (not (string-empty-p title)))
               (replace-regexp-in-string "[\n\r]" " " title)
-            "Untitled")))
+              (if (alist-get 'omnigent-side-chat session)
+                  "Side chat"
+                "Untitled"))))
     (insert (make-string indent ?\s))
     (insert
      (cond

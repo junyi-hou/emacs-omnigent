@@ -7,7 +7,7 @@
 (require 'omnigent-integration-fixture)
 
 (ert-deftest omnigent-integration-side-chat ()
-  "Ask through /btw and the Lisp API on the local mock model."
+  "Ask through /btw, reopen from the session list, and use the Lisp API."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -84,6 +84,23 @@
                  (should
                   (omnigent-integration--message-position
                    btw-question)))
+               (let ((side-id
+                      (buffer-local-value
+                       'omnigent-conversation-session-id side)))
+                 (kill-buffer side)
+                 (omnigent-session-list)
+                 (let ((position
+                        (omnigent-integration--wait
+                         (lambda () (omnigent-integration--session-row id)))))
+                   (with-selected-window
+                       (get-buffer-window "*omnigent-sessions*")
+                     (goto-char position)
+                     (omnigent-session-toggle-tree)))
+                 (setq side (omnigent-integration--open-session-row side-id))
+                 (with-current-buffer side
+                   (should omnigent--conversation-side-chat-p)
+                   (should (omnigent-integration--message-position btw-question))
+                   (should (omnigent-integration--message-position btw-reply))))
                (let ((buffers (buffer-list)))
                  (omnigent-side-chat-ask
                   id api-question
