@@ -1186,6 +1186,60 @@
       (search-forward text)
       (should (invisible-p (match-beginning 0))))))
 
+(ert-deftest omnigent-conversation-peer-message-display ()
+  "Display snapshot and streamed peer messages according to the user option."
+  (omnigent-conversation-test--buffer
+    (let ((omnigent-conversation-peer-message-display 'collapse))
+      (cl-letf (((symbol-function 'omnigent-sessions-visible)
+                 (lambda ()
+                   '(((id . "reviewer") (title . "Reviewer"))))))
+        (omnigent-conversation--put-item
+         '((id . "snapshot-peer")
+           (type . "message")
+           (data
+            .
+            ((role . "user")
+             (content
+              .
+              [((type . "input_text")
+                (text
+                 .
+                 "[Message from session reviewer]\nSnapshot report"))])))))
+        (omnigent-conversation--event
+         "session.input.consumed"
+         '((data
+            .
+            ((item_id . "stream-peer")
+             (type . "message")
+             (data
+              .
+              ((role . "user")
+               (content
+                .
+                "[Message from session builder]\nStream report")))))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "▶ Received 1 message from Reviewer"))
+        (omnigent-conversation-fold-at-point t)
+        (goto-char (point-min))
+        (should (looking-at "▼ Received 1 message from Reviewer"))
+        (search-forward "Snapshot report")
+        (should-not (invisible-p (match-beginning 0)))
+        (search-forward "▶ Received 1 message from builder")
+        (search-forward "Stream report")
+        (should (invisible-p (match-beginning 0)))
+        (setq omnigent-conversation-peer-message-display 'show)
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "Received 1 message from Reviewer"))
+        (search-forward "Stream report")
+        (should-not (invisible-p (match-beginning 0)))
+        (setq omnigent-conversation-peer-message-display 'hide)
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should-not (search-forward "Received 1 message" nil t))
+        (should-not (search-forward "Stream report" nil t))))))
+
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
   (omnigent-conversation-test--buffer
