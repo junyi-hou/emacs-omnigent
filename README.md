@@ -334,16 +334,15 @@ conversations, and diff buffers. These buffers skip directory-local
 settings. Omnigent requests workspace changes through its server and
 displays the patch in Emacs.
 
-When you click a file reference in a conversation, Omnigent asks the server
-for the workspace root. For a mapped remote runner, it combines the runner's
-TRAMP prefix, the workspace root, and the relative file path. Emacs then
-visits that path through TRAMP.
+When you open a workspace file from a transcript link or attachment button,
+Emacs downloads it through the session API and opens a read-only local copy.
+The preview keeps the session and the relative path for attaching the file
+or selected lines.
 
-When you run `omnigent-attach-file-to-session` from a remote file buffer,
-Omnigent checks whether the visited file path starts with a session's mapped
-workspace directory, including its TRAMP prefix. It adds the path relative
-to that workspace to the composer. This check uses only the path text and
-does not resolve remote symlinks.
+From a regular remote file buffer, `omnigent-attach-file-to-session` checks
+whether the file path starts with a session's mapped workspace directory,
+including its TRAMP prefix. It compares the path text without resolving
+remote symlinks.
 
 ## Alternatives
 

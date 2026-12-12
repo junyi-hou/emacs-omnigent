@@ -1966,44 +1966,55 @@
       (should (equal draft (buffer-string))))))
 
 (ert-deftest omnigent-conversation-follows-workspace-file-links ()
-  "Open rendered links in the workspace and ask before opening remote files."
-  (dolist (scenario
-           '(("src/a.el:3" "/workspace/" nil "/workspace/src/a.el")
-             ("/workspace/src/a.el:3"
-              "/ssh:runner:/workspace/"
-              t
-              "/ssh:runner:/workspace/src/a.el")
-             ("src/a.el:3" "/ssh:runner:/workspace/" nil nil)))
-    (pcase-let ((`(,target ,workspace ,answer ,expected) scenario))
-      (with-temp-buffer
-        (let ((default-directory "/tmp/")
-              opened
-              prompts)
-          (insert (format "[Source](%s)" target))
-          (omnigent-conversation--markdown-apply
-           (point-min) (point-max) t)
-          (goto-char (+ (point-min) 2))
-          (cl-letf (((symbol-function
-                      'omnigent-workspace-default-directory)
-                     (lambda () workspace))
-                    ((symbol-function 'y-or-n-p)
-                     (lambda (_prompt)
-                       (push 'prompt prompts)
-                       answer))
-                    ((symbol-function 'find-file)
-                     (lambda (path)
-                       (setq opened (expand-file-name path))
-                       (erase-buffer)
-                       (insert "one\ntwo\nthree\n"))))
-            (call-interactively (key-binding (kbd "RET"))))
-          (should (equal opened expected))
-          (should
-           (equal
-            prompts
-            (when (file-remote-p workspace)
-              '(prompt))))
-          (when expected
-            (should (= (line-number-at-pos) 3))))))))
+  "Use the session API for rendered relative and absolute workspace links."
+  (dolist (target '("src/a.el:3" "/workspace/src/a.el:3"))
+    (with-temp-buffer
+      (let ((omnigent-conversation-session-id "session")
+            (omnigent-conversation--workspace-context
+             '((workspace . "/workspace")))
+            opened)
+        (insert (format "[Source](%s)" target))
+        (omnigent-conversation--markdown-apply
+         (point-min) (point-max) t)
+        (goto-char (+ (point-min) 2))
+        (cl-letf (((symbol-function 'omnigent--workspace-open-file)
+                   (lambda (&rest args) (setq opened args))))
+          (call-interactively (key-binding (kbd "RET"))))
+        (should (equal opened '("session" "src/a.el" 3)))))))
+
+(ert-deftest omnigent-workspace-opens-read-only-local-copy ()
+  "Open the downloaded bytes at the requested line and clean up the copy."
+  (with-temp-buffer
+    (let (opened
+          file
+          directory)
+      (unwind-protect
+          (cl-letf (((symbol-function 'omnigent-workspace-read-file)
+                     (lambda (_id _path callback)
+                       (funcall callback 200 "one\n two\n")))
+                    ((symbol-function 'pop-to-buffer)
+                     (lambda (buffer &rest _) (setq opened buffer))))
+            (omnigent--workspace-open-file "session" "src/file.txt" 2)
+            (with-current-buffer opened
+              (setq
+               file buffer-file-name
+               directory (file-name-directory file))
+              (should buffer-read-only)
+              (should
+               (equal (file-name-nondirectory file) "file.txt"))
+              (should (equal (buffer-string) "one\n two\n"))
+              (should (= (line-number-at-pos) 2))
+              (should
+               (equal
+                omnigent--workspace-file-source
+                (list
+                 omnigent-transport--generation
+                 "session"
+                 "src/file.txt")))))
+        (when (buffer-live-p opened)
+          (kill-buffer opened)))
+      (should-not (file-exists-p file))
+      (should-not (file-directory-p directory)))))
 
 (ert-deftest omnigent-attachment-button-opens-session-file ()
   "Keep attachment buttons active after Markdown fontification."
@@ -2014,7 +2025,7 @@
           (omnigent-conversation-host-id "host")
           opened)
       (insert "Review")
-      (omnigent--attachment-set '("src/a.el"))
+      (omnigent--attachment-set '("src/a.el:4-8"))
       (omnigent-conversation--markdown-apply
        (point-min) (point-max) nil)
       (goto-char (point-min))
@@ -2023,22 +2034,16 @@
        (eq
         (get-text-property (1- (point)) 'face)
         'omnigent-conversation-attachment))
-      (search-forward "src/a.el")
+      (search-forward "src/a.el:4-8")
       (let ((button (button-at (1- (point)))))
         (should button)
         (should (eq (get-text-property (1- (point)) 'face) 'link))
         (should
          (eq (get-text-property (1- (point)) 'font-lock-face) 'link))
-        (cl-letf (((symbol-function 'omnigent-workspace--root)
-                   (lambda (_id callback)
-                     (funcall callback 200 '((base . "/workspace")))))
-                  ((symbol-function 'omnigent-workspace-host-mapping)
-                   (lambda (_host) 'local))
-                  ((symbol-function 'find-file)
-                   (lambda (filename &rest _)
-                     (setq opened filename))))
+        (cl-letf (((symbol-function 'omnigent--workspace-open-file)
+                   (lambda (&rest args) (setq opened args))))
           (button-activate button))
-        (should (equal opened "/workspace/src/a.el"))))))
+        (should (equal opened '("session" "src/a.el" 4)))))))
 
 (ert-deftest omnigent-attach-file-to-session-requires-visited-file ()
   "Report a user error before resolving a path in a non-file buffer."

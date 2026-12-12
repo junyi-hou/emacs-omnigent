@@ -1,18 +1,11 @@
 # Workspace paths
 
-Omnigent uses the session workspace directory to locate files in Emacs.
-The client can also look up the environment root to open files linked from
-conversation text.
-
-The root listing endpoint is:
-
-```text
-GET /v1/sessions/{id}/resources/environments/default/filesystem
-```
-
-Its directory response includes an absolute `base` path. The session snapshot
-from `GET /v1/sessions/{id}` also has a `workspace` field. That field can be
-null or contain a path that differs from the environment root.
+Transcript links and attachment buttons open local read-only copies of
+workspace files. The client uses the session's authenticated Workspace API
+relay and falls back to the session filesystem REST endpoint. It needs a
+workspace-relative path. For an absolute transcript link inside the
+workspace, the client uses the session snapshot's `workspace` field to
+compute that path.
 
 The workspace picker uses the host filesystem API to validate paths. For a
 home-relative path, it gets the absolute directory from a child entry or
@@ -38,10 +31,6 @@ To run a command in the current conversation's workspace, bind the directory:
 
 You can also pass a session row explicitly. The helper constructs the path
 in Emacs. Commands that access a remote path can start an SSH connection.
-
-During runner startup, a host-only filesystem listing can omit the root.
-The client retries that response every half second for up to five seconds.
-Disconnecting stops retries.
 
 ## Workspace patches
 

@@ -57,57 +57,6 @@
    (omnigent-workspace-local-filename
     "/workspace" "../secret" 'local)))
 
-(ert-deftest omnigent-workspace-root-retries-host-only-listing ()
-  "Retry transient host listings, bound retries, and stop after disconnect."
-  (dolist (scenario '(ready unavailable disconnected))
-    (let ((omnigent-transport--generation 0)
-          (attempts 0)
-          scheduled
-          result)
-      (cl-letf (((symbol-function 'omnigent-transport--request)
-                 (lambda (_session-id
-                          _method path callback &optional _data)
-                   (if (string-suffix-p "/filesystem" path)
-                       (progn
-                         (cl-incf attempts)
-                         (funcall callback
-                                  200
-                                  (if (and (eq scenario 'ready)
-                                           (> attempts 1))
-                                      '((base . "/workspace"))
-                                    '((object . "list")
-                                      (data . [])))))
-                     (funcall callback 200 '((data . []))))))
-                ((symbol-function 'run-at-time)
-                 (lambda (_time _repeat function &rest _args)
-                   (setq scheduled function))))
-        (omnigent-workspace--root
-         "id" (lambda (status body) (setq result (cons status body))))
-        (should scheduled)
-        (should-not result)
-        (when (eq scenario 'disconnected)
-          (cl-incf omnigent-transport--generation))
-        (while scheduled
-          (let ((next scheduled))
-            (setq scheduled nil)
-            (funcall next)))
-        (pcase scenario
-          ('ready
-           (should (= attempts 2))
-           (should (= (car result) 200))
-           (should
-            (equal (alist-get 'base (cdr result)) "/workspace")))
-          ('unavailable
-           (should (= attempts 11))
-           (should
-            (equal result '(200 (object . "list") (data . [])))))
-          ('disconnected
-           (should (= attempts 1))
-           (should-not result)))))))
-
-(provide 'omnigent-workspace-test)
-;;; omnigent-workspace-test.el ends here
-
 (ert-deftest omnigent-workspace-reads-connect-file-bytes ()
   "Preserve file bytes across Connect data frames and require a closing frame."
   (let* ((frames
@@ -193,3 +142,6 @@
     (should (equal result '(200 (((name . "a")) ((name . "b"))))))
     (should
      (equal (mapcar #'car requests) '("GET" "GET" "POST" "POST")))))
+
+(provide 'omnigent-workspace-test)
+;;; omnigent-workspace-test.el ends here
