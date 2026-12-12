@@ -3534,6 +3534,84 @@ When MODE is nil, prompt with the modes for the current agent."
         (user-error "No session at point"))
       (omnigent--open id (alist-get 'title session)))))
 
+(defun omnigent-session--search-complete ()
+  "Show completions for the session search input."
+  (interactive)
+  (completion-in-region
+   (minibuffer-prompt-end) (point-max) minibuffer-completion-table
+   minibuffer-completion-predicate))
+
+;;;###autoload
+(defun omnigent-session-search ()
+  "Search loaded session titles and open the selected session.
+Show the project and parent in completion annotations."
+  (interactive)
+  (let ((generation omnigent-transport--generation)
+        (rows (make-hash-table :test 'equal))
+        (choices (make-hash-table :test 'equal))
+        (sessions (omnigent-sessions-visible)))
+    (maphash
+     (lambda (_ children)
+       (setq sessions (append sessions children)))
+     omnigent-sessions--children)
+    (dolist (row sessions)
+      (let ((id (alist-get 'id row)))
+        (unless (gethash id rows)
+          (puthash id row rows)
+          (when (omnigent-sessions--archive-visible-p row)
+            (let* ((title (or (alist-get 'title row) id))
+                   (label title)
+                   (number 1))
+              (while (gethash label choices)
+                (setq label (format "%s [%d]" title (cl-incf number))))
+              (puthash label row choices))))))
+    (when (zerop (hash-table-count choices))
+      (user-error "No loaded sessions to search"))
+    (let* ((annotate
+            (lambda (label)
+              (let* ((row (gethash label choices))
+                     (parent-id (alist-get 'parent_session_id row))
+                     (parent (gethash parent-id rows))
+                     (project-id
+                      (or (alist-get 'project_id row)
+                          (alist-get 'project_id parent)))
+                     (project
+                      (seq-find
+                       (lambda (item)
+                         (equal project-id (alist-get 'id item)))
+                       (or omnigent-sessions--project-catalog
+                           omnigent-sessions-projects)))
+                     (context
+                      (delq nil
+                            (list (or (alist-get 'name project) project-id)
+                                  (or (alist-get 'title parent) parent-id)))))
+                (when context
+                  (concat "  " (string-join context " › "))))))
+           (choice
+            (minibuffer-with-setup-hook
+                (lambda ()
+                  (setq-local completion-styles '(substring basic))
+                  (when (eq omnigent-completion-frontend 'corfu)
+                    (require 'omnigent-corfu)
+                    (omnigent-corfu-setup)
+                    (use-local-map (copy-keymap (current-local-map)))
+                    (local-set-key [remap minibuffer-complete]
+                                   #'omnigent-session--search-complete)))
+              (completing-read
+               "Search loaded sessions: "
+               (lambda (input predicate action)
+                 (if (eq action 'metadata)
+                     `(metadata
+                       (category . omnigent-session)
+                       (annotation-function . ,annotate))
+                   (complete-with-action action choices input predicate)))
+               nil t)))
+           (row (gethash choice choices)))
+      (unless (= generation omnigent-transport--generation)
+        (user-error "Server changed during selection"))
+      (when row
+        (omnigent--open (alist-get 'id row) (alist-get 'title row))))))
+
 (defun omnigent-session--project-heading ()
   "Return the position of the project heading for the current line."
   (save-excursion

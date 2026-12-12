@@ -137,6 +137,7 @@ periodically.
 | `u` | `omnigent-session-undo-action` | Undo a move or archive change. |
 | `C-r` | `omnigent-session-redo-action` | Redo a move or archive change. |
 | `/` | `omnigent-session-find-project` | Find a project. |
+| `s` | `omnigent-session-search` | Search loaded session titles. Press `TAB` for project and parent context. |
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
 | `A` | `omnigent-session-toggle-archived-sessions` | Switch between your sessions and archived sessions. |
 | `a` | `omnigent-session-archive-at-point` | Toggle archive on the selected session. |
@@ -266,7 +267,7 @@ to `corfu`. The integration is off by default.
 
 | Option | Default | Description |
 |---|---|---|
-| `omnigent-completion-frontend` | `nil` | Set to `corfu` to enable Corfu in conversations. |
+| `omnigent-completion-frontend` | `nil` | Set to `corfu` to enable Corfu in conversations and session search. |
 | `omnigent-side-chat-display-action` | Right side window, 40% width. | Choose where side chats open; `nil` leaves them undisplayed. |
 | `omnigent-conversation-mode-map` | See bindings above. | Customize conversation bindings. |
 | `omnigent-transport-history-limit` | `5000` | Limit committed conversation items loaded and retained. |

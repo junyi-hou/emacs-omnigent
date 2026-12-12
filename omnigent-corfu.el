@@ -8,7 +8,7 @@
 ;;; Code:
 
 (defun omnigent-corfu-setup ()
-  "Enable Corfu in the current conversation."
+  "Enable Corfu in the current buffer."
   (require 'corfu)
   (corfu-mode 1))
 

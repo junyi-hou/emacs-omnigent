@@ -21,7 +21,7 @@
 
 (defcustom omnigent-completion-frontend nil
   "Completion frontend used in conversation buffers.
-When set to `corfu', enable Corfu in conversation buffers."
+When set to `corfu', enable Corfu in conversations and session search."
   :type '(choice (const :tag "None" nil) (const corfu))
   :group 'omnigent)
 
@@ -135,6 +135,7 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "u") #'omnigent-session-undo-action)
     (define-key map (kbd "C-r") #'omnigent-session-redo-action)
     (define-key map (kbd "/") #'omnigent-session-find-project)
+    (define-key map (kbd "s") #'omnigent-session-search)
     (define-key map (kbd "g") #'omnigent-session-refresh)
     (define-key
      map (kbd "+") #'omnigent-session-increase-session-limit)
