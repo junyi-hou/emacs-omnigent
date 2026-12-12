@@ -107,3 +107,89 @@
 
 (provide 'omnigent-workspace-test)
 ;;; omnigent-workspace-test.el ends here
+
+(ert-deftest omnigent-workspace-reads-connect-file-bytes ()
+  "Preserve file bytes across Connect data frames and require a closing frame."
+  (let* ((frames
+          (concat
+           (omnigent-workspace--frame
+            "{\"metadata\":{\"size\":\"3\"}}")
+           (omnigent-workspace--frame "{\"data\":\"AP8=\"}")
+           (omnigent-workspace--frame "{\"data\":\"Cg==\"}")))
+         (end (concat (unibyte-string 2 0 0 0 2) "{}")))
+    (should
+     (equal
+      (omnigent-workspace--read-stream
+       (concat frames end))
+      (unibyte-string 0 255 10)))
+    (should-error (omnigent-workspace--read-stream frames))))
+
+(ert-deftest omnigent-workspace-reads-files-through-rest-fallback ()
+  "Read exact bytes through REST when the relay refuses a sandbox read."
+  (let (requests
+        result)
+    (cl-letf
+        (((symbol-function 'omnigent-transport--request)
+          (lambda (id method url callback &rest _)
+            (push (list id method url) requests)
+            (if (equal method "POST")
+                (let
+                    ((frame
+                      (omnigent-workspace--frame
+                       "{\"error\":{\"code\":\"failed_precondition\"}}")))
+                  (aset frame 0 2)
+                  (funcall callback 200 frame))
+              (funcall
+               callback
+               200
+               '((object
+                  . "session.environment.filesystem.file_content")
+                 (encoding . "base64") (content . "AP8=")))))))
+      (omnigent-workspace-read-file
+       "session"
+       "src/a b"
+       (lambda (status bytes) (setq result (list status bytes)))))
+    (should (equal result (list 200 (unibyte-string 0 255))))
+    (should
+     (equal
+      (nreverse requests)
+      '(("session"
+         "POST"
+         "/v1/sessions/session/workspace/omnigent.api.workspace.v1alpha1.WorkspaceService/ReadFile")
+        ("session"
+         "GET"
+         "/v1/sessions/session/resources/environments/default/filesystem/src/a%20b"))))))
+
+(ert-deftest omnigent-workspace-directory-fallback-restarts-pagination
+    ()
+  "Discard partial relay pages and start REST at the first page."
+  (let (requests
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id method url callback &optional data)
+                 (push (list method url data) requests)
+                 (cond
+                  ((equal (alist-get 'pageToken data) "")
+                   (funcall callback
+                            200
+                            '((entries . [((name . "relay-only"))])
+                              (nextPageToken . "relay-token"))))
+                  ((equal method "POST")
+                   (funcall callback 503 nil))
+                  ((string-match-p "&after=rest-token" url)
+                   (funcall callback
+                            200
+                            '((data . [((name . "b"))]))))
+                  (t
+                   (funcall callback
+                            200
+                            '((data . [((name . "a"))])
+                              (has_more . t)
+                              (last_id . "rest-token"))))))))
+      (omnigent-workspace-list-directory
+       "session"
+       ""
+       (lambda (status entries) (setq result (list status entries)))))
+    (should (equal result '(200 (((name . "a")) ((name . "b"))))))
+    (should
+     (equal (mapcar #'car requests) '("GET" "GET" "POST" "POST")))))

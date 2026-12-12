@@ -252,7 +252,7 @@ authentication headers when both use the same header name."
 
 (defun omnigent-transport--response-body ()
   "Return the current HTTP response body as parsed JSON or a raw string.
-Return nil for an empty body."
+Preserve Connect JSON stream frames as bytes.  Return nil for an empty body."
   (let ((start
          (if (and (boundp 'url-http-end-of-headers)
                   (markerp url-http-end-of-headers))
@@ -262,19 +262,34 @@ Return nil for an empty body."
              (if (re-search-forward "\r\n\r\n\\|\n\n" nil t)
                  (point)
                (point-max))))))
-    (goto-char start)
-    (let ((raw (buffer-substring-no-properties (point) (point-max))))
-      (if (string-empty-p raw)
-          nil
-        (condition-case nil
-            (json-parse-string raw
-                               :object-type 'alist
-                               :array-type 'array
-                               :null-object nil
-                               :false-object
-                               :json-false)
-          (json-parse-error
-           raw))))))
+    (let ((connect-stream
+           (save-excursion
+             (goto-char (point-min))
+             (let ((case-fold-search t))
+               (re-search-forward
+                "^Content-Type:[ \t]*application/connect[+]json\\b"
+                start t)))))
+      (goto-char start)
+      ;; url-http's header marker points at the last newline.
+      (when (and connect-stream (eq (char-after) ?\n))
+        (forward-char))
+      (let ((raw
+             (buffer-substring-no-properties (point) (point-max))))
+        (cond
+         (connect-stream
+          raw)
+         ((string-empty-p raw)
+          nil)
+         (t
+          (condition-case nil
+              (json-parse-string raw
+                                 :object-type 'alist
+                                 :array-type 'array
+                                 :null-object nil
+                                 :false-object
+                                 :json-false)
+            (json-parse-error
+             raw))))))))
 
 (defun omnigent-transport--url-callback (status callback generation)
   "Call CALLBACK with STATUS and the response for current GENERATION.
