@@ -7,13 +7,15 @@
 (require 'omnigent-integration-fixture)
 
 (ert-deftest omnigent-integration-conversation-directory ()
-  "Open a workspace attachment from a conversation with a local home directory."
+  "Open a workspace attachment through the session API without an SSH mapping."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
            (omnigent-integration-run-server-url run))
           (omnigent-auth-token-function nil)
           (omnigent-open-session-list-on-connect t)
+          (omnigent-host-address-function
+           (lambda (_context) (error "No SSH mapping")))
           (workspace
            (expand-file-name "workspace"
                              (omnigent-integration-run-root run)))
@@ -44,8 +46,19 @@
                     (insert-text-button path))))
                (setq file-buffer
                      (omnigent-integration--wait
-                      (lambda () (find-buffer-visiting file))))
+                      (lambda ()
+                        (seq-find
+                         (lambda (buffer)
+                           (equal
+                            (buffer-local-value
+                             'omnigent--workspace-file-source buffer)
+                            (list
+                             omnigent-transport--generation id path)))
+                         (buffer-list)))))
                (with-current-buffer file-buffer
+                 (should buffer-read-only)
+                 (should-not (file-remote-p buffer-file-name))
+                 (should-not (equal buffer-file-name file))
                  (should (equal (buffer-string) updated)))))
          (when (buffer-live-p file-buffer)
            (kill-buffer file-buffer))
