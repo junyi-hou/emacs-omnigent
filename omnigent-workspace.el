@@ -287,31 +287,6 @@ has name, path and type fields in the REST filesystem format."
           (pageToken . ,(or cursor "")))))))
    (page t nil nil nil)))
 
-(defun omnigent-workspace--root
-    (session-id callback &optional attempt)
-  "Fetch SESSION-ID's root, retrying a host-only listing before CALLBACK.
-ATTEMPT counts retries while the runner starts; disconnect cancels retries."
-  (let ((generation omnigent-transport--generation)
-        (attempt (or attempt 0)))
-    (omnigent-transport--request
-     session-id
-     "GET"
-     (omnigent-workspace--path session-id "filesystem")
-     (lambda (status body)
-       ;; ponytail: retry for five seconds; use a server readiness signal when available.
-       (if (and (omnigent-transport-success-p status)
-                (listp body)
-                (equal (alist-get 'object body) "list")
-                (not (assq 'base body))
-                (< attempt 10))
-           (run-at-time
-            0.5 nil
-            (lambda ()
-              (when (= generation omnigent-transport--generation)
-                (omnigent-workspace--root session-id callback
-                                          (1+ attempt)))))
-         (funcall callback status body))))))
-
 (defun omnigent-workspace-local-filename (root path &optional mapping)
   "Return a filename for ROOT and relative PATH using trusted MAPPING.
 MAPPING must be `local' for a known local runner, or a TRAMP prefix string

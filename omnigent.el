@@ -304,24 +304,95 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
      ((and path
            (not (string-empty-p path))
            (not (or (url-type parsed) (url-fullness parsed))))
-      (let* ((directory (omnigent-workspace-default-directory))
-             (path
-              (funcall markdown-translate-filename-function path))
-             (path-remote (file-remote-p path))
-             (remote (or path-remote (file-remote-p directory))))
-        (when (or (not remote)
-                  (y-or-n-p (format "Open file on %s? " remote)))
-          (find-file
-           (if path-remote
-               path
-             (concat
-              remote
-              (expand-file-name path (file-local-name directory)))))
-          (when line
-            (goto-char (point-min))
-            (forward-line (1- line))))))
+      (omnigent--workspace-open-file
+       omnigent-conversation-session-id
+       (omnigent--workspace-link-path
+        (funcall markdown-translate-filename-function path))
+       line))
      (t
       (markdown-follow-thing-at-point nil)))))
+
+(defun omnigent--workspace-link-path (path)
+  "Return PATH relative to the current conversation workspace."
+  (when (file-remote-p path)
+    (user-error "Expected a path in the session workspace"))
+  (let ((root
+         (alist-get
+          'workspace
+          (or omnigent-conversation--workspace-context
+              (omnigent-sessions-row
+               omnigent-conversation-session-id)))))
+    (if (and (stringp root) (string-prefix-p "/" root))
+        (let* ((directory (file-name-as-directory root))
+               (absolute (expand-file-name path directory)))
+          (unless (string-prefix-p directory absolute)
+            (user-error "File is outside the session workspace"))
+          (substring absolute (length directory)))
+      (when (file-name-absolute-p path)
+        (user-error "Session workspace root is unavailable"))
+      path)))
+
+(defvar-local omnigent--workspace-file-source nil
+  "Connection generation, session ID, and relative path of this preview.")
+
+(defun omnigent--workspace-open-file (session-id path &optional line)
+  "Download PATH from SESSION-ID and open a read-only copy at LINE."
+  (unless (stringp session-id)
+    (user-error "No session at point"))
+  (let ((generation omnigent-transport--generation)
+        (source (current-buffer)))
+    (omnigent-workspace-read-file
+     session-id path
+     (lambda (status body)
+       (when (and (= generation omnigent-transport--generation)
+                  (buffer-live-p source))
+         (if (omnigent-transport-success-p status)
+             (condition-case err
+                 (omnigent--workspace-visit-copy
+                  session-id path line body)
+               (error
+                (message "Open workspace file: %s"
+                         (error-message-string err))))
+           (message "%s"
+                    (omnigent-transport-error-message
+                     "Open workspace file" status body))))))))
+
+(defun omnigent--workspace-visit-copy (session-id path line bytes)
+  "Visit a local copy of BYTES from SESSION-ID and PATH at LINE."
+  (let* ((default-directory temporary-file-directory)
+         (directory (make-temp-file "omnigent-workspace-" t))
+         (file
+          (expand-file-name (file-name-nondirectory path) directory))
+         buffer)
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'no-conversion))
+            (write-region bytes nil file nil 'silent))
+          (let ((enable-local-variables nil)
+                (enable-local-eval nil))
+            (setq buffer (find-file-noselect file)))
+          (with-current-buffer buffer
+            (setq
+             omnigent--workspace-file-source (list omnigent-transport--generation session-id path)
+             buffer-read-only t)
+            (add-hook 'kill-buffer-hook
+                      (lambda ()
+                        (omnigent--workspace-delete-copy
+                         file directory))
+                      nil t)
+            (when line
+              (goto-char (point-min))
+              (forward-line (1- line))))
+          (pop-to-buffer buffer))
+      (unless buffer
+        (omnigent--workspace-delete-copy file directory)))))
+
+(defun omnigent--workspace-delete-copy (file directory)
+  "Remove preview FILE and its private DIRECTORY if empty."
+  (ignore-errors
+    (delete-file file))
+  (ignore-errors
+    (delete-directory directory)))
 
 ;;;###autoload
 (defun omnigent-conversation-open-block ()
@@ -2576,33 +2647,17 @@ Construct the path without checking it on the runner."
       ""
       (omnigent-workspace-host-mapping context)))))
 
-(defun omnigent--attachment-open-result (buffer path status body)
-  "Open PATH for BUFFER using workspace root STATUS and BODY."
-  (when (buffer-live-p buffer)
-    (with-current-buffer buffer
-      (let ((root (alist-get 'base body)))
-        (if (and (omnigent-transport-success-p status) (stringp root))
-            (find-file
-             (omnigent-workspace-local-filename
-              root path
-              (omnigent-workspace-host-mapping
-               (or omnigent-conversation--workspace-context
-                   (omnigent-sessions-row
-                    omnigent-conversation-session-id)
-                   `((host_id . ,omnigent-conversation-host-id))))))
-          (message "%s"
-                   (omnigent-transport-error-message
-                    "Open attached file" status body)))))))
-
 (defun omnigent--attachment-open (button)
   "Open the file named by BUTTON in the session workspace."
-  (let ((path (button-label button)))
-    (when (string-match "\\`\\(.*\\):[0-9]+-[0-9]+\\'" path)
-      (setq path (match-string 1 path)))
-    (omnigent-workspace--root
-     omnigent-conversation-session-id
-     (apply-partially #'omnigent--attachment-open-result
-                      (current-buffer) path))))
+  (let ((path (button-label button))
+        line)
+    (when (string-match "\\`\\(.*\\):\\([0-9]+\\)-[0-9]+\\'" path)
+      (setq
+       line (string-to-number (match-string 2 path))
+       path (match-string 1 path)))
+    (omnigent--workspace-open-file
+     omnigent-conversation-session-id path
+     line)))
 
 (defun omnigent--attachment-set (paths)
   "Replace the composer attachments with workspace paths or blocks in PATHS."
@@ -3035,7 +3090,8 @@ Use 'new to also skip history loading for a fresh side chat."
 ;;;###autoload
 (defun omnigent-attach-file-to-session ()
   "Attach the visited file or active region to a matching session composer.
-Match remote files by their TRAMP prefix and path."
+Match remote files by their TRAMP prefix and path.
+Use the original session and path for a downloaded workspace preview."
   (interactive)
   (unless buffer-file-name
     (user-error "This buffer does not visit a file"))
@@ -3056,9 +3112,19 @@ Match remote files by their TRAMP prefix and path."
                     (line-number-at-pos region-start t)
                     (line-number-at-pos
                      (max region-start (1- region-end)) t))))
+         (preview omnigent--workspace-file-source)
          resolved-file
          matches)
-    (dolist (session (omnigent-sessions-visible))
+    (when preview
+      (pcase-let ((`(,generation ,id ,path) preview))
+        (unless (= generation omnigent-transport--generation)
+          (user-error
+           "Workspace preview belongs to a previous connection"))
+        (when-let* ((session (omnigent-sessions-row id)))
+          (push (cons session (concat path range)) matches))))
+    (dolist (session
+             (unless preview
+               (omnigent-sessions-visible)))
       (let* ((id (alist-get 'id session))
              (root (alist-get 'workspace session))
              (host (alist-get 'host_id session)))
