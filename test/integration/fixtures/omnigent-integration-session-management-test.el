@@ -96,7 +96,15 @@
                        (get-text-property
                         (point) 'omnigent-session-project))
                       (id
-                       (omnigent-integration--mock-session run title))
+                       (cl-letf (((symbol-function 'completing-read)
+                                  (lambda (prompt &rest _)
+                                    (should
+                                     (string-prefix-p
+                                      "Workspace on " prompt))
+                                    (omnigent-integration-run-root
+                                     run))))
+                         (omnigent-integration--mock-session
+                          run title)))
                       (session
                        (omnigent-integration--session-fields
                         id `((project_id . ,project-id))))
