@@ -389,3 +389,37 @@
            (equal sent '("example password\n" "operator\n"))))))))
 
 ;;; omnigent-test.el ends here
+
+(ert-deftest omnigent-session-search-opens-the-selected-duplicate-title ()
+  "Show project and parent context and open the selected session by ID."
+  (let ((omnigent-sessions
+         '(((id . "parent") (title . "API launch") (project_id . "p"))
+           ((id . "root") (title . "Review"))))
+        (omnigent-sessions-projects '(((id . "p") (name . "Atlas"))))
+        (omnigent-sessions--project-catalog nil)
+        (omnigent-sessions--project-lists (make-hash-table :test 'equal))
+        (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-transport--archived-view nil)
+        (omnigent-completion-frontend nil)
+        opened)
+    (puthash "parent"
+             '(((id . "child") (title . "Review")
+                (parent_session_id . "parent")))
+             omnigent-sessions--children)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (let* ((matches (all-completions "Review" table))
+                        (metadata (completion-metadata "" table nil))
+                        (annotate
+                         (completion-metadata-get metadata 'annotation-function)))
+                   (should (= 2 (length matches)))
+                   (or (seq-find
+                        (lambda (match)
+                          (equal (funcall annotate match)
+                                 "  Atlas › API launch"))
+                        matches)
+                       (ert-fail "Missing child context")))))
+              ((symbol-function 'omnigent--open)
+               (lambda (id title) (setq opened (list id title)))))
+      (omnigent-session-search)
+      (should (equal opened '("child" "Review"))))))
