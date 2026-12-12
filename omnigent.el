@@ -263,7 +263,14 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
                 (when (mouse-event-p last-command-event)
                   last-command-event)))
   (when event
-    (mouse-set-point event))
+    (mouse-set-point event)
+    (when-let* ((hit (posn-string (event-start event)))
+                (offset
+                 (get-text-property
+                  (cdr hit) 'omnigent-conversation-link-offset
+                  (car hit))))
+      (back-to-indentation)
+      (forward-char offset)))
   (let* ((url (markdown-link-url))
          (line
           (when (and url (string-match ":\\([0-9]+\\)\\'" url))

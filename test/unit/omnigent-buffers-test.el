@@ -4089,6 +4089,43 @@ ls -la
         (search-forward "```text\n")
         (should-not (get-text-property (point) 'display))))))
 
+(ert-deftest omnigent-conversation-markdown-wraps-wide-table-cells ()
+  "Wrap cells within their columns and preserve the source rows."
+  (let ((source
+         (concat
+          "| Name | N |\n| --- | ---: |\n"
+          "| **alpha beta** [gamma](https://example.org) | 12 |\n")))
+    (with-temp-buffer
+      (insert source)
+      (put-text-property (point-min) (point-max) 'line-prefix "   ")
+      (cl-letf (((symbol-function 'window-max-chars-per-line)
+                 (lambda (&rest _) 23)))
+        (omnigent-conversation--markdown-apply
+         (point-min) (point-max) t))
+      (should
+       (equal
+        (buffer-substring-no-properties
+         (point-min) (point-max))
+        source))
+      (goto-char (point-min))
+      (forward-line 2)
+      (let ((row (get-text-property (point) 'display)))
+        (should
+         (equal row "| alpha beta  | 12 |\n| gamma       |    |"))
+        (should (get-text-property 2 'face row))
+        (let* ((link (string-match "gamma" row))
+               (offset
+                (get-text-property
+                 link 'omnigent-conversation-link-offset
+                 row)))
+          (should
+           (eq
+            (get-text-property link 'keymap row)
+            omnigent-conversation--markdown-link-map))
+          (forward-char offset)
+          (should
+           (equal (markdown-link-url) "https://example.org")))))))
+
 (ert-deftest
     omnigent-conversation-markdown-colon-prose-is-not-metadata
     ()
