@@ -785,10 +785,120 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
        (alist-get 'git (cdr draft)) nil)
       t)))
 
+(defun omnigent--create-project-defaults (draft project finish)
+  "Set creation defaults for PROJECT in DRAFT, then call FINISH."
+  (let* ((fields (cdr draft))
+         (row
+          (cl-find
+           project
+           omnigent-sessions-projects
+           :key (lambda (item) (alist-get 'id item))
+           :test #'equal))
+         (config (alist-get 'config row))
+         (url (alist-get 'url (alist-get 'repository config))))
+    (when (and (stringp url) (not (string-empty-p url)))
+      (setf (alist-get 'workspaces fields) (vector url)))
+    (if (omnigent--create-managed-p)
+        (funcall finish)
+      (setf
+       (alist-get 'host_id fields) nil
+       (alist-get 'workspace fields) nil)
+      (let ((rows
+             (append
+              (cadr
+               (gethash project omnigent-sessions--project-lists))
+              omnigent-sessions))
+            locations)
+        (dolist (row
+                 (seq-uniq rows
+                           (lambda (a b)
+                             (equal
+                              (alist-get 'id a) (alist-get 'id b)))))
+          (let ((host (alist-get 'host_id row))
+                (workspace (alist-get 'workspace row)))
+            (when (and (equal
+                        (omnigent-sessions-project-key row) project)
+                       (stringp host)
+                       (not (string-empty-p host))
+                       (stringp workspace)
+                       (not (string-empty-p workspace)))
+              (push (cons host workspace) locations))))
+        (if locations
+            (omnigent--create-discover
+             draft "/v1/hosts"
+             (lambda (status body)
+               (let* ((hosts
+                       (and (omnigent-transport-success-p status)
+                            (seq-filter
+                             (lambda (host)
+                               (and
+                                (equal
+                                 (alist-get 'status host) "online")
+                                (not
+                                 (alist-get 'sandbox_provider host))))
+                             (alist-get 'hosts body))))
+                      (labels
+                       (omnigent-sessions--host-choices
+                        (append hosts nil)))
+                      (available
+                       (seq-filter
+                        (lambda (location)
+                          (rassoc (car location) labels))
+                        (delete-dups locations))))
+                 (omnigent--create-project-worktrees
+                  draft available labels finish))))
+          (funcall finish))))))
+
+(defun omnigent--create-project-worktrees
+    (draft locations hosts finish)
+  "Resolve LOCATIONS in DRAFT to main worktrees and call FINISH.
+Use HOSTS to label the choices when several main worktrees are available."
+  (let ((pending (length locations))
+        choices)
+    (if (zerop pending)
+        (funcall finish)
+      (dolist (location locations)
+        (let ((host (car location)))
+          (omnigent--create-discover
+           draft (omnigent--create-worktrees-path host (cdr location))
+           (lambda (status body)
+             (when-let* ((main
+                          (omnigent--create-main-worktree
+                           status body))
+                         (path (alist-get 'path main)))
+               (let ((label
+                      (format "%s: %s"
+                              (car (rassoc host hosts))
+                              path)))
+                 (push (cons label (cons host path)) choices)))
+             (when (zerop (cl-decf pending))
+               (let* ((choices
+                       (sort (delete-dups choices)
+                             (lambda (a b)
+                               (string-lessp (car a) (car b)))))
+                      (target
+                       (if (cdr choices)
+                           (condition-case nil
+                               (cdr
+                                (assoc
+                                 (completing-read
+                                  "Project workspace: " choices
+                                  nil t)
+                                 choices))
+                             (quit
+                              nil))
+                         (cdar choices))))
+                 (when target
+                   (setf
+                    (alist-get 'host_id (cdr draft)) (car target)
+                    (alist-get 'workspace (cdr draft)) (cdr target)))
+                 (when (or target (null choices))
+                   (funcall finish)))))))))))
+
 ;;;###autoload
 (defun omnigent-sessions-create (&optional edit)
   "Create a session using the configured host type.
-For an external session, use the selected row location when available.
+Use the selected session location or the project defaults when available.
 With a prefix argument EDIT, open the session creation menu."
   (interactive "P")
   (let* ((id (omnigent-session--session-id-at-point))
@@ -802,11 +912,13 @@ With a prefix argument EDIT, open the session creation menu."
               (and (derived-mode-p 'omnigent-conversation-mode)
                    (alist-get
                     'workspace omnigent-conversation-header-data))))
+         (project-row
+          (and (derived-mode-p 'omnigent-session-mode)
+               (omnigent-session--project-at-point)))
          (project
           (cond
            ((derived-mode-p 'omnigent-session-mode)
-            (or (omnigent-session--project-at-point)
-                (omnigent-sessions-project-key session)))
+            (or project-row (omnigent-sessions-project-key session)))
            ((derived-mode-p 'omnigent-conversation-mode)
             (omnigent-sessions-project-key
              omnigent-conversation-header-data))))
@@ -839,23 +951,26 @@ With a prefix argument EDIT, open the session creation menu."
       (setq
        omnigent--create-draft draft
        omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
-      (if (and row-id
-               (not (omnigent--create-use-row-location draft session))
-               (not (omnigent--create-managed-p)))
-          (omnigent-transport-get-session
-           row-id
-           (lambda (status body)
-             (when (and (eq draft omnigent--create-draft)
-                        (= (car draft)
-                           omnigent-transport--generation))
-               (if (omnigent-transport-success-p status)
-                   (progn
-                     (omnigent--create-use-row-location draft body)
-                     (funcall finish))
-                 (message "%s"
-                          (omnigent-transport-error-message
-                           "Read selected session" status body))))))
-        (funcall finish)))))
+      (cond
+       ((stringp project-row)
+        (omnigent--create-project-defaults draft project-row finish))
+       ((and row-id
+             (not (omnigent--create-use-row-location draft session))
+             (not (omnigent--create-managed-p)))
+        (omnigent-transport-get-session
+         row-id
+         (lambda (status body)
+           (when (and (eq draft omnigent--create-draft)
+                      (= (car draft) omnigent-transport--generation))
+             (if (omnigent-transport-success-p status)
+                 (progn
+                   (omnigent--create-use-row-location draft body)
+                   (funcall finish))
+               (message "%s"
+                        (omnigent-transport-error-message
+                         "Read selected session" status body)))))))
+       (t
+        (funcall finish))))))
 
 ;;;###autoload
 (defun omnigent-sessions-create-from-file ()
@@ -1446,15 +1561,25 @@ Call CANCEL when required selection does not complete."
    'terminal_launch_args "Native launch arguments"
    nil (lambda (input) (vconcat (split-string-shell-command input)))))
 
+(defun omnigent--create-worktrees-path (host workspace)
+  "Return the worktree discovery path for HOST and WORKSPACE."
+  (format "/v1/hosts/%s/worktrees?path=%s"
+          (url-hexify-string host)
+          (url-hexify-string workspace)))
+
+(defun omnigent--create-main-worktree (status body)
+  "Return the main worktree from a successful STATUS and BODY response."
+  (and (omnigent-transport-success-p status)
+       (seq-find
+        (lambda (row) (eq (alist-get 'is_main row) t))
+        (alist-get 'data body))))
+
 (defun omnigent--create-list-worktrees (draft callback)
   "Read the host worktrees for DRAFT and call CALLBACK with status and data."
   (let ((host (alist-get 'host_id (cdr draft)))
         (workspace (alist-get 'workspace (cdr draft))))
     (omnigent--create-discover
-     draft
-     (format "/v1/hosts/%s/worktrees?path=%s"
-             (url-hexify-string host)
-             (url-hexify-string workspace))
+     draft (omnigent--create-worktrees-path host workspace)
      (lambda (status body)
        (when (and (not (omnigent--create-managed-p))
                   (equal host (alist-get 'host_id (cdr draft)))
@@ -1484,11 +1609,7 @@ Call CANCEL after reporting a worktree lookup failure."
            (if (or (omnigent-transport-success-p status)
                    (equal status 400))
                (let ((main
-                      (and (omnigent-transport-success-p status)
-                           (seq-find
-                            (lambda (row)
-                              (eq (alist-get 'is_main row) t))
-                            (alist-get 'data body)))))
+                      (omnigent--create-main-worktree status body)))
                  (unless (or (alist-get 'git (cdr draft))
                              (alist-get
                               'worktree_selection (cdr draft)))
