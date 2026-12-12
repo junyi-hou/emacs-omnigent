@@ -262,6 +262,15 @@ heartbeats after 30 idle seconds.  Allow additional time for proxies."
   :type 'number
   :group 'omnigent-transport)
 
+(defcustom omnigent-conversation-peer-message-display 'collapse
+  "How messages from other sessions appear in the transcript."
+  :type
+  '(choice
+    (const :tag "Collapse by default" collapse)
+    (const :tag "Show in full" show)
+    (const :tag "Hide" hide))
+  :group 'omnigent)
+
 (defcustom omnigent-conversation-auto-recovery t
   "When non-nil, retry temporary session snapshot failures automatically.
 When nil, use `omnigent-conversation-reconnect' to recover manually.

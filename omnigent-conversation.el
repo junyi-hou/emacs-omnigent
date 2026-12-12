@@ -2471,6 +2471,24 @@ GROUPED displays reasoning text directly in its parent fold."
 (defvar-local omnigent-conversation--history-positioned nil
   "Non-nil after the first nonempty transcript receives its window position.")
 
+(defun omnigent-conversation--peer-message (item)
+  "Return the sender ID and body of a peer message ITEM as a cons."
+  (when (and (equal (alist-get 'type item) "message")
+             (equal (alist-get 'role item) "user"))
+    (let ((text (omnigent-conversation--text item))
+          (case-fold-search nil))
+      (when (string-match
+             (rx
+              string-start
+              "[Message from session "
+              (group (+ (any "A-Za-z0-9_-")))
+              "]"
+              (optional "\r")
+              "\n")
+             text)
+        (cons
+         (match-string 1 text) (substring text (match-end 0)))))))
+
 (defun omnigent-conversation--transcript-render ()
   "Refresh only transcript text, preserving composer, forms, folds and reading."
   (when (and omnigent-conversation--request-start
@@ -2525,6 +2543,9 @@ GROUPED displays reasoning text directly in its parent fold."
                 (and (equal type "function_call")
                      (omnigent-conversation--tool-turn-diff-p item)))
             nil)
+           ((and (eq omnigent-conversation-peer-message-display 'hide)
+                 (omnigent-conversation--peer-message item))
+            (setq previous-message-key nil))
            ((member type '("function_call" "reasoning"))
             (setq previous-message-key nil)
             (let* ((previous-items
@@ -2587,6 +2608,25 @@ GROUPED displays reasoning text directly in its parent fold."
         (let* ((item (gethash id omnigent-conversation--items))
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
+               (peer (omnigent-conversation--peer-message item))
+               (peer-heading
+                (when peer
+                  (let* ((sender (car peer))
+                         (session
+                          (cl-find
+                           sender
+                           (omnigent-sessions-visible)
+                           :key
+                           (lambda (row) (alist-get 'id row))
+                           :test #'equal))
+                         (title (alist-get 'title session)))
+                    (concat
+                     "Received 1 message from "
+                     (if (and (stringp title)
+                              (not (string-blank-p title)))
+                         (replace-regexp-in-string
+                          "[\r\n]+" " " title)
+                       sender)))))
                (group (gethash id activity-groups))
                (parent (gethash id activity-parents))
                (fold-key (or parent id))
@@ -2622,7 +2662,14 @@ GROUPED displays reasoning text directly in its parent fold."
                        group))
                      (gethash fold-id omnigent-conversation--folds))
                   (cons
-                   (list hidden keep-separator omit-heading parent)
+                   (list
+                    hidden
+                    keep-separator
+                    omit-heading
+                    parent
+                    peer-heading
+                    (and peer
+                         omnigent-conversation-peer-message-display))
                    (omnigent-conversation--block-signature
                     id item outputs messages)))))
           (if (and block
@@ -2632,16 +2679,33 @@ GROUPED displays reasoning text directly in its parent fold."
             (when block
               (omnigent-conversation--block-remove block))
             (let ((start (point)))
-              (if group
-                  (omnigent-conversation--fold
-                   fold-id
-                   (propertize (car signature)
-                               'face 'omnigent-session-archived)
-                   nil)
+              (cond
+               (group
+                (omnigent-conversation--fold
+                 fold-id
+                 (propertize (car signature)
+                             'face 'omnigent-session-archived)
+                 nil))
+               (peer
+                (let ((body
+                       (omnigent-conversation--user-display-text
+                        (cdr peer))))
+                  (if (eq
+                       omnigent-conversation-peer-message-display
+                       'show)
+                      (insert
+                       peer-heading "\n"
+                       (propertize body
+                                   'omnigent-conversation-markdown id)
+                       "\n\n")
+                    (omnigent-conversation--fold id peer-heading body
+                                                 nil
+                                                 'markdown))))
+               (t
                 (omnigent-conversation--item id item outputs
                                              messages
                                              omit-heading
-                                             parent))
+                                             parent)))
               (when (and parent
                          (equal (alist-get 'type item) "reasoning"))
                 (put-text-property
