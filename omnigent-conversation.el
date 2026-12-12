@@ -2895,6 +2895,18 @@ GROUPED displays reasoning text directly in its parent fold."
                                      (directory-file-name active))))))
                        (omnigent-conversation--header-line)))))))))))))
 
+(defvar-local omnigent-conversation--goal nil
+  "Last confirmed Codex goal for the conversation.")
+
+(defun omnigent-conversation--goal-supported-p ()
+  "Return non-nil when this conversation supports Codex Goal controls."
+  (and (not omnigent-conversation--invalid)
+       (equal
+        (alist-get
+         'omnigent.wrapper
+         (alist-get 'labels omnigent-conversation--workspace-context))
+        "codex-native-ui")))
+
 (defun omnigent-conversation--header-line ()
   "Update the header from the current session settings and context usage."
   (let* ((data omnigent-conversation-header-data)
@@ -2955,6 +2967,18 @@ GROUPED displays reasoning text directly in its parent fold."
                                  (t
                                   "unknown"))))
                       'face 'diff-header 'line-spacing 3))
+    (when (and (omnigent-conversation--goal-supported-p)
+               omnigent-conversation--goal)
+      (setq header-line-format
+            (list
+             header-line-format
+             (propertize (format " | Goal: %s"
+                                 (replace-regexp-in-string
+                                  "%" "%%"
+                                  (alist-get
+                                   'status
+                                   omnigent-conversation--goal)))
+                         'face 'diff-header))))
     (force-mode-line-update)))
 
 (defvar-local omnigent-conversation--busy-overlay nil)

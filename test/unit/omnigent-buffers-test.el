@@ -4019,3 +4019,64 @@ ls -la
           (should
            (string-match-p "^        Grandchild" (buffer-string))))
       (kill-buffer buffer))))
+
+(ert-deftest omnigent-goal-command-follows-native-capability ()
+  "Give the native Goal command precedence only in eligible sessions."
+  (with-temp-buffer
+    (setq-local omnigent-conversation-session-id "session")
+    (let (submitted
+          inspected)
+      (cl-letf (((symbol-function 'omnigent--conversation-submit)
+                 (lambda (_text event) (setq submitted event)))
+                ((symbol-function 'omnigent-conversation-goal)
+                 (lambda (text) (setq inspected text)))
+                ((symbol-function 'omnigent-transport--request)
+                 (lambda (_id _method _path callback)
+                   (funcall callback
+                            200
+                            '((skills . [((name . "goal"))])
+                              (warnings . []))))))
+        (omnigent--conversation-dispatch "/goal Finish")
+        (should
+         (equal (cdr (assoc "type" submitted)) "slash_command"))
+        (setq omnigent-conversation--workspace-context
+              '((labels . ((omnigent.wrapper . "codex-native-ui")))))
+        (omnigent--conversation-dispatch "/goal Finish")
+        (should
+         (equal
+          submitted
+          (omnigent-transport--user-message-event
+           "/goal Finish" nil)))
+        (omnigent--conversation-dispatch "/goal")
+        (should (equal inspected "/goal"))))))
+
+(ert-deftest omnigent-goal-response-preserves-later-draft ()
+  "Publish a confirmed goal and retain a draft edited during the request."
+  (with-temp-buffer
+    (setq-local omnigent-conversation--prompt-start
+                (copy-marker (point)))
+    (insert "Later draft")
+    (cl-letf (((symbol-function 'omnigent-conversation--header-line)
+               #'ignore))
+      (omnigent--conversation-goal-result
+       (current-buffer)
+       0
+       "Set Goal"
+       "/goal"
+       200
+       '((goal . ((objective . "Finish") (status . "active")))))
+      (should (equal (buffer-string) "Later draft"))
+      (should
+       (equal
+        (alist-get 'status omnigent-conversation--goal) "active"))
+      (omnigent--conversation-goal-result
+       (current-buffer)
+       0
+       nil
+       nil
+       200
+       '((available . :json-false) (goal)))
+      (should omnigent-conversation--goal)
+      (omnigent--conversation-goal-result
+       (current-buffer) 0 nil nil 200 '((available . t) (goal)))
+      (should-not omnigent-conversation--goal))))
