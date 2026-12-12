@@ -2,6 +2,47 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-session-create-project-repository ()
+  "Send the chosen repository, and omit it when the prefix is supplied."
+  (let ((input "https://github.com/team/repo")
+        (directory (file-name-as-directory temporary-file-directory))
+        (remote "git@github.com:team/upstream.git")
+        payload)
+    (cl-letf (((symbol-function 'project-known-project-roots)
+               (lambda () (list directory)))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt choices)
+                 (should (equal choices (list directory)))
+                 input))
+              ((symbol-function 'process-lines)
+               (lambda (&rest command)
+                 (should (equal default-directory directory))
+                 (should (equal command '("git" "remote" "get-url" "upstream")))
+                 (list remote)))
+              ((symbol-function 'read-string)
+               (lambda (_prompt) "Project"))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path _callback data)
+                 (should (equal method "POST"))
+                 (should (equal path "/v1/projects"))
+                 (setq payload data))))
+      (omnigent-session-create-project)
+      (should
+       (equal payload
+              '(("name" . "Project")
+                ("config" . (("repository" . (("url" . "https://github.com/team/repo"))))))))
+      (setq input directory)
+      (omnigent-session-create-project)
+      (should
+       (equal payload
+              '(("name" . "Project")
+                ("config" . (("repository" . (("url" . "https://github.com/team/upstream"))))))))
+      (setq remote "https://example.org/team/repo" payload nil)
+      (should-error (omnigent-session-create-project) :type 'user-error)
+      (should-not payload)
+      (omnigent-session-create-project '(4))
+      (should (equal payload '(("name" . "Project")))))))
+
 (ert-deftest omnigent-generate-session-title-requests-shortest-title
     ()
   "Ask the agent to make the session title as short as possible."

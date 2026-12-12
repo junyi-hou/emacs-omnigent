@@ -714,8 +714,8 @@ Signal a user error if ID already has a different live buffer or the
             (append omnigent-sessions-projects (list project)))
       (run-hooks 'omnigent-sessions-change-hook))))
 
-(defun omnigent-sessions-create-project (name)
-  "Create a server project named NAME and reveal it in the session list."
+(defun omnigent-sessions-create-project (name &optional repository)
+  "Create and show a server project named NAME with optional REPOSITORY URL."
   (omnigent-transport-request
    "POST" "/v1/projects"
    (lambda (status body)
@@ -737,7 +737,9 @@ Signal a user error if ID already has a different live buffer or the
         (alist-get 'id body)
         (max 1 (min 1000 omnigent-transport-session-limit)))
        (run-hooks 'omnigent-sessions-change-hook))))
-   `(("name" . ,name))))
+   `(("name" . ,name)
+     ,@(when repository
+         `(("config" . (("repository" . (("url" . ,repository))))))))))
 
 (defun omnigent-sessions-delete-project (id)
   "Archive and unassign all sessions in project ID before deleting the project."

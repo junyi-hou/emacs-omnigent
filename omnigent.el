@@ -4097,16 +4097,48 @@ When DIRECTION is undo or redo, move the entry between history lists."
        "Showing archived sessions"
      "Showing my sessions")))
 
-(defun omnigent-session-create-project ()
-  "Prompt for a name and create a server project."
-  (interactive)
-  (let ((generation omnigent-transport--generation)
-        (name (string-trim (read-string "New project name: "))))
+(defun omnigent--github-repository-url (url)
+  "Return the HTTPS GitHub repository URL for URL, or nil."
+  (when (string-match
+         "\\`\\(?:https://\\|ssh://git@\\|git@\\)github\\.com[:/]\\([[:alnum:]_.-]+/[[:alnum:]_.-]+\\)/?\\'"
+         url)
+    (concat "https://github.com/"
+            (string-remove-suffix ".git" (match-string 1 url)))))
+
+(defun omnigent--read-project-repository ()
+  "Read a GitHub URL or resolve it from a local Git repository."
+  (let ((input (string-trim
+                (completing-read "GitHub URL or local repository: "
+                                 (project-known-project-roots)))))
+    (or (omnigent--github-repository-url input)
+        (let ((default-directory
+               (file-name-as-directory (expand-file-name input))))
+          (unless (or (string-empty-p input)
+                      (file-remote-p default-directory)
+                      (not (file-directory-p default-directory)))
+            (let ((url (condition-case nil
+                           (car (process-lines "git" "remote" "get-url"
+                                               "upstream"))
+                         (error
+                          (ignore-errors
+                            (car (process-lines "git" "remote" "get-url"
+                                                "origin")))))))
+              (and url (omnigent--github-repository-url url)))))
+        (user-error "No GitHub repository URL found for %s" input))))
+
+(defun omnigent-session-create-project (&optional no-repository)
+  "Create a server project with a GitHub repository.
+With a prefix argument NO-REPOSITORY, create a project without a repository."
+  (interactive "P")
+  (let* ((generation omnigent-transport--generation)
+         (repository (unless no-repository
+                       (omnigent--read-project-repository)))
+         (name (string-trim (read-string "New project name: "))))
     (when (string-empty-p name)
       (user-error "Project name is empty"))
     (unless (= generation omnigent-transport--generation)
       (user-error "Server changed during project creation"))
-    (omnigent-sessions-create-project name)))
+    (omnigent-sessions-create-project name repository)))
 
 (defun omnigent-session-rename-project ()
   "Rename the project heading at point in the session buffer."
