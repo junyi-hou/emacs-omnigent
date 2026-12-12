@@ -417,6 +417,58 @@
 
 ;;; omnigent-test.el ends here
 
+(ert-deftest omnigent-workspace-search-ignores-obsolete-responses ()
+  "Keep only matches for the latest input while the prompt is active."
+  (let (requests
+        candidates)
+    (cl-letf (((symbol-function 'run-at-time)
+               (lambda (_time _repeat function &rest args)
+                 (apply function args)
+                 nil))
+              ((symbol-function 'omnigent-workspace-search)
+               (lambda (_session query callback)
+                 (push (cons query callback) requests))))
+      (let ((source
+             (omnigent--workspace-search-source
+              "session"
+              (lambda (action)
+                (cond
+                 ((eq action 'flush)
+                  (setq candidates nil))
+                 ((consp action)
+                  (setq candidates action)))))))
+        (funcall source "old")
+        (funcall source "new")
+        (funcall (alist-get "new" requests nil nil #'equal)
+                 200
+                 '((matches
+                    .
+                    [((path . "src/a: b")
+                      (line . 12)
+                      (text . "new match"))])))
+        (funcall (alist-get "old" requests nil nil #'equal)
+                 200
+                 '((matches
+                    .
+                    [((path . "old")
+                      (line . 1)
+                      (text . "obsolete"))])))
+        (should (equal candidates '("src/a: b:12: new match")))
+        (should
+         (equal
+          (get-text-property 0 'omnigent-match
+                             (car candidates))
+          '("src/a: b" . 12)))
+        (funcall source 'destroy)
+        (funcall (alist-get "new" requests nil nil #'equal)
+                 200
+                 '((matches
+                    .
+                    [((path . "old")
+                      (line . 1)
+                      (text . "obsolete"))])))
+        (should (equal candidates '("src/a: b:12: new match")))))))
+
 (ert-deftest omnigent-session-search-opens-the-selected-duplicate-title ()
   "Show project and parent context and open the selected session by ID."
   (let ((omnigent-sessions
