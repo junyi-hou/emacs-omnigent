@@ -3840,6 +3840,77 @@ ls -la
        (equal
         opened '("https://example.com" "https://example.com"))))))
 
+(ert-deftest omnigent-conversation-markdown-opens-session-links ()
+  "Read the linked session before opening it in the source window."
+  (dolist (status '(200 403 404))
+    (omnigent-conversation-test--buffer
+      (let ((omnigent-server-url "https://example.com")
+            opened
+            failure)
+        (omnigent-conversation--put-item
+         '((id . "link")
+           (type . "message")
+           (content
+            . "[Worker](omnigent://EXAMPLE.com:443/c/conv_worker)")))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (search-forward "Worker")
+        (backward-char)
+        (omnigent-conversation--markdown-fontify
+         (point-min) (point-max))
+        (save-window-excursion
+          (set-window-buffer (selected-window) (current-buffer))
+          (cl-letf (((symbol-function 'omnigent-transport-get-session)
+                     (lambda (id callback)
+                       (should (equal id "conv_worker"))
+                       (funcall callback
+                                status
+                                (if (= status 200)
+                                    '((title . "Worker"))
+                                  '((detail
+                                     . "Session unavailable"))))))
+                    ((symbol-function 'omnigent-conversation-open)
+                     (lambda (id title)
+                       (should
+                        (equal
+                         display-buffer-overriding-action
+                         '(display-buffer-same-window)))
+                       (setq opened (list id title))))
+                    ((symbol-function 'message)
+                     (lambda (format-string &rest args)
+                       (setq failure
+                             (apply #'format format-string args)))))
+            (let ((last-command-event ?\r))
+              (call-interactively (key-binding (kbd "RET"))))))
+        (if (= status 200)
+            (should (equal opened '("conv_worker" "Worker")))
+          (should-not opened)
+          (should
+           (equal
+            failure
+            (format "Open linked session: %d (Session unavailable)"
+                    status))))))))
+
+(ert-deftest
+    omnigent-conversation-markdown-rejects-other-session-links
+    ()
+  "Reject cross-server links and invalid session link forms before reading."
+  (let ((omnigent-server-url "http://example.com:8080"))
+    (cl-letf (((symbol-function 'omnigent-transport-get-session)
+               (lambda (&rest _)
+                 (ert-fail "Unexpected session read"))))
+      (dolist (url
+               '("omnigent://other.example.com:8080/c/worker"
+                 "omnigent://example.com/c/worker"
+                 "omnigent://example.com:8080/c/worker?key=value"
+                 "omnigent://user@example.com:8080/c/worker"
+                 "omnigent://example.com:8080/c/.."))
+        (cl-letf (((symbol-function 'markdown-link-url)
+                   (lambda () url)))
+          (should-error
+           (omnigent-conversation-follow-link)
+           :type 'user-error))))))
+
 (ert-deftest
     omnigent-conversation-markdown-waits-for-message-completion
     ()

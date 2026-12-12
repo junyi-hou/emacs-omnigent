@@ -240,6 +240,47 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
 
 (add-hook 'omnigent-sessions-open-hook #'omnigent--created)
 
+(defun omnigent--conversation-follow-session-link (url)
+  "Open the session in URL through the current server connection."
+  (unless (string-match
+           (concat
+            "\\`omnigent://"
+            "\\([a-zA-Z0-9.-]+\\|\\[[0-9a-fA-F:.]+\\]\\)"
+            "\\(?::\\([0-9]\\{1,5\\}\\)\\)?"
+            "/c/\\([a-zA-Z0-9_-]+\\)/?\\'")
+           url)
+    (user-error "Invalid Omnigent session link"))
+  (let* ((host (downcase (match-string 1 url)))
+         (port (match-string 2 url))
+         (id (match-string 3 url))
+         (origin (omnigent-transport--origin))
+         (window (selected-window))
+         (buffer (current-buffer)))
+    (unless (and (equal host (nth 1 origin))
+                 (= (if port
+                        (string-to-number port)
+                      (if (equal (car origin) "https")
+                          443
+                        80))
+                    (nth 2 origin)))
+      (user-error
+       "Omnigent session link points to a different server"))
+    (omnigent-transport-get-session
+     id
+     (lambda (status session)
+       (if (omnigent-transport-success-p status)
+           (when (and (window-live-p window)
+                      (eq (window-buffer window) buffer))
+             (with-selected-window window
+               (let ((display-buffer-overriding-action
+                      '(display-buffer-same-window)))
+                 (omnigent-conversation-open id
+                                             (alist-get
+                                              'title session)))))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   "Open linked session" status session)))))))
+
 (defun omnigent-conversation-follow-link (&optional event)
   "Follow the Markdown link at point or at the mouse EVENT."
   (interactive (list
@@ -257,26 +298,30 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
             url))
          (parsed (and target (url-generic-parse-url target)))
          (path (and parsed (car (url-path-and-query parsed)))))
-    (if (and path
-             (not (string-empty-p path))
-             (not (or (url-type parsed) (url-fullness parsed))))
-        (let* ((directory (omnigent-workspace-default-directory))
-               (path
-                (funcall markdown-translate-filename-function path))
-               (path-remote (file-remote-p path))
-               (remote (or path-remote (file-remote-p directory))))
-          (when (or (not remote)
-                    (y-or-n-p (format "Open file on %s? " remote)))
-            (find-file
-             (if path-remote
-                 path
-               (concat
-                remote
-                (expand-file-name path (file-local-name directory)))))
-            (when line
-              (goto-char (point-min))
-              (forward-line (1- line)))))
-      (markdown-follow-thing-at-point nil))))
+    (cond
+     ((and url (string-prefix-p "omnigent:" url t))
+      (omnigent--conversation-follow-session-link url))
+     ((and path
+           (not (string-empty-p path))
+           (not (or (url-type parsed) (url-fullness parsed))))
+      (let* ((directory (omnigent-workspace-default-directory))
+             (path
+              (funcall markdown-translate-filename-function path))
+             (path-remote (file-remote-p path))
+             (remote (or path-remote (file-remote-p directory))))
+        (when (or (not remote)
+                  (y-or-n-p (format "Open file on %s? " remote)))
+          (find-file
+           (if path-remote
+               path
+             (concat
+              remote
+              (expand-file-name path (file-local-name directory)))))
+          (when line
+            (goto-char (point-min))
+            (forward-line (1- line))))))
+     (t
+      (markdown-follow-thing-at-point nil)))))
 
 ;;;###autoload
 (defun omnigent-conversation-open-block ()
