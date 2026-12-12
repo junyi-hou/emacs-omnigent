@@ -98,13 +98,35 @@
                 (when (derived-mode-p 'omnigent-conversation-mode)
                   omnigent-conversation-session-id)))))
       (unless (equal id omnigent-session--visiting)
-        (when omnigent-session--visiting
+        (when (and omnigent-session--visiting
+                   (not (eq (gethash omnigent-session--visiting
+                                     omnigent-session--last-visits)
+                            'unread)))
           (puthash
            omnigent-session--visiting
            (current-time)
            omnigent-session--last-visits))
         (setq omnigent-session--visiting id)
+        (when (eq (gethash id omnigent-session--last-visits) 'unread)
+          (remhash id omnigent-session--last-visits))
         (omnigent-session-render)))))
+
+(defun omnigent-session-toggle-unread ()
+  "Toggle unread status for the session row or conversation at point."
+  (interactive)
+  (let ((id (if (derived-mode-p 'omnigent-conversation-mode)
+                omnigent-conversation-session-id
+              (get-text-property (line-beginning-position)
+                                 'omnigent-session-id))))
+    (unless id
+      (user-error "No session at point"))
+    (let ((session (or (omnigent-sessions-row id) `((id . ,id)))))
+      (puthash id
+               (if (omnigent-session--updated-since-visit-p session)
+                   (or (omnigent-session--update-time session) (current-time))
+                 'unread)
+               omnigent-session--last-visits))
+    (omnigent-session-render)))
 
 (defun omnigent--action-target ()
   "Return the current session ID and display title."

@@ -2049,7 +2049,7 @@ The caller must obtain confirmation first."
   "ID of the conversation selected in a visible window.")
 
 (defvar omnigent-session--last-visits (make-hash-table :test 'equal)
-  "Map session IDs to the end times of their last visits.")
+  "Map session IDs to their last visit end times or the symbol `unread'.")
 
 (defface omnigent-session-failed '((t :inherit error))
   "Face for failed sessions."
@@ -2159,21 +2159,22 @@ The caller must obtain confirmation first."
    omnigent-session--busy-overlays nil
    omnigent-session--busy-frame 0))
 
+(defun omnigent-session--update-time (session)
+  "Return the update time for SESSION, or nil if it is unavailable."
+  (when-let* ((updated-at (alist-get 'updated_at session)))
+    (if (numberp updated-at)
+        updated-at
+      (ignore-errors (date-to-time updated-at)))))
+
 (defun omnigent-session--updated-since-visit-p (session)
-  "Return non-nil if SESSION has an update after its last visit."
+  "Return non-nil if SESSION is marked unread or has an unvisited update."
   (let* ((id (alist-get 'id session))
-         (visit (gethash id omnigent-session--last-visits))
-         (updated-at (alist-get 'updated_at session)))
-    (and (not (equal id omnigent-session--visiting))
-         visit updated-at
-         (condition-case nil
-             (time-less-p
-              visit
-              (if (numberp updated-at)
-                  updated-at
-                (date-to-time updated-at)))
-           (error
-            nil)))))
+         (visit (gethash id omnigent-session--last-visits)))
+    (or (eq visit 'unread)
+        (and visit
+             (not (equal id omnigent-session--visiting))
+             (when-let* ((updated (omnigent-session--update-time session)))
+               (time-less-p visit updated))))))
 
 (defun omnigent-session--session-id-at-point ()
   "Return the session ID for the session or linked PR at point."
@@ -2513,7 +2514,7 @@ Use FACE for the full button label."
           (cond
            (pending
             'warning)
-           ((and updated (or fringe age))
+           (updated
             'success)
            (t
             state-face)))
@@ -2525,8 +2526,10 @@ Use FACE for the full button label."
             (if age
                 (concat "! " age)
               "!"))
-           ((and updated age)
-            (concat "• " age))
+           (updated
+            (if age
+                (concat "• " age)
+              "•"))
            (t
             age)))
          (title
