@@ -6,6 +6,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'json)
 (require 'subr-x)
 (require 'url-parse)
 (require 'omnigent-transport)
@@ -58,6 +59,233 @@ CONTEXT is a session or host alist with a host_id."
   "Return the environment resource path for SESSION-ID and SUFFIX."
   (omnigent-transport--session-path
    session-id (concat "/resources/environments/default/" suffix)))
+
+(defun omnigent-workspace--rpc-path (session-id method)
+  "Return the relay URL path for SESSION-ID and workspace METHOD."
+  (omnigent-transport--session-path
+   session-id
+   (concat
+    "/workspace/omnigent.api.workspace.v1alpha1.WorkspaceService/"
+    method)))
+
+(defun omnigent-workspace--filesystem-path (session-id path)
+  "Return the REST filesystem URL path for SESSION-ID and relative PATH."
+  (concat
+   (omnigent-workspace--path session-id "filesystem")
+   (unless (string-empty-p path)
+     (concat
+      "/"
+      (mapconcat #'url-hexify-string (split-string path "/") "/")))))
+
+(defun omnigent-workspace--check-path (path)
+  "Check that PATH is relative to the workspace root."
+  (unless (and (stringp path)
+               (not (file-name-absolute-p path))
+               (not (file-remote-p path))
+               (not (member ".." (split-string path "/"))))
+    (user-error "Expected a workspace-relative path")))
+
+(defun omnigent-workspace--frame (payload)
+  "Wrap the unibyte JSON PAYLOAD in a Connect message envelope."
+  (let ((size (length payload)))
+    (concat
+     (unibyte-string
+      0
+      (logand (ash size -24) 255)
+      (logand (ash size -16) 255)
+      (logand (ash size -8) 255)
+      (logand size 255))
+     payload)))
+
+(defun omnigent-workspace--read-stream (body)
+  "Return the file bytes in a complete Connect stream BODY."
+  (let ((offset 0)
+        (limit (length body))
+        metadata
+        ended
+        chunks)
+    (while (< offset limit)
+      (when (or ended (> (+ offset 5) limit))
+        (error "Invalid workspace file stream"))
+      (let* ((flags (aref body offset))
+             (size 0)
+             (start (+ offset 5)))
+        (dotimes (index 4)
+          (setq size (+ (ash size 8) (aref body (+ offset 1 index)))))
+        (setq offset (+ start size))
+        (unless (and (memq flags '(0 2)) (<= offset limit))
+          (error "Invalid workspace file envelope"))
+        (let ((message
+               (json-parse-string (decode-coding-string
+                                   (substring body
+                                              start offset)
+                                   'utf-8)
+                                  :object-type 'alist)))
+          (cond
+           ((= flags 2)
+            (when-let* ((err (alist-get 'error message)))
+              (error
+               "%s"
+               (or (alist-get 'message err) (alist-get 'code err))))
+            (setq ended t))
+           ((not metadata)
+            (setq metadata (assq 'metadata message))
+            (unless metadata
+              (error "Missing workspace file metadata"))
+            (when (eq (alist-get 'truncated (cdr metadata)) t)
+              (error "Workspace file exceeds the server read limit")))
+           (t
+            (push (base64-decode-string
+                   (or (alist-get 'data message) ""))
+                  chunks))))))
+    (let* ((bytes (apply #'concat (nreverse chunks)))
+           (size (or (alist-get 'size (cdr metadata)) 0)))
+      (unless (and ended
+                   metadata
+                   (= (length bytes)
+                      (if (stringp size)
+                          (string-to-number size)
+                        size)))
+        (error "Incomplete workspace file stream"))
+      bytes)))
+
+(defun omnigent-workspace--rest-file-bytes (body)
+  "Return file bytes from the REST filesystem response BODY."
+  (unless (and (listp body)
+               (equal
+                (alist-get 'object body)
+                "session.environment.filesystem.file_content")
+               (stringp (alist-get 'content body)))
+    (error "Expected a workspace file"))
+  (when (eq (alist-get 'truncated body) t)
+    (error "Workspace file exceeds the server read limit"))
+  (let ((content (alist-get 'content body)))
+    (pcase (alist-get 'encoding body)
+      ("utf-8" (encode-coding-string content 'utf-8-unix))
+      ("base64" (base64-decode-string content))
+      (_ (error "Unknown workspace file encoding")))))
+
+(defun omnigent-workspace-read-file (session-id path callback)
+  "Read relative PATH in SESSION-ID asynchronously.
+Call CALLBACK with (STATUS BYTES) on success or (STATUS ERROR) on failure.
+Use the session filesystem REST endpoint if the relay cannot read the file."
+  (omnigent-workspace--check-path path)
+  (when (or (string-empty-p path) (directory-name-p path))
+    (user-error "Expected a workspace file"))
+  (omnigent-transport--request
+   session-id
+   "POST"
+   (omnigent-workspace--rpc-path session-id "ReadFile")
+   (lambda (status body)
+     (let ((bytes
+            (when (and (omnigent-transport-success-p status)
+                       (stringp body))
+              (ignore-errors
+                (omnigent-workspace--read-stream body)))))
+       (if bytes
+           (funcall callback status bytes)
+         (omnigent-transport--request
+          session-id
+          "GET"
+          (omnigent-workspace--filesystem-path session-id path)
+          (lambda (rest-status rest-body)
+            (if (not (omnigent-transport-success-p rest-status))
+                (funcall callback rest-status rest-body)
+              (let ((result
+                     (condition-case err
+                         (omnigent-workspace--rest-file-bytes
+                          rest-body)
+                       (error
+                        err))))
+                (if (stringp result)
+                    (funcall callback rest-status result)
+                  (funcall callback
+                           nil
+                           (error-message-string result))))))))))
+   (omnigent-workspace--frame
+    (encode-coding-string (json-encode `((path . ,path))) 'utf-8))
+   (omnigent-transport--merge-headers
+    (omnigent-transport--request-headers session-id)
+    '(("Content-Type" . "application/connect+json")
+      ("Connect-Protocol-Version" . "1")))))
+
+(defun omnigent-workspace-list-directory
+    (session-id directory callback)
+  "List DIRECTORY in SESSION-ID asynchronously, following all pages.
+An empty DIRECTORY selects the workspace root.  Call CALLBACK with
+(STATUS ENTRIES) on success or (STATUS ERROR) on failure.  Each entry
+has name, path and type fields in the REST filesystem format."
+  (omnigent-workspace--check-path directory)
+  (cl-labels
+   ((page
+     (relay cursor entries seen)
+     (omnigent-transport--request
+      session-id
+      (if relay
+          "POST"
+        "GET")
+      (if relay
+          (omnigent-workspace--rpc-path session-id "ListDirectory")
+        (concat
+         (omnigent-workspace--filesystem-path session-id directory)
+         "?limit=1000&order=asc"
+         (when cursor
+           (concat "&after=" (url-hexify-string cursor)))))
+      (lambda (status body)
+        (let* ((rows
+                (and (listp body)
+                     (alist-get
+                      (if relay
+                          'entries
+                        'data)
+                      body)))
+               (next
+                (and (listp body)
+                     (if relay
+                         (alist-get 'nextPageToken body)
+                       (when (eq (alist-get 'has_more body) t)
+                         (or (alist-get 'last_id body) t)))))
+               (valid
+                (and (omnigent-transport-success-p status)
+                     (if relay
+                         (and (listp body)
+                              (or (vectorp rows) (null rows)))
+                       (vectorp rows))
+                     (or (null next)
+                         (equal next "")
+                         (and (stringp next)
+                              (not (member next seen)))))))
+          (cond
+           (valid
+            (dolist (entry (append rows nil))
+              (push (if relay
+                        `((name . ,(alist-get 'name entry))
+                          (path . ,(alist-get 'path entry))
+                          (type
+                           .
+                           ,(if (equal
+                                 (alist-get 'type entry)
+                                 "ENTRY_TYPE_DIRECTORY")
+                                "directory"
+                              "file")))
+                      entry)
+                    entries))
+            (if (and next (not (equal next "")))
+                (page relay next entries (cons next seen))
+              (funcall callback status (nreverse entries))))
+           (relay
+            (page nil nil nil nil))
+           ((omnigent-transport-success-p status)
+            (funcall callback
+                     nil
+                     "Invalid workspace directory listing"))
+           (t
+            (funcall callback status body)))))
+      (when relay
+        `((path . ,directory)
+          (pageSize . 1000)
+          (pageToken . ,(or cursor "")))))))
+   (page t nil nil nil)))
 
 (defun omnigent-workspace--root
     (session-id callback &optional attempt)
