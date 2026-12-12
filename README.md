@@ -201,7 +201,9 @@ Press `d` on a session row to open its workspace diff. You can also press
 `C-c C-g` on a session row or in its conversation. On a linked PR row,
 press `RET` to open the PR in your browser or `d` to view the full PR diff
 in Emacs. Press `C-u d` on a PR row to select a commit by short SHA and
-subject and view its diff.
+subject and view its diff. Press `C-u C-u d` to select a base commit and
+compare it to the pinned PR head. The picker labels commits that head
+related PRs when the server supplies this information.
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
