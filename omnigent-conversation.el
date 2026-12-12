@@ -8,6 +8,7 @@
 (require 'cl-lib)
 (require 'comint)
 (require 'diff-mode)
+(require 'image)
 (require 'json)
 (require 'seq)
 (require 'wid-edit)
@@ -2024,6 +2025,75 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
          (substring trimmed 0 (- (length suffix)))
        text))))
 
+(defun omnigent-conversation--insert-message-image (part)
+  "Insert an inline image or a text label for assistant content PART."
+  (let* ((url (alist-get 'image_url part))
+         (filename (alist-get 'filename part))
+         (image
+          (when (and (display-images-p)
+                     (stringp url)
+                     (string-match
+                      (rx
+                       string-start
+                       "data:image/"
+                       (or "png" "jpeg" "gif" "webp")
+                       ";base64,")
+                      url))
+            (ignore-errors
+              (let* ((bytes
+                      (base64-decode-string
+                       (substring url (match-end 0))))
+                     (type (image-type-from-data bytes)))
+                (when (memq type '(png jpeg gif webp))
+                  (create-image bytes
+                                type
+                                t
+                                :max-width 640
+                                :max-height 480)))))))
+    (unless (bolp)
+      (insert "\n"))
+    (let ((label
+           (if (and (stringp filename)
+                    (not (string-blank-p filename)))
+               (replace-regexp-in-string "[\r\n]+" " " filename)
+             "Image")))
+      (insert (propertize (concat "[" label "]") 'display image)))))
+
+(defun omnigent-conversation--insert-message-body (id item)
+  "Insert the body of message ITEM with ID in content order."
+  (let ((content (alist-get 'content item))
+        (ready (omnigent-conversation--message-complete-p id item)))
+    (if (and (equal (alist-get 'type item) "message")
+             (equal (alist-get 'role item) "assistant")
+             (vectorp content))
+        (let (after-image)
+          (seq-doseq (part content)
+            (let ((text (alist-get 'text part)))
+              (cond
+               ((member
+                 (alist-get 'type part)
+                 '("input_image" "output_image"))
+                (omnigent-conversation--insert-message-image part)
+                (setq after-image t))
+               ((and (stringp text) (not (string-empty-p text)))
+                (when after-image
+                  (insert "\n")
+                  (setq after-image nil))
+                (insert
+                 (if ready
+                     (propertize text
+                                 'omnigent-conversation-markdown
+                                 id)
+                   text)))))))
+      (let ((text (omnigent-conversation--text item)))
+        (when (equal (alist-get 'role item) "user")
+          (setq text (omnigent-conversation--user-display-text text)))
+        (insert
+         (if ready
+             (propertize text 'omnigent-conversation-markdown id)
+           text))))
+    (insert "\n\n")))
+
 (defun omnigent-conversation--item
     (id item outputs &optional continuations omit-heading grouped)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
@@ -2059,9 +2129,6 @@ GROUPED displays reasoning text directly in its parent fold."
         (or (alist-get 'message item) text) "\n\n"))
       (_
        (let ((user (equal (alist-get 'role item) "user")))
-         (when user
-           (setq text
-                 (omnigent-conversation--user-display-text text)))
          (unless omit-heading
            (insert
             (propertize (if user
@@ -2083,22 +2150,10 @@ GROUPED displays reasoning text directly in its parent fold."
                         'omnigent-conversation-prompt
                         'font-lock-face
                         'omnigent-conversation-prompt)))
-         (insert
-          (if (omnigent-conversation--message-complete-p id item)
-              (propertize text 'omnigent-conversation-markdown id)
-            text)
-          "\n\n")
+         (omnigent-conversation--insert-message-body id item)
          (dolist (message continuations)
-           (let ((message-id (alist-get 'id message))
-                 (body (omnigent-conversation--text message)))
-             (insert
-              (if (omnigent-conversation--message-complete-p
-                   message-id message)
-                  (propertize body
-                              'omnigent-conversation-markdown
-                              message-id)
-                body)
-              "\n\n"))))))))
+           (omnigent-conversation--insert-message-body
+            (alist-get 'id message) message)))))))
 
 (defun omnigent-conversation--message-complete-p (id item)
   "Return non-nil when message ID and ITEM are ready for Markdown display."
