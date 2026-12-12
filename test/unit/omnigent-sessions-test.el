@@ -175,6 +175,30 @@
           ("git" ("branch_name" . "feature")))))
       (should (equal (alist-get 'id opened) "fork")))))
 
+(ert-deftest omnigent-sessions-managed-quick-fork-reuses-workspace ()
+  "Launch a managed quick fork on the source sandbox and workspace."
+  (let (launched)
+    (cl-letf (((symbol-function 'omnigent--create-read-profile)
+               (lambda (&rest _)
+                 (ert-fail "Quick fork requested a sandbox profile")))
+              ((symbol-function 'omnigent-sessions-fork)
+               (lambda (id options callback)
+                 (should (equal id "source"))
+                 (should-not options)
+                 (funcall callback 201 '((id . "fork")))))
+              ((symbol-function 'omnigent-sessions-launch-fork)
+               (lambda (id host workspace branch _callback)
+                 (setq launched (list id host workspace branch)))))
+      (with-temp-buffer
+        (setq
+         major-mode 'omnigent-conversation-mode
+         omnigent-conversation-session-id "source"
+         omnigent-conversation--managed t
+         omnigent-conversation-host-id "sandbox"
+         omnigent-conversation-header-data '((workspace . "/repo")))
+        (omnigent-conversation-fork nil))
+      (should (equal launched '("fork" "sandbox" "/repo" nil))))))
+
 (ert-deftest omnigent-sessions-managed-fork-opens-during-provisioning
     ()
   "A managed fork opens by ID and lets the server launch its runner."
@@ -191,6 +215,7 @@
               ((symbol-function 'omnigent-sessions-launch-fork)
                (lambda (&rest _)
                  (ert-fail "Managed fork launched a host runner")))
+              ((symbol-function 'omnigent--fork-menu) #'ignore)
               ((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent--created)
                (lambda (session) (setq opened session))))
@@ -199,7 +224,8 @@
          major-mode 'omnigent-conversation-mode
          omnigent-conversation-session-id "source"
          omnigent-conversation--managed t)
-        (omnigent-conversation-fork nil))
+        (omnigent-conversation-fork t)
+        (omnigent--fork-submit))
       (should (equal options '(("host_type" . "managed"))))
       (should (equal (alist-get 'id opened) "fork"))
       (should
