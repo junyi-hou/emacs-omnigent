@@ -209,7 +209,7 @@
        (item_data
         .
         ((role . "assistant")
-         (phase . "final_answer")
+         (agent . "codex-native-ui") (phase . "final_answer")
          (content
           .
           [((type . "output_text")
