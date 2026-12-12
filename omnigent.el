@@ -2570,6 +2570,123 @@ Construct the path without checking it on the runner."
                                   "; "))))
         (message "Could not load skills for completion")))))
 
+(defvar-local omnigent--conversation-goal-request 0
+  "Sequence number of the last goal request.")
+
+(defvar-local omnigent--conversation-goal-pending nil
+  "Non-nil while an explicit goal request is pending.")
+
+(defun omnigent--conversation-goal-result
+    (buffer request action draft status body)
+  "Apply goal response STATUS and BODY for REQUEST in BUFFER.
+ACTION identifies an explicit request.  DRAFT is its composer command."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (= request omnigent--conversation-goal-request)
+        (when action
+          (setq omnigent--conversation-goal-pending nil))
+        (unless omnigent-conversation--invalid
+          (let ((goal (and (listp body) (alist-get 'goal body)))
+                (available
+                 (and (listp body) (alist-get 'available body))))
+            (cond
+             ((and (omnigent-transport-success-p status)
+                   (listp body)
+                   (assq 'goal body)
+                   (not (eq available :json-false))
+                   (if goal
+                       (and (listp goal)
+                            (stringp (alist-get 'objective goal))
+                            (stringp (alist-get 'status goal)))
+                     (and (not (equal action "Set Goal"))
+                          (or action (eq available t)))))
+              (setq omnigent-conversation--goal goal)
+              (omnigent-conversation--header-line)
+              (when action
+                (when (and draft (not buffer-read-only))
+                  (omnigent--composer-clear draft))
+                (if goal
+                    (message "Goal (%s): %s"
+                             (alist-get 'status goal)
+                             (alist-get 'objective goal))
+                  (message "No Codex goal"))))
+             (action
+              (message "%s"
+                       (if (omnigent-transport-success-p status)
+                           "Codex goal state is unavailable"
+                         (omnigent-transport-error-message
+                          action status body)))))))))))
+
+(defun omnigent--conversation-request-goal
+    (&optional action objective draft)
+  "Read the session goal, or set it to OBJECTIVE.
+ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
+  (when (and (omnigent-conversation--goal-supported-p)
+             (not omnigent--conversation-goal-pending))
+    (let ((id omnigent-conversation-session-id)
+          (request (cl-incf omnigent--conversation-goal-request)))
+      (setq omnigent--conversation-goal-pending action)
+      (condition-case err
+          (omnigent-transport--request
+           id
+           (if objective
+               "PUT"
+             "GET")
+           (omnigent-transport--session-path id "/codex_goal")
+           (apply-partially #'omnigent--conversation-goal-result
+                            (current-buffer)
+                            request
+                            action
+                            draft)
+           (when objective
+             `(("objective" . ,objective) ("status" . "active")))
+           (omnigent-transport--merge-headers
+            (omnigent-transport--request-headers id)
+            (when (and action (not objective))
+              '(("X-Omnigent-Codex-Goal-Read" . "strict")))))
+        (error
+         (setq omnigent--conversation-goal-pending nil)
+         (when action
+           (signal (car err) (cdr err))))))))
+
+(defun omnigent-conversation-goal (&optional draft)
+  "Inspect or set the Codex goal without replacing the composer.
+DRAFT is the bare slash command to clear after a successful request."
+  (interactive)
+  (unless (and (derived-mode-p 'omnigent-conversation-mode)
+               (omnigent-conversation--goal-supported-p))
+    (user-error "This session does not support Codex Goal controls"))
+  (when omnigent--conversation-goal-pending
+    (user-error "A Codex goal request is pending"))
+  (let ((action
+         (completing-read "Goal: "
+                          (if (omnigent-conversation--write-blocked-p)
+                              '("Inspect")
+                            '("Inspect" "Set objective"))
+                          nil t nil nil "Inspect")))
+    (if (equal action "Inspect")
+        (omnigent--conversation-request-goal "Read Goal" nil draft)
+      (let ((objective
+             (string-trim
+              (read-string
+               "Goal objective: "
+               (alist-get 'objective omnigent-conversation--goal)))))
+        (when (string-empty-p objective)
+          (user-error "The goal objective is empty"))
+        (when (omnigent-conversation--write-blocked-p)
+          (user-error "This session is unavailable for writes"))
+        (omnigent--conversation-request-goal
+         "Set Goal" objective draft)))))
+
+(defun omnigent--conversation-goal-command (text)
+  "Open Goal controls or submit the goal objective in TEXT."
+  (omnigent--conversation-validate-command text)
+  (if (string-empty-p (omnigent--conversation-command-arguments text))
+      (omnigent-conversation-goal text)
+    (when omnigent--conversation-goal-pending
+      (user-error "A Codex goal request is pending"))
+    (omnigent--conversation-message text t)))
+
 (defun omnigent--conversation-command-capf ()
   "Complete slash commands at the start of the composer."
   (let ((start (marker-position omnigent-conversation--prompt-start)))
@@ -2591,6 +2708,10 @@ Construct the path without checking it on the runner."
                 ("/compact" . "Compact the session context.")
                 ("/btw" . "[question] Open a private side chat.")
                 ("/side" . "[question] Open a private side chat."))
+              (when (omnigent-conversation--goal-supported-p)
+                '(("/goal"
+                   .
+                   "[objective] Inspect or set the Codex goal.")))
               omnigent--conversation-command-skills)))
         (list
          start (point) (delete-dups (mapcar #'car commands))
@@ -2627,11 +2748,18 @@ Construct the path without checking it on the runner."
                        (stringp (alist-get 'child_session_id data)))
               (omnigent-sessions-refresh-children
                omnigent-conversation-session-id))
-            (omnigent-conversation--event name data))))
+            (let ((busy (omnigent-conversation--busy-p)))
+              (omnigent-conversation--event name data)
+              (unless (eq
+                       (not busy)
+                       (not (omnigent-conversation--busy-p)))
+                (omnigent--conversation-request-goal))))))
       (lambda (status body)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
             (omnigent-conversation--snapshot status body)
+            (when (omnigent-transport-success-p status)
+              (omnigent--conversation-request-goal))
             (omnigent--conversation-resume-send))))
       (lambda (err) (message "Omnigent stream: %s" err))
       (lambda ()
@@ -2986,23 +3114,25 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
        (omnigent-conversation--notify-input-change)
        (signal (car err) (cdr err))))))
 
-(defun omnigent--conversation-message (text)
-  "Submit TEXT as a user message, adding a tool hint for session mentions."
+(defun omnigent--conversation-message (text &optional verbatim)
+  "Submit TEXT as a user message.
+Add a tool hint for session mentions unless VERBATIM is non-nil."
   (let ((omnigent--conversation-submitted-draft
          omnigent--conversation-submitted-draft))
-    (when (and (string-match-p
+    (when (and (not verbatim)
+               (string-match-p
                 omnigent-conversation--session-mention-regexp text)
                (not
                 (string-suffix-p
                  omnigent-conversation--session-mention-hint
                  (string-trim-right text))))
-      (setq omnigent--conversation-submitted-draft
-            (or omnigent--conversation-submitted-draft text)
-            text
-            (concat
-             (string-trim-right text)
-             "\n\n"
-             omnigent-conversation--session-mention-hint)))
+      (setq
+       omnigent--conversation-submitted-draft (or omnigent--conversation-submitted-draft text)
+       text
+       (concat
+        (string-trim-right text)
+        "\n\n"
+        omnigent-conversation--session-mention-hint)))
     (omnigent--conversation-submit
      text
      (omnigent-transport--user-message-event
@@ -3248,6 +3378,7 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
     ("btw" . ,#'omnigent--conversation-side-command)
     ("side" . ,#'omnigent--conversation-side-command)
     ("help" . ,#'omnigent--conversation-unsupported-command)
+    (goal . ,#'omnigent--conversation-goal-command)
     (slash . ,#'omnigent--conversation-skill-command)
     (t . ,#'omnigent--conversation-message))
   "Command names and handlers for conversation input, in dispatch order.")
@@ -3262,6 +3393,9 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
                (cond
                 ((stringp predicate)
                  (equal predicate name))
+                ((eq predicate 'goal)
+                 (and (equal name "goal")
+                      (omnigent-conversation--goal-supported-p)))
                 ((eq predicate 'slash)
                  name)
                 (t
