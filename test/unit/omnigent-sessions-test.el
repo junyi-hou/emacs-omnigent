@@ -677,6 +677,7 @@
         (omnigent-sessions
          '(((id . "source") (project_id . "project-1"))))
         payload
+        picked-workspace
         menu)
     (cl-letf (((symbol-function 'omnigent-transport-request)
                (lambda (_method path callback &optional data)
@@ -698,6 +699,11 @@
                    (funcall callback 400 nil))
                   (t
                    (setq payload data)))))
+              ((symbol-function 'omnigent-sessions--read-workspace)
+               (lambda (callback &rest defaults)
+                 (should-not defaults)
+                 (setq picked-workspace t)
+                 (funcall callback '("host" . "/repo"))))
               ((symbol-function 'omnigent-transport-get-session)
                (lambda (id callback)
                  (should (equal id "source"))
@@ -710,6 +716,7 @@
          (propertize "Project" 'omnigent-session-project "project-1"))
         (goto-char (point-min))
         (omnigent-sessions-create)
+        (should picked-workspace)
         (should
          (equal (cdr (assoc "project_id" payload)) "project-1"))
         (should (equal (cdr (assoc "agent_id" payload)) "agent"))
@@ -3292,3 +3299,131 @@
           (omnigent-sessions-toggle-archive
            "root" (lambda (status _body) (should (= status 200))))
           (should (equal writes `(("root") ("child" . ,delete)))))))))
+
+(ert-deftest omnigent-sessions-create-from-project-row ()
+  "Use the project repository or select a known external main worktree."
+  (let* ((repo "https://github.com/example/project")
+         (omnigent-sessions-projects
+          `(((id . "project") (config (repository (url . ,repo))))))
+         (omnigent-sessions
+          '(((id . "one")
+             (project_id . "project")
+             (host_id . "host")
+             (workspace . "/task-one"))
+            ((id . "two")
+             (project_id . "project")
+             (host_id . "host")
+             (workspace . "/task-two"))
+            ((id . "three")
+             (project_id . "project")
+             (host_id . "sandbox")
+             (workspace . "/sandbox"))
+            ((id . "four")
+             (project_id . "project")
+             (host_id . "offline")
+             (workspace . "/offline"))
+            ((id . "five")
+             (project_id . "other")
+             (host_id . "host")
+             (workspace . "/other"))))
+         (omnigent-sessions--project-lists
+          (make-hash-table :test 'equal))
+         (omnigent-transport--archived-view nil)
+         (omnigent-session-default-host "global")
+         (omnigent-session-default-workspace "/global")
+         (omnigent-session-default-sandbox
+          '((workspaces . ("https://github.com/example/global"))))
+         (omnigent--create-draft nil)
+         (omnigent--create-draft-agent-overrides nil)
+         (second-main "/main")
+         (requests nil)
+         (menu nil)
+         (finished nil))
+    (cl-letf (((symbol-function 'omnigent--create-submit)
+               (lambda () (setq finished t)))
+              ((symbol-function 'omnigent--create-open-menu)
+               (lambda () (setq menu t)))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (= (length choices) 2))
+                 (caar (last choices))))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &rest _)
+                 (should (equal method "GET"))
+                 (push path requests)
+                 (pcase path
+                   ("/v1/hosts"
+                    (funcall callback
+                             200
+                             '((hosts
+                                .
+                                [((host_id . "host")
+                                  (status . "online"))
+                                 ((host_id . "sandbox")
+                                  (status . "online")
+                                  (sandbox_provider . "test"))
+                                 ((host_id . "offline")
+                                  (status . "offline"))]))))
+                   ("/v1/hosts/host/worktrees?path=%2Ftask-one"
+                    (funcall callback
+                             200
+                             '((data
+                                .
+                                [((path . "/main") (is_main . t))]))))
+                   ("/v1/hosts/host/worktrees?path=%2Ftask-two"
+                    (funcall callback
+                             200
+                             `((data
+                                .
+                                [((path . ,second-main)
+                                  (is_main . t))]))))
+                   (_ (ert-fail path))))))
+      (with-temp-buffer
+        (let ((major-mode 'omnigent-session-mode))
+          (insert
+           (propertize "Project" 'omnigent-session-project "project"))
+          (goto-char (point-min))
+          (let ((omnigent-session-default-host-type "managed"))
+            (omnigent-sessions-create t)
+            (should menu)
+            (should
+             (equal
+              (alist-get
+               'workspaces (cdr omnigent--create-draft))
+              (vector repo)))
+            (should-not requests))
+          (let ((omnigent-session-default-host-type "external"))
+            (omnigent-sessions-create)
+            (should finished)
+            (should (= (length requests) 3))
+            (should
+             (equal
+              (alist-get
+               'project_id (cdr omnigent--create-draft))
+              "project"))
+            (should
+             (equal
+              (alist-get
+               'host_id (cdr omnigent--create-draft))
+              "host"))
+            (should
+             (equal
+              (alist-get
+               'workspace (cdr omnigent--create-draft))
+              "/main"))
+            (setq second-main "/second")
+            (omnigent-sessions-create)
+            (should
+             (equal
+              (alist-get
+               'workspace (cdr omnigent--create-draft))
+              "/second"))
+            (let ((omnigent-sessions nil)
+                  (requests nil))
+              (omnigent-sessions-create)
+              (should-not requests)
+              (should-not
+               (alist-get 'host_id (cdr omnigent--create-draft)))
+              (should-not
+               (alist-get
+                'workspace (cdr omnigent--create-draft))))))))))
