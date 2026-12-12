@@ -7,6 +7,7 @@
 (require 'ansi-color)
 (require 'cl-lib)
 (require 'diff-mode)
+(require 'json)
 (require 'url-util)
 (require 'omnigent-sessions)
 (require 'omnigent-transport)
@@ -116,10 +117,12 @@ Use START when Emacs reports a new window start during scrolling."
   "Session ID for the current diff buffer.")
 
 (declare-function omnigent-diff-add-comment "omnigent" (begin end))
+(declare-function omnigent-diff-attach-comments "omnigent" ())
 
 (defvar omnigent-diff-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
+    (define-key map (kbd "C-c C-a") #'omnigent-diff-attach-comments)
     map)
   "Keymap for reviewing side-by-side patches.")
 
@@ -568,6 +571,78 @@ Wrap comment text to WIDTH columns."
     (when (< position (point-max))
       (goto-char position)
       t)))
+
+(defun omnigent-diff--visit (id comment)
+  "Visit the immutable diff anchor for COMMENT from session ID."
+  (let* ((anchor (alist-get 'anchor_metadata comment))
+         (revision (omnigent-diff--revision-from-anchor anchor))
+         (side (alist-get 'side anchor))
+         (navigate
+          (lambda ()
+            (when-let* ((pane
+                         (get-buffer
+                          (omnigent-diff--pane-name
+                           id (car revision) side revision))))
+              (pop-to-buffer pane)
+              (unless (omnigent-diff--goto-line
+                       (alist-get 'path comment)
+                       (alist-get 'line anchor))
+                (message
+                 "This patch does not contain the comment's line"))
+              t))))
+    (unless (funcall navigate)
+      (omnigent-transport--request
+       id "GET"
+       (omnigent-transport--session-path
+        id
+        (concat
+         "/resources/github/diff?pr_url="
+         (url-hexify-string (car revision))
+         "&base_sha="
+         (url-hexify-string (nth 1 revision))
+         "&head_sha="
+         (url-hexify-string (nth 2 revision))))
+       (lambda (status body)
+         (if (and (omnigent-transport-success-p status)
+                  (equal
+                   (cdr revision)
+                   (list
+                    (alist-get 'base_sha body)
+                    (alist-get 'head_sha body)))
+                  (stringp (alist-get 'patch body)))
+             (progn
+               (omnigent--diff-result
+                id (car revision) status (alist-get 'patch body)
+                revision)
+               (unless (funcall navigate)
+                 (message
+                  "Widen the window to open the comment's side of the diff")))
+           (message
+            "Could not open the comment's original PR revision")))))))
+
+(defun omnigent-diff--snapshot (comment)
+  "Encode COMMENT in the upstream agent review snapshot format."
+  (let ((json
+         (replace-regexp-in-string (regexp-quote "[Attached")
+                                   "\\u005bAttached"
+                                   (json-encode comment)
+                                   t
+                                   t)))
+    (concat "```local-review-comment\n" json "\n```")))
+
+(defun omnigent-diff--label (comment)
+  "Return a display label for COMMENT."
+  (let* ((anchor (alist-get 'anchor_metadata comment))
+         (line (alist-get 'line anchor))
+         (first (or (alist-get 'start_line anchor) line)))
+    (format "%s:%s (%s)"
+            (alist-get 'path comment)
+            (if (= first line)
+                line
+              (format "%s-%s" first line))
+            (if (equal (alist-get 'side anchor) "LEFT")
+                "old"
+              "new"))))
 
 (defun omnigent-diff--render (left right hunks)
   "Draw aligned HUNKS into LEFT and RIGHT."

@@ -345,6 +345,13 @@ pane to keep source lines aligned. Check the server capability before
 saving PR comments. Use the revisions and line numbers from the
 server-fetched patch so the workflow works without a checkout or TRAMP.
 
+Press `C-c C-a` in the diff to select saved comments and attach them to
+the session's composer. Show each comment's body and source range in the
+draft. Open the original revision from a cached view or request it from
+the server. Show an error if the server cannot return that revision.
+Send the comment snapshots through the normal composer send command.
+Keep the draft on a send failure.
+
 ## Workspace patches
 
 Bind `d` on session rows to show workspace changes. Bind `C-c C-g` in the

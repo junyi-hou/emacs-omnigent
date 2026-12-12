@@ -8,6 +8,7 @@
 ;;; Code:
 
 (require 'subr-x)
+(require 'button)
 (require 'cl-lib)
 (require 'project)
 (require 'parse-time)
@@ -5181,6 +5182,88 @@ compare a selected commit to the PR head."
                          (kill-buffer editor)
                          (message "Saved PR comment"))
                      (message "%s" error))))))))
+
+(defun omnigent-diff-attach-comments ()
+  "Choose saved PR comments and attach them to this session's chat draft."
+  (interactive)
+  (unless omnigent-diff--revision
+    (user-error "Open the full PR diff to attach comments"))
+  (let ((id omnigent--workspace-id)
+        (url (car omnigent-diff--revision)))
+    (omnigent-diff--review-supported
+     (lambda ()
+       (omnigent-diff--list-comments
+        id url
+        (lambda (comments)
+          (if (null comments)
+              (message "There are no saved PR comments")
+            (let* ((choices
+                    (seq-map-indexed
+                     (lambda (comment index)
+                       (cons
+                        (format
+                         "%d. %s  %s"
+                         (1+ index)
+                         (replace-regexp-in-string
+                          "," " " (omnigent-diff--label comment))
+                         (truncate-string-to-width
+                          (replace-regexp-in-string
+                           "[,\r\n]+" " " (alist-get 'body comment))
+                          72
+                          nil nil "…"))
+                        comment))
+                     comments))
+                   (selected
+                    (completing-read-multiple
+                     "Attach PR comments: " choices
+                     nil t)))
+              (when selected
+                (omnigent-conversation-open id)
+                (omnigent--composer-attach-review
+                 id
+                 (mapcar
+                  (lambda (label) (cdr (assoc label choices)))
+                  selected)))))))))))
+
+(defun omnigent--composer-attach-review (id comments)
+  "Insert review COMMENTS for ID in the current draft before file attachments."
+  (when buffer-read-only
+    (user-error "This session is read-only"))
+  (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
+  (when (string-blank-p
+         (buffer-substring-no-properties
+          omnigent-conversation--prompt-start (point)))
+    (insert "Please address these local review comments:\n"))
+  (dolist (comment comments)
+    (let* ((review comment)
+           (snapshot (omnigent-diff--snapshot comment))
+           (draft
+            (buffer-substring-no-properties
+             omnigent-conversation--prompt-start (point)))
+           (start (point)))
+      (unless (string-search snapshot draft)
+        (unless (bolp)
+          (insert "\n"))
+        (unless (= (point) omnigent-conversation--prompt-start)
+          (insert "\n"))
+        (setq start (point))
+        (insert snapshot)
+        (make-text-button start (point)
+                          'action
+                          (lambda (_button)
+                            (omnigent-diff--visit id review))
+                          'follow-link
+                          t
+                          'help-echo
+                          (alist-get 'body comment)
+                          'display
+                          (concat
+                           (omnigent-diff--label comment)
+                           "\n"
+                           (string-trim (alist-get 'body comment)))
+                          'rear-nonsticky
+                          t)
+        (insert "\n")))))
 
 (defun omnigent-workspace--session-at-point ()
   "Return the conversation's session ID or the session ID at point."
