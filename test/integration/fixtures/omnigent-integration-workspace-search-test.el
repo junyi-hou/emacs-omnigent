@@ -33,12 +33,24 @@
                      (omnigent-integration--mock-session
                       run "Workspace search" nil workspace))
                     result)
+               ;; Search requires a session runner. Start it with a turn.
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (goto-char (point-max))
+                 (insert "Start the workspace search fixture")
+                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (omnigent-integration--message-position
+                     "OMNIGENT_INTEGRATION_RESPONSE"))))
                (omnigent-workspace-search
                 id "needle & literal"
                 (lambda (status body)
                   (setq result (cons status body))))
                (omnigent-integration--wait (lambda () result))
-               (should (omnigent-transport-success-p (car result)))
+               (ert-info
+                ((format "Content search response: %S" result))
+                (should (omnigent-transport-success-p (car result))))
                (let ((matches (alist-get 'matches (cdr result))))
                  (should (= (length matches) 1))
                  (let ((match (aref matches 0)))
