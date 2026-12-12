@@ -24,7 +24,7 @@
 (require 'omnigent-sessions)
 (require 'omnigent-workspace)
 (require 'omnigent-conversation)
-(require 'diff-mode)
+(require 'omnigent-diff)
 (require 'url-parse)
 (require 'term)
 
@@ -39,9 +39,6 @@
         (run-at-time 60 nil #'omnigent-session-refresh)))
 
 (defvar omnigent--changing-windows nil)
-(defvar-local omnigent--workspace-id nil
-  "Session ID for the current diff buffer.")
-
 (defun omnigent--start ()
   "Load server data and show the session list if enabled."
   (unless omnigent-sessions-updates
@@ -208,33 +205,6 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
               (format "%dw" (/ seconds 604800))))))
       (error
        "n/a"))))
-
-(defun omnigent--diff-result (id target status diff)
-  "Display successful DIFF for ID and TARGET, a PR URL or `:workspace'."
-  (when (omnigent-transport-success-p status)
-    (if (string-empty-p diff)
-        (message "No diff available for %s"
-                 (if (eq target :workspace)
-                     "this workspace"
-                   target))
-      (let ((buffer
-             (get-buffer-create
-              (format "*omnigent-diff: %s:%s*"
-                      id
-                      (if (eq target :workspace)
-                          "workspace"
-                        target)))))
-        (with-current-buffer buffer
-          (setq default-directory (expand-file-name "~/" "/"))
-          (let ((inhibit-read-only t))
-            (erase-buffer)
-            (insert diff)
-            (diff-mode)
-            (setq
-             omnigent--workspace-id id
-             buffer-read-only t)
-            (goto-char (point-min))))
-        (pop-to-buffer buffer)))))
 
 (add-hook 'omnigent-sessions-frame-hook #'omnigent--frame)
 (add-hook 'window-selection-change-functions #'omnigent--selection)
@@ -5126,139 +5096,12 @@ Use a double prefix to compare a selected base commit to the PR head."
       (omnigent-session-pull-request-diff commit)
     (omnigent-workspace-diff)))
 
-(defun omnigent-session--read-pr-commit (commits &optional compare)
-  "Read a commit from COMMITS and return its full SHA, or nil on quit.
-When COMPARE is non-nil, prompt for a base and label related PRs."
-  (let ((choices
-         (mapcar
-          (lambda (commit)
-            (let ((sha (alist-get 'sha commit)))
-              (cons
-               (format "%s %s%s"
-                       (substring sha 0 7) (alist-get 'title commit)
-                       (if-let* ((related
-                                  (and compare
-                                       (seq-into
-                                        (alist-get
-                                         'head_of commit)
-                                        'list))))
-                           (format " (head of %s)"
-                                   (mapconcat (lambda (pr)
-                                                (format "PR #%s"
-                                                        (alist-get
-                                                         'number pr)))
-                                              related
-                                              ", "))
-                         ""))
-               sha)))
-          commits)))
-    (if choices
-        (condition-case nil
-            (cdr
-             (assoc
-              (completing-read (if compare
-                                   "Compare base commit to PR HEAD: "
-                                 "PR commit: ")
-                               choices
-                               nil t)
-              choices))
-          (quit
-           nil))
-      (message "No commits available for this PR")
-      nil)))
-
 (defun omnigent-session-pull-request-diff (&optional commit)
-  "Show the diff for the linked PR at point.
-With prefix argument COMMIT, select one commit and show its diff.
-With a double prefix, compare a selected base commit to the PR head."
+  "Show the linked PR diff at point.
+With prefix COMMIT, show a selected commit.  With a double prefix,
+compare a selected commit to the PR head."
   (interactive "P")
-  (pcase-let ((`(,id . ,url)
-               (or (get-text-property
-                    (line-beginning-position)
-                    'omnigent-session-resource)
-                   (user-error "No pull request at point")))
-              (compare (equal commit '(16)))
-              (buffer (current-buffer))
-              (generation omnigent-transport--generation))
-    (cl-labels
-     ((linked-p
-       () "Return non-nil if the original PR is still linked."
-       (and (= generation omnigent-transport--generation)
-            (buffer-live-p buffer)
-            (cl-find
-             url
-             (gethash id omnigent-session--pull-requests)
-             :key (lambda (pr) (alist-get 'url pr))
-             :test #'equal)))
-      (request
-       (route query action callback)
-       "Read ROUTE with QUERY for ACTION and pass the result to CALLBACK."
-       (when (linked-p)
-         (omnigent-transport--request
-          id "GET"
-          (omnigent-transport--session-path
-           id
-           (concat
-            "/resources/github"
-            route
-            "?pr_url="
-            (url-hexify-string url)
-            query))
-          (lambda (status body)
-            (when (linked-p)
-              (unless (and (omnigent-transport-success-p status)
-                           (listp body)
-                           (funcall callback status body))
-                (message "%s"
-                         (omnigent-transport-error-message
-                          action status body))))))))
-      (show-diff
-       (route query target action)
-       "Read the patch at ROUTE and QUERY for ACTION and display TARGET."
-       (request
-        route query action
-        (lambda (status body)
-          (let ((patch (alist-get 'patch body)))
-            (when (stringp patch)
-              (omnigent--diff-result id target status patch)
-              t))))))
-     (if commit
-         (request
-          "" nil "Fetch PR head"
-          (lambda (_status body)
-            (when-let* ((pr (alist-get 'pr body))
-                        (head (alist-get 'head_sha pr)))
-              (request
-               "/commits"
-               (concat "&head_sha=" (url-hexify-string head))
-               "Fetch PR commits"
-               (lambda (_status body)
-                 (let ((commits (alist-get 'data body)))
-                   (when (vectorp commits)
-                     (when-let* ((sha
-                                  (omnigent-session--read-pr-commit
-                                   commits
-                                   compare)))
-                       (if compare
-                           (show-diff
-                            "/compare-diff"
-                            (concat
-                             "&head_sha="
-                             (url-hexify-string head)
-                             "&from_sha="
-                             (url-hexify-string sha))
-                            (concat
-                             url "/compare/" sha ".." head)
-                            "Fetch PR comparison")
-                         (show-diff
-                          "/commit-diff"
-                          (concat
-                           "&commit_sha=" (url-hexify-string sha))
-                          (concat url "/commits/" sha)
-                          "Fetch commit diff")))
-                     t))))
-              t)))
-       (show-diff "/diff" nil url "Fetch PR diff")))))
+  (omnigent-diff--pull-request commit))
 
 (defun omnigent-workspace--session-at-point ()
   "Return the conversation's session ID or the session ID at point."
@@ -5463,20 +5306,9 @@ Select a directory to browse it, or enter a path relative to the shown directory
    (omnigent-workspace--session-at-point)))
 
 (defun omnigent-workspace-show-diff (id)
-  "Fetch the workspace diff for session ID and display it in a buffer."
+  "Fetch and display the workspace diff for session ID."
   (interactive (list (omnigent-workspace--session-at-point)))
-  (let ((generation omnigent-transport--generation)
-        (buffer (current-buffer)))
-    (omnigent-workspace--fetch-diff
-     id
-     (lambda (status result)
-       (when (and (= generation omnigent-transport--generation)
-                  (buffer-live-p buffer))
-         (if (omnigent-transport-success-p status)
-             (omnigent--diff-result id :workspace status result)
-           (message "%s"
-                    (omnigent-transport-error-message
-                     "Fetch workspace diff" status result))))))))
+  (omnigent-diff--workspace id))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

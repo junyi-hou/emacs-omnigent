@@ -330,11 +330,13 @@ or have none of these outcomes. Keep the `shadow` face for drafts. Use
 `error`, `warning`, and `success` for the respective check outcomes on
 other open PRs.
 
-Display PR diffs through Emacs window selection rules. Reuse one diff
-buffer per session and PR, with a separate buffer for each selected
-commit. Display the patch in `diff-mode`. Use the local home directory as
-the default directory. Show a message if the fetch succeeds with an empty
-patch.
+Display linked PR patches side by side when the window has enough space.
+Use one buffer pair per session, PR, and revision or comparison. Use
+`delta` highlighting when available and use `diff-mode` faces otherwise.
+Display a unified `diff-mode` patch in narrow windows or when the
+side-by-side view cannot represent the patch. Use the local home
+directory as the default directory. Show a message if the fetch succeeds
+with an empty patch.
 
 ## Workspace patches
 
