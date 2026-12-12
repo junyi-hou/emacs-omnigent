@@ -3779,20 +3779,22 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
                          (string-match-p "codex" harness))
                     "Attached file"
                   "Attached"))
-               (workspace-paths (seq-filter #'stringp paths)))
-          (omnigent--conversation-message (if workspace-paths
-                                              (concat
-                                               (mapconcat
-                                                (lambda (path)
-                                                  (format "[%s: %s]"
-                                                          label path))
-                                                workspace-paths
-                                                "\n")
-                                               "\n\n" prompt)
-                                            prompt)
-                                          nil
-                                          (seq-remove
-                                           #'stringp paths)))
+               (workspace-paths (seq-filter #'stringp paths))
+               (attachments (seq-remove #'stringp paths))
+               (message-text
+                (if workspace-paths
+                    (concat
+                     (mapconcat (lambda (path)
+                                  (format "[%s: %s]" label path))
+                                workspace-paths
+                                "\n")
+                     "\n\n" prompt)
+                  prompt)))
+          (if attachments
+              (omnigent--conversation-message message-text
+                                              nil
+                                              attachments)
+            (omnigent--conversation-message message-text)))
       (omnigent--conversation-dispatch text))))
 
 (defun omnigent-conversation-send ()
