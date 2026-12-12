@@ -308,6 +308,13 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
         (user-error "Session workspace root is unavailable"))
       path)))
 
+(defun omnigent--message-image-open (button)
+  "Open the workspace image named by BUTTON."
+  (omnigent--workspace-open-file
+   omnigent-conversation-session-id
+   (omnigent--workspace-link-path
+    (button-get button 'omnigent-workspace-path))))
+
 (defvar-local omnigent--workspace-file-source nil
   "Connection generation, session ID, and relative path of this preview.")
 

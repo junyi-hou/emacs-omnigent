@@ -2025,10 +2025,14 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
          (substring trimmed 0 (- (length suffix)))
        text))))
 
+(declare-function omnigent--message-image-open "omnigent" (button))
+
 (defun omnigent-conversation--insert-message-image (part)
   "Insert an inline image or a text label for assistant content PART."
   (let* ((url (alist-get 'image_url part))
          (filename (alist-get 'filename part))
+         (named
+          (and (stringp filename) (not (string-blank-p filename))))
          (image
           (when (and (display-images-p)
                      (stringp url)
@@ -2053,11 +2057,23 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
     (unless (bolp)
       (insert "\n"))
     (let ((label
-           (if (and (stringp filename)
-                    (not (string-blank-p filename)))
+           (if named
                (replace-regexp-in-string "[\r\n]+" " " filename)
              "Image")))
-      (insert (propertize (concat "[" label "]") 'display image)))))
+      (setq label (propertize (concat "[" label "]") 'display image))
+      (if (and named
+               (stringp url)
+               (string-prefix-p "data:image/" url))
+          (insert-text-button label
+                              'action
+                              #'omnigent--message-image-open
+                              'follow-link
+                              t
+                              'help-echo
+                              "Open workspace image"
+                              'omnigent-workspace-path
+                              filename)
+        (insert label)))))
 
 (defun omnigent-conversation--insert-message-body (id item)
   "Insert the body of message ITEM with ID in content order."
