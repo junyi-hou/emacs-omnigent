@@ -5284,6 +5284,7 @@ Select a directory to browse it, or enter a path relative to the shown directory
   "Prompt for a file in DIRECTORY of SESSION-ID after retrieving its entries."
   (let ((source (current-buffer))
         (generation omnigent-transport--generation))
+    (message "Loading workspace directory /%s…" directory)
     (omnigent-workspace-list-directory
      session-id directory
      (lambda (status entries)
@@ -5299,7 +5300,8 @@ Select a directory to browse it, or enter a path relative to the shown directory
 
 (defun omnigent--workspace-choose-file (session-id directory entries)
   "Select a file or directory from ENTRIES in DIRECTORY of SESSION-ID."
-  (let* ((prefix
+  (let* ((generation omnigent-transport--generation)
+         (prefix
           (if (string-empty-p directory)
               ""
             (file-name-as-directory directory)))
@@ -5312,14 +5314,19 @@ Select a directory to browse it, or enter a path relative to the shown directory
                  name)))
            entries))
          (choice
-          (completing-read
-           (format "Workspace file /%s: " prefix)
-           (if (string-empty-p prefix)
-               names
-             (cons "../" names)))))
+          (condition-case nil
+              (completing-read
+               (format "Workspace file /%s: " prefix)
+               (if (string-empty-p prefix)
+                   names
+                 (cons "../" names)))
+            (quit
+             ""))))
     (cond
      ((string-empty-p choice)
       nil)
+     ((/= generation omnigent-transport--generation)
+      (message "Server changed during workspace file selection"))
      ((and (equal choice "../") (not (string-empty-p prefix)))
       (omnigent--workspace-read-filename
        session-id
