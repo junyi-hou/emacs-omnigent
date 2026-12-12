@@ -1576,7 +1576,10 @@
   (dolist (order
            '((snapshot connected)
              (connected snapshot)
-             (disconnected)))
+             (disconnected)
+             (403 connected snapshot)
+             (499 snapshot connected)
+             (403 connected 500)))
     (let (state
           snapshot
           begin
@@ -1608,10 +1611,15 @@
           (let ((omnigent-conversation--session-id "session")
                 (omnigent--conversation-opening-side-chat t))
             (omnigent-conversation-mode))
-          (funcall state 'disconnected)
+          (when (integerp (car order))
+            (funcall snapshot (pop order) nil)
+            (should omnigent-conversation--invalid))
+          (unless omnigent-conversation--invalid
+            (funcall state 'disconnected))
           (should-not (funcall retry))
           (should (= starts 1))
           (insert "send this")
+          (should (= starts 1))
           (omnigent-conversation-send)
           (should (= starts 2))
           (should-not buffer-read-only)
@@ -1627,24 +1635,40 @@
           (insert " and keep this edit")
           (dolist (step order)
             (should-not sent)
-            (if (eq step 'snapshot)
-                (funcall snapshot
-                         200
-                         '((items . [])
-                           (pending_inputs . [])
-                           (pending_elicitations . [])))
-              (funcall state step)))
+            (pcase step
+              ('snapshot
+               (funcall snapshot
+                        200
+                        '((items . [])
+                          (pending_inputs . [])
+                          (pending_elicitations . []))))
+              ((pred integerp) (funcall snapshot step nil))
+              (_ (funcall state step))))
           (should
            (equal
             sent
-            (unless (equal order '(disconnected))
+            (when (memq 'snapshot order)
               '("send this"))))
           (should-not omnigent-conversation--reconnecting-send)
           (should-not omnigent-conversation--busy-timer)
           (should-not buffer-read-only)
           (should
            (string-suffix-p
-            "send this and keep this edit" (buffer-string))))))))
+            "send this and keep this edit" (buffer-string)))
+          (when (integerp (car (last order)))
+            (should omnigent-conversation--invalid)
+            (insert " and retry")
+            (omnigent-conversation-send)
+            (should (= starts 3))
+            (funcall state 'connected)
+            (funcall snapshot
+                     200
+                     '((items . [])
+                       (pending_inputs . [])
+                       (pending_elicitations . [])))
+            (should
+             (equal
+              sent '("send this and keep this edit and retry")))))))))
 
 (ert-deftest
     omnigent-conversation-recovery-stops-synchronous-snapshot-failure
@@ -1660,7 +1684,7 @@
         (let ((omnigent-conversation--session-id "session"))
           (omnigent-conversation-mode))
         (should omnigent-conversation--invalid)
-        (should buffer-read-only)
+        (should-not buffer-read-only)
         (should (omnigent-stream-stopped stream))))))
 
 (ert-deftest omnigent-conversation-retries-transient-snapshot-failure
@@ -1678,17 +1702,18 @@
                  (lambda () (setq connected t))))
         (omnigent-conversation--invalidate 503 nil)
         (should retry)
-        (should buffer-read-only)
+        (should-not buffer-read-only)
         (funcall retry)
         (should connected)
         (should-not omnigent-conversation--invalid)
         (should omnigent-conversation--loading)
+        (should-not buffer-read-only)
         (should (equal (buffer-string) "draft"))))))
 
 (ert-deftest
     omnigent-conversation-recovery-failure-freezes-and-rejects-late-work
     ()
-  "Snapshot failure retains drafts and history but permanently stops this buffer."
+  "Stop the failed stream and retain editable drafts and history."
   (with-temp-buffer
     (setq
      omnigent-conversation--items (make-hash-table :test 'equal)
@@ -1702,7 +1727,7 @@
     (omnigent-conversation--event
      "response.output_item.done" '((item . ((id . "new")))))
     (omnigent-conversation--snapshot 503 '((detail . "Unavailable")))
-    (should buffer-read-only)
+    (should-not buffer-read-only)
     (should omnigent-conversation--invalid)
     (should (omnigent-stream-stopped omnigent-conversation--stream))
     (should-not omnigent-conversation--pending-events)
@@ -1723,7 +1748,7 @@
        202
        nil)
       (should-not called))
-    (should buffer-read-only)
+    (should-not buffer-read-only)
     (should (equal omnigent-conversation--order '("old")))
     (should (equal (buffer-string) "draft"))))
 
@@ -1745,7 +1770,7 @@
             (make-hash-table :test 'equal))
       (omnigent-conversation--put-item '((id . "old")))
       (omnigent-conversation--snapshot 200 body)
-      (should buffer-read-only)
+      (should-not buffer-read-only)
       (should (equal omnigent-conversation--order '("old"))))))
 
 (ert-deftest omnigent-conversation-recovery-bounds-event-buffer ()
@@ -1756,7 +1781,7 @@
       (omnigent-conversation--event "session.heartbeat" nil)
       (omnigent-conversation--event "session.heartbeat" nil)
       (should omnigent-conversation--invalid)
-      (should buffer-read-only)
+      (should-not buffer-read-only)
       (should-not omnigent-conversation--pending-events))))
 
 (ert-deftest

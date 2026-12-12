@@ -3017,8 +3017,10 @@ in the echo area."
     (user-error "No session in this buffer"))
   (omnigent-conversation--close)
   (setq
+   omnigent-conversation--stream-disconnected
+   (and omnigent-conversation--invalid
+        omnigent-conversation--stream-disconnected)
    omnigent-conversation--invalid nil
-   omnigent-conversation--stream-disconnected nil
    omnigent-conversation--connected nil)
   (omnigent-conversation--begin-snapshot)
   (omnigent--conversation-connect))
@@ -3406,6 +3408,7 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
 (defun omnigent--conversation-resume-send ()
   "Submit the waiting prompt once reconnection is ready."
   (when (and omnigent-conversation--reconnecting-send
+             (not omnigent-conversation--invalid)
              omnigent-conversation--connected
              (not omnigent-conversation--loading))
     (let ((submit omnigent-conversation--reconnecting-send))
@@ -3464,16 +3467,25 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
                            prompt)))
     (when (string-blank-p text)
       (user-error "The message is empty"))
-    (if omnigent-conversation--connected
-        (funcall submit)
+    (cond
+     ((and omnigent-conversation--stream-disconnected
+           omnigent-conversation--loading)
+      (setq omnigent-conversation--reconnecting-send submit)
+      (omnigent-conversation--busy-update))
+     (omnigent-conversation--connected
+      (funcall submit))
+     (t
       (omnigent-conversation--close)
       (setq omnigent-conversation--reconnecting-send submit)
+      (when omnigent-conversation--invalid
+        (setq omnigent-conversation--invalid nil)
+        (omnigent-conversation--begin-snapshot))
       (omnigent-conversation--busy-update)
       (condition-case err
           (omnigent--conversation-connect)
         ((error quit)
          (omnigent-conversation--connection-state 'disconnected)
-         (signal (car err) (cdr err)))))))
+         (signal (car err) (cdr err))))))))
 
 (defun omnigent--conversation-select-setting (setting)
   "Fetch choices for SETTING and prompt in the current conversation."
