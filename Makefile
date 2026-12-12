@@ -1,5 +1,5 @@
 EMACS ?= emacs
-OMNIGENT_TAG := v0.22.0
+OMNIGENT_TAG := v0.23.0
 OMNIGENT_TEST_REPO := $(CURDIR)/.tools/omnigent-upstream-$(OMNIGENT_TAG)
 OMNIGENT_REPO ?= $(OMNIGENT_TEST_REPO)
 ELISP_AUTOFMT ?= $(HOME)/.emacs.d/elpaca/sources/emacs-elisp-autofmt/elisp-autofmt-cmd.py

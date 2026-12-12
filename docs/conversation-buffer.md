@@ -241,9 +241,10 @@ becomes writable. See [slash commands](slash-commands.md) for draft behavior.
 
 `omnigent-sessions-side-chat` creates the private fork with `side_chat:
 true` and attaches it to the source runner. The source runner must be
-connected. The server excludes side chats from session listings. The client
-also excludes them when it processes list updates. Killing the buffer closes
-its stream. The server retains the chat and its history.
+connected. In the session list, press `TAB` on the source session to show
+its saved side chats alongside any family sessions and subagents. Press
+`RET` on a side chat to reopen it. Killing its buffer closes the stream.
+The server retains the chat and its history.
 
 Lisp callers can bind `omnigent-side-chat-display-action` to nil to keep the
 buffer hidden. The command captures the option before the request. Its

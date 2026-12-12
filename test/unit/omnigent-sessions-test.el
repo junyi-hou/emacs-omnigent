@@ -179,6 +179,32 @@
       (omnigent--fork-launched '((id . "fork")) 400 "failed")
       (should (string-match-p "fork" reported)))))
 
+(ert-deftest omnigent-sessions-lists-all-side-chat-pages ()
+  "Fetch saved side chats through every cursor and mark them for reopening."
+  (let ((omnigent-sessions--side-chats (make-hash-table :test 'equal))
+        (omnigent-sessions--side-chat-requests (make-hash-table :test 'equal))
+        paths)
+    (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
+              ((symbol-function 'omnigent-transport--request)
+               (lambda (id method path callback)
+                 (should (equal id "source"))
+                 (should (equal method "GET"))
+                 (push path paths)
+                 (funcall callback 200
+                          (if (cdr paths)
+                              '((data . [((id . "second"))]))
+                            '((data . [((id . "first"))])
+                              (has_more . t)
+                              (last_id . "first")))))))
+      (omnigent-sessions--refresh-side-chats "source"))
+    (should (equal (nreverse paths)
+                   '("/v1/sessions/source/side_chats"
+                     "/v1/sessions/source/side_chats?after=first")))
+    (should (equal (mapcar (lambda (row) (alist-get 'id row))
+                           (gethash "source" omnigent-sessions--side-chats))
+                   '("first" "second")))
+    (should (alist-get 'omnigent-side-chat (omnigent-sessions-row "second")))))
+
 (ert-deftest omnigent-sessions-side-chat-shares-runner ()
   "Create a side chat and bind it to the runner from the source snapshot."
   (let (requests

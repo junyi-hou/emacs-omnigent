@@ -129,7 +129,7 @@ periodically.
 |---|---|---|
 | `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |
 | `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff for the session at point. |
-| `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. |
+| `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. Expand a session to look for saved side chats. |
 | `g` | `omnigent-session-refresh` | Refresh sessions and linked PRs. |
 | `c`, `C-c C-n` | `omnigent-sessions-create` | Create a session. |
 | `C` | `omnigent-session-create-project` | Create a project. |
@@ -240,7 +240,7 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c @ C-e` | `omnigent-conversation-open-block` | Expand the tool or reasoning block at point. |
 | `TAB`, `S-TAB` | `widget-forward`, `widget-backward` | Move between form fields and actions. |
 
-Run `omnigent-conversation-open` to open a conversation by session ID.
+Press `RET` on a session row to open its conversation.
 Run `omnigent-attach-file-to-session` from a file buffer to add a reference
 to the file or active region to a matching session's composer. For a remote
 file, open it under the workspace path with the runner's TRAMP prefix. Emacs

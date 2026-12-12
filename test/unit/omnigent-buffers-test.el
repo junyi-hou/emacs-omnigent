@@ -3880,8 +3880,8 @@ ls -la
       (search-forward "code")
       (should (get-text-property (1- (point)) 'face)))))
 
-(ert-deftest omnigent-session-renders-family-with-subagent-branches ()
-  "Group family siblings under the representative and retain subagent branches."
+(ert-deftest omnigent-session-renders-family-subagents-and-side-chats ()
+  "Group family siblings, subagents, and saved side chats in the same tree."
   (let ((omnigent-sessions
          '(((id . "sibling")
             (title . "Family sibling")
@@ -3893,6 +3893,7 @@ ls -la
             (family (id . "family") (representative_id . "root")))
            ((id . "standalone") (title . "Standalone"))))
         (omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--side-chats (make-hash-table :test 'equal))
         (buffer (get-buffer-create "*omnigent-sessions*")))
     (puthash
      "sibling"
@@ -3900,6 +3901,10 @@ ls -la
         (title . "Subagent")
         (parent_session_id . "sibling")))
      omnigent-sessions--children)
+    (puthash
+     "sibling"
+     '(((id . "side") (omnigent-side-chat . t)))
+     omnigent-sessions--side-chats)
     (unwind-protect
         (with-current-buffer buffer
           (omnigent-session-mode)
@@ -3918,6 +3923,9 @@ ls -la
           (omnigent-session-toggle-tree)
           (should
            (string-match-p "^        Subagent" (buffer-string)))
+          (should
+           (string-match-p "^        Side chat" (buffer-string)))
+          (should (alist-get 'omnigent-side-chat (omnigent-sessions-row "side")))
           (should-not (omnigent-sessions-children "root"))
           (should
            (equal

@@ -70,13 +70,14 @@
         (kill-buffer buffer))))
   (omnigent-session-render))
 
-(defun omnigent--open (id &optional title)
-  "Open ID with TITLE in a non-side window and select its composer."
+(defun omnigent--open (id &optional title side-chat)
+  "Open ID with TITLE in a non-side window and select its composer.
+When SIDE-CHAT is non-nil, open it in side chat mode."
   (let ((window (or (get-mru-window nil nil t) (selected-window))))
     (when (window-parameter window 'window-side)
       (setq window (window-main-window)))
     (with-selected-window window
-      (omnigent-conversation-open id title))
+      (pop-to-buffer (omnigent--conversation-buffer id title side-chat)))
     (select-window (get-buffer-window (omnigent-sessions-buffer id)))
     (omnigent--selection)))
 
@@ -2686,7 +2687,6 @@ When SIDE-CHAT is non-nil, skip skill completion discovery."
 ;;;###autoload
 (defun omnigent-conversation-open (id &optional title)
   "Open the conversation for session ID, with optional TITLE."
-  (interactive "sSession ID: ")
   (pop-to-buffer (omnigent--conversation-buffer id title)))
 
 ;;;###autoload
@@ -3532,7 +3532,11 @@ When MODE is nil, prompt with the modes for the current agent."
            (session (and id (omnigent-sessions-row id))))
       (unless session
         (user-error "No session at point"))
-      (omnigent--open id (alist-get 'title session)))))
+      (let ((side-chat (alist-get 'omnigent-side-chat session)))
+        (omnigent--open id
+                        (or (alist-get 'title session)
+                            (and side-chat "Side chat"))
+                        side-chat)))))
 
 (defun omnigent-session--project-heading ()
   "Return the position of the project heading for the current line."
@@ -3557,12 +3561,21 @@ When MODE is nil, prompt with the modes for the current agent."
                 (delete project omnigent-session--folded-projects)
               (cons project omnigent-session--folded-projects)))
       (omnigent-session-render))
-     ((and id (omnigent-session--session-branch-p id))
-      (setq omnigent-session--expanded-sessions
-            (if (member id omnigent-session--expanded-sessions)
-                (delete id omnigent-session--expanded-sessions)
-              (cons id omnigent-session--expanded-sessions)))
-      (omnigent-session-render)))))
+     (id
+      (let ((branch (omnigent-session--session-branch-p id))
+            (side-chat
+             (alist-get 'omnigent-side-chat (omnigent-sessions-row id))))
+        (cond
+         ((and branch (member id omnigent-session--expanded-sessions))
+          (setq omnigent-session--expanded-sessions
+                (delete id omnigent-session--expanded-sessions)))
+         (t
+          (when (or branch (and omnigent-sessions-updates (not side-chat)))
+            (cl-pushnew id omnigent-session--expanded-sessions :test #'equal))
+          (when (and omnigent-sessions-updates (not side-chat))
+            (omnigent-sessions--refresh-side-chats id))))
+        (when branch
+          (omnigent-session-render)))))))
 
 (defalias
   'omnigent-session-toggle-project #'omnigent-session-toggle-tree)
