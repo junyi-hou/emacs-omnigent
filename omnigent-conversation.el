@@ -2431,9 +2431,12 @@ GROUPED displays reasoning text directly in its parent fold."
 
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
-  (let ((text (buffer-substring-no-properties begin end))
-        (width (window-max-chars-per-line (get-buffer-window nil t)))
-        (prefix (get-text-property begin 'line-prefix)))
+  (let* ((text (buffer-substring-no-properties begin end))
+         (width
+          (and hide
+               (string-match-p "^[ \t]*|" text)
+               (window-max-chars-per-line (get-buffer-window nil t))))
+         (prefix (and width (get-text-property begin 'line-prefix))))
     (with-temp-buffer
       (insert text)
       (let ((markdown-mode-hook nil))
@@ -2452,7 +2455,7 @@ GROUPED displays reasoning text directly in its parent fold."
                  omnigent-conversation--markdown-link-map
                markdown-mode-mouse-map)))
         (font-lock-ensure))
-      (when hide
+      (when width
         (omnigent-conversation--markdown-align-tables
          width
          (if (stringp prefix)
