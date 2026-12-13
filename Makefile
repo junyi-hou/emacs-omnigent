@@ -1,5 +1,5 @@
 EMACS ?= emacs
-OMNIGENT_TAG := v0.23.0
+OMNIGENT_TAG := v0.25.0
 OMNIGENT_TEST_REPO := $(CURDIR)/.tools/omnigent-upstream-$(OMNIGENT_TAG)
 OMNIGENT_REPO ?= $(OMNIGENT_TEST_REPO)
 ELISP_AUTOFMT ?= $(HOME)/.emacs.d/elpaca/sources/emacs-elisp-autofmt/elisp-autofmt-cmd.py
@@ -35,7 +35,7 @@ integration-deps: test-deps
 	uv export --locked --python "$(CURDIR)/.tools/omnigent-mock/bin/python" --no-emit-local --no-hashes --project "$(OMNIGENT_REPO)" --output-file .tools/uv/mock-constraints.txt >/dev/null; \
 	uv pip install --python .tools/omnigent-mock/bin/python --constraints .tools/uv/mock-constraints.txt fastapi uvicorn; \
 	OMNIGENT_SKIP_WEB_UI=true UV_PROJECT_ENVIRONMENT="$(CURDIR)/.tools/omnigent-server" \
-	  uv sync --locked --managed-python --project "$(OMNIGENT_REPO)"
+	  uv sync --extra workspace-api --locked --managed-python --project "$(OMNIGENT_REPO)"
 
 integration-test:
 	OMNIGENT_REPO="$(OMNIGENT_REPO)" PATH="$(CURDIR)/.tools/agents/node_modules/.bin:$(CURDIR)/.tools/omnigent-server/bin:$$PATH" \

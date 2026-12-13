@@ -2946,6 +2946,7 @@ An unsupported host returns the status symbol `unsupported'."
                                (member
                                 (alist-get 'detail body)
                                 '("Not Found"
+                                  "Unknown workspace method"
                                   "The workspace API is disabled")))))
                      (and (memq status '(404 400))
                           (listp body)
