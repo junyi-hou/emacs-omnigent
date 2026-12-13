@@ -5177,84 +5177,28 @@ compare a selected commit to the PR head."
   (interactive "P")
   (omnigent-diff--pull-request commit))
 
-(defvar omnigent-diff-comment-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "C-c C-c") #'omnigent-diff-save-comment)
-    (define-key map (kbd "C-c C-k") #'kill-current-buffer)
-    map)
-  "Keymap for the PR comment editor.")
-
-(define-derived-mode omnigent-diff-comment-mode text-mode
-  "Omnigent Review"
-  "Edit a session-local PR comment."
-  (setq header-line-format
-        "C-c C-c saves the comment. C-c C-k closes the editor."))
-
 (defun omnigent-diff-add-comment (begin end)
-  "Start a session comment on the selected source lines from BEGIN to END."
+  "Edit a comment on selected lines from BEGIN to END, or save the draft."
   (interactive "r")
-  (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))
-               (source (current-buffer))
-               (id omnigent--workspace-id))
-    (omnigent-diff--review-supported
-     (lambda ()
-       (when (buffer-live-p source)
-         (let* ((editor
-                 (generate-new-buffer "*omnigent-review-comment*"))
-                (overlay
-                 (with-current-buffer source
-                   (make-overlay begin end))))
-           (overlay-put overlay 'face 'highlight)
-           (with-current-buffer editor
-             (omnigent-diff-comment-mode)
-             (add-hook
-              'kill-buffer-hook (lambda () (delete-overlay overlay))
-              nil t)
-             (setq omnigent-diff--editor-save
-                   (lambda (body callback)
-                     (omnigent-diff--save-comment
-                      id file anchor body
-                      (lambda (comment error)
-                        (when (and comment (buffer-live-p source))
-                          (omnigent-diff--update-comments
-                           source
-                           (append
-                            (buffer-local-value
-                             'omnigent-diff--comments source)
-                            (list comment))))
-                        (funcall callback comment error))))))
-           (pop-to-buffer editor)))))))
+  (if omnigent-diff--editor
+      (omnigent-diff--submit-comment)
+    (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))
+                 (source (current-buffer)))
+      (omnigent-diff--review-supported
+       (lambda ()
+         (when (buffer-live-p source)
+           (with-current-buffer source
+             (unless omnigent-diff--editor
+               (omnigent-diff--edit-comment file anchor)))))))))
 
-(defun omnigent-diff-save-comment ()
-  "Save the comment in the current editor."
+(defun omnigent-diff-cancel-comment ()
+  "Discard the current inline review draft."
   (interactive)
-  (unless omnigent-diff--editor-save
-    (user-error "This buffer is not a PR comment editor"))
-  (when omnigent-diff--editor-pending
+  (unless omnigent-diff--editor
+    (user-error "There is no PR comment draft"))
+  (when (overlay-get omnigent-diff--editor 'pending)
     (user-error "The comment is being saved"))
-  (let ((body
-         (string-trim
-          (buffer-substring-no-properties (point-min) (point-max))))
-        (editor (current-buffer)))
-    (when (string-empty-p body)
-      (user-error "The comment is empty"))
-    (setq
-     omnigent-diff--editor-pending t
-     buffer-read-only t)
-    (funcall omnigent-diff--editor-save
-             body
-             (lambda (comment error)
-               (when (buffer-live-p editor)
-                 (with-current-buffer editor
-                   (setq
-                    omnigent-diff--editor-pending nil
-                    buffer-read-only nil)
-                   (if comment
-                       (progn
-                         (set-buffer-modified-p nil)
-                         (kill-buffer editor)
-                         (message "Saved PR comment"))
-                     (message "%s" error))))))))
+  (omnigent-diff--close-editor))
 
 (defun omnigent-diff-attach-comments ()
   "Choose saved PR comments and attach them to this session's chat draft."
@@ -5287,16 +5231,19 @@ compare a selected commit to the PR head."
                         comment))
                      comments))
                    (selected
-                    (completing-read-multiple
-                     "Attach PR comments: " choices
-                     nil t)))
+                    (condition-case nil
+                        (completing-read-multiple
+                         "Attach PR comments: " choices
+                         nil t)
+                      (quit
+                       nil))))
               (when selected
-                (omnigent-conversation-open id)
-                (omnigent--composer-attach-review
-                 id
-                 (mapcar
-                  (lambda (label) (cdr (assoc label choices)))
-                  selected)))))))))))
+                (with-current-buffer (omnigent-conversation-open id)
+                  (omnigent--composer-attach-review
+                   id
+                   (mapcar
+                    (lambda (label) (cdr (assoc label choices)))
+                    selected))))))))))))
 
 (defun omnigent--composer-attach-review (id comments)
   "Insert review COMMENTS for ID in the current draft before file attachments."
