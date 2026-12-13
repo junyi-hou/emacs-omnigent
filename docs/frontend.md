@@ -331,20 +331,19 @@ or have none of these outcomes. Keep the `shadow` face for drafts. Use
 `error`, `warning`, and `success` for the respective check outcomes on
 other open PRs.
 
-Display linked PR patches side by side when the window has enough space.
-Use one buffer pair per session, PR, and revision or comparison. Use
-`delta` highlighting when available and use `diff-mode` faces otherwise.
-Display a unified `diff-mode` patch in narrow windows or when the
-side-by-side view cannot represent the patch. Use the local home
-directory as the default directory. Show a message if the fetch succeeds
-with an empty patch.
+Display each linked PR patch as a unified diff in one buffer per session,
+PR, and revision or comparison. Use a mode derived from `diff-mode` for
+reviewable patches. Use the local home directory as the default directory.
+Show progress in the echo area during the fetch. Show a message if the fetch
+succeeds with an empty patch.
 
-On a full PR diff with both revision IDs, select lines within one hunk
-and press `C-c C-c` to edit a session comment. Press `C-c C-c` in the
-editor to save it. Display the saved comment inline and pad the opposite
-pane to keep source lines aligned. Check the server capability before
-saving PR comments. Use the revisions and line numbers from the
-server-fetched patch so the workflow works without a checkout or TRAMP.
+On a full PR diff with both revision IDs, select source lines on one side
+of one hunk and press `C-c C-c` to edit a comment below those lines.
+Press `C-c C-c` to save the comment or `C-c C-k` to discard the draft.
+Display saved comments as Markdown in overlays below their source lines.
+Check server capability before editing or saving PR comments. Use the
+revisions and line numbers from the server patch so review works without
+a checkout or TRAMP.
 
 Press `C-c C-a` in the diff to select saved comments and attach them to
 the session's composer. Show each comment's body and source range in the
