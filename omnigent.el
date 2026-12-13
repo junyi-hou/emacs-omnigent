@@ -3260,34 +3260,60 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
          (when action
            (signal (car err) (cdr err))))))))
 
+(defun omnigent--conversation-claude-goal-p ()
+  "Return non-nil when Claude Code handles the native goal command."
+  (and (not omnigent-conversation--invalid)
+       (not omnigent--conversation-side-chat-p)
+       (equal
+        (alist-get 'harness omnigent-conversation-header-data)
+        "claude-native")))
+
 (defun omnigent-conversation-goal (&optional draft)
-  "Inspect or set the Codex goal without replacing the composer.
+  "Set a Claude Code goal or inspect or set a Codex goal.
 DRAFT is the bare slash command to clear after a successful request."
   (interactive)
   (unless (and (derived-mode-p 'omnigent-conversation-mode)
-               (omnigent-conversation--goal-supported-p))
-    (user-error "This session does not support Codex Goal controls"))
+               (or (omnigent--conversation-claude-goal-p)
+                   (omnigent-conversation--goal-supported-p)))
+    (user-error "This session does not support Goal controls"))
   (when omnigent--conversation-goal-pending
     (user-error "A Codex goal request is pending"))
-  (let ((action
-         (completing-read "Goal: "
-                          (if (omnigent-conversation--write-blocked-p)
-                              '("Inspect")
-                            '("Inspect" "Set objective"))
-                          nil t nil nil "Inspect")))
+  (let* ((claude (omnigent--conversation-claude-goal-p))
+         (action
+          (unless claude
+            (completing-read
+             "Goal: "
+             (if (omnigent-conversation--write-blocked-p)
+                 '("Inspect")
+               '("Inspect" "Set objective"))
+             nil
+             t
+             nil
+             nil
+             "Inspect"))))
     (if (equal action "Inspect")
         (omnigent--conversation-request-goal "Read Goal" nil draft)
       (let ((objective
              (string-trim
-              (read-string
-               "Goal objective: "
-               (alist-get 'objective omnigent-conversation--goal)))))
+              (read-string "Goal objective: "
+                           (unless claude
+                             (alist-get
+                              'objective
+                              omnigent-conversation--goal))))))
         (when (string-empty-p objective)
           (user-error "The goal objective is empty"))
         (when (omnigent-conversation--write-blocked-p)
           (user-error "This session is unavailable for writes"))
-        (omnigent--conversation-request-goal
-         "Set Goal" objective draft)))))
+        (if claude
+            (let ((omnigent--conversation-submitted-draft
+                   (or draft "")))
+              (unless (omnigent-conversation-ready-p)
+                (user-error "A message is being sent"))
+              (omnigent--conversation-message (concat
+                                               "/goal " objective)
+                                              t))
+          (omnigent--conversation-request-goal
+           "Set Goal" objective draft))))))
 
 (defun omnigent--conversation-goal-command (text)
   "Open Goal controls or submit the goal objective in TEXT."
@@ -3323,6 +3349,8 @@ DRAFT is the bare slash command to clear after a successful request."
                 '(("/rewind"
                    .
                    "Select a prompt to edit and resend.")))
+              (when (omnigent--conversation-claude-goal-p)
+                '(("/goal" . "[objective] Set a Claude Code goal.")))
               (when (omnigent-conversation--goal-supported-p)
                 '(("/goal"
                    .
@@ -4449,7 +4477,8 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
                  (equal predicate name))
                 ((eq predicate 'goal)
                  (and (equal name "goal")
-                      (omnigent-conversation--goal-supported-p)))
+                      (or (omnigent--conversation-claude-goal-p)
+                          (omnigent-conversation--goal-supported-p))))
                 ((eq predicate 'slash)
                  name)
                 (t
