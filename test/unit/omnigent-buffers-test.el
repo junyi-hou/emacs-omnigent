@@ -4350,6 +4350,34 @@ ls -la
         (omnigent--conversation-dispatch "/goal")
         (should (equal inspected "/goal"))))))
 
+(ert-deftest omnigent-claude-native-goal-preserves-draft ()
+  "Send Claude goals verbatim and clear only submitted composer input."
+  (with-temp-buffer
+    (setq-local major-mode 'omnigent-conversation-mode)
+    (setq
+     omnigent-conversation-header-data '((harness . "claude-native"))
+     omnigent-conversation--connected t
+     omnigent-conversation--prompt-start (copy-marker (point)))
+    (let (sent)
+      (cl-letf (((symbol-function 'read-string)
+                 (lambda (&rest _) "Finish"))
+                ((symbol-function 'omnigent--conversation-message)
+                 (lambda (text verbatim)
+                   (setq sent
+                         (list
+                          text
+                          verbatim
+                          omnigent--conversation-submitted-draft)))))
+        (insert "/goal Finish later")
+        (omnigent-conversation-goal)
+        (should (equal sent '("/goal Finish" t "")))
+        (should (equal (buffer-string) "/goal Finish later"))
+        (omnigent--conversation-dispatch "/goal")
+        (should (equal sent '("/goal Finish" t "/goal")))
+        (omnigent--conversation-dispatch "/goal Other")
+        (should (equal sent '("/goal Other" t nil)))
+        (should-not (omnigent-conversation--goal-supported-p))))))
+
 (ert-deftest omnigent-goal-response-preserves-later-draft ()
   "Publish a confirmed goal and retain a draft edited during the request."
   (with-temp-buffer
