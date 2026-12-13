@@ -25,6 +25,11 @@ When set to `corfu', enable Corfu in conversations and session search."
   :type '(choice (const :tag "None" nil) (const corfu))
   :group 'omnigent)
 
+(defcustom omnigent-workspace-search-delay 0.5
+  "Seconds to wait after input changes before requesting workspace filenames."
+  :type 'number
+  :group 'omnigent)
+
 (defcustom omnigent-session-default-host-type "external"
   "Execution host type for new sessions."
   :type '(choice (const "external") (const "managed"))

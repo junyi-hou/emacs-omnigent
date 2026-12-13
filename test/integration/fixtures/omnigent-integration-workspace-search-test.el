@@ -43,6 +43,15 @@
                   (lambda ()
                     (omnigent-integration--message-position
                      "OMNIGENT_INTEGRATION_RESPONSE"))))
+               (omnigent--file-search
+                id ""
+                (lambda (status body)
+                  (setq result (cons status body))))
+               (omnigent-integration--wait (lambda () result))
+               (ert-info
+                ((format "SearchFiles probe: %S" result))
+                (should (eq (car result) 'unsupported)))
+               (setq result nil)
                (omnigent-workspace-search
                 id "needle & literal"
                 (lambda (status body)
