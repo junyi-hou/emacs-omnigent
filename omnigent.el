@@ -28,6 +28,7 @@
 (require 'omnigent-conversation)
 (require 'omnigent-diff)
 (require 'url-parse)
+(require 'url-util)
 (require 'term)
 
 (defvar omnigent--refresh-timer nil
@@ -3445,6 +3446,78 @@ Use 'new to also skip history loading for a fresh side chat."
 (defun omnigent-conversation-open (id &optional title)
   "Open the conversation for session ID, with optional TITLE."
   (pop-to-buffer (omnigent--conversation-buffer id title)))
+
+(defun omnigent--paste-image (bytes suffix)
+  "Upload clipboard BYTES using a temporary file with SUFFIX."
+  (let ((file (make-temp-file "omnigent-" nil suffix)))
+    (unwind-protect
+        (let ((coding-system-for-write 'no-conversion))
+          (write-region bytes nil file nil 'silent)
+          (omnigent-conversation-upload-file file))
+      (delete-file file))))
+
+(defun omnigent--clipboard-file (targets)
+  "Return a local file advertised by clipboard TARGETS."
+  (when (memq 'text/uri-list targets)
+    (let* ((data (gui-get-selection 'CLIPBOARD 'text/uri-list))
+           (uris
+            (and data
+                 (seq-remove
+                  (lambda (line)
+                    (string-prefix-p "#" line))
+                  (split-string data "[\r\n]+" t)))))
+      (when (and (car uris)
+                 (string-match
+                  "\\`file://\\(?:localhost\\)?\\(/.*\\)\\'"
+                  (car uris)))
+        (when (cdr uris)
+          (user-error "Copy one file at a time"))
+        (decode-coding-string
+         (url-unhex-string (match-string 1 (car uris))) 'utf-8)))))
+
+(defun omnigent--paste-attachment ()
+  "Upload a clipboard file or image at the composer and return non-nil."
+  (when (and (derived-mode-p 'omnigent-conversation-mode)
+             omnigent-conversation--prompt-start
+             (>= (point) omnigent-conversation--prompt-start))
+    (let* ((targets
+            (append
+             (ignore-errors
+               (gui-get-selection 'CLIPBOARD 'TARGETS))
+             nil))
+           (file (omnigent--clipboard-file targets))
+           (image
+            (seq-find
+             (lambda (entry) (memq (car entry) targets))
+             '((image/png . ".png")
+               (image/jpeg . ".jpg")
+               (image/webp . ".webp")
+               (image/tiff . ".tiff")))))
+      (cond
+       (file
+        (omnigent-conversation-upload-file file)
+        t)
+       (image
+        (when-let* ((bytes (gui-get-selection 'CLIPBOARD (car image)))
+                    ((not (string-empty-p bytes))))
+          (omnigent--paste-image bytes (cdr image))
+          t))))))
+
+(defun omnigent-conversation-paste (&optional arg)
+  "Paste an attachment in the composer or pass ARG to `yank'."
+  (interactive "*P")
+  (unless (and (null arg)
+               select-enable-clipboard
+               (omnigent--paste-attachment))
+    (yank arg)))
+
+(define-key
+ omnigent-conversation-mode-map
+ [remap yank]
+ #'omnigent-conversation-paste)
+
+(with-eval-after-load 'evil-commands
+  (require 'omnigent-evil))
 
 (defun omnigent-conversation-upload-file (file)
   "Upload local FILE and attach it to the current conversation draft."

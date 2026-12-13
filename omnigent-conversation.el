@@ -3108,22 +3108,6 @@ GROUPED displays reasoning text directly in its parent fold."
            'line-prefix
            nil))))))
 
-(defun omnigent-conversation--evil-change (change beg end &rest args)
-  "Run Evil CHANGE from BEG to END with ARGS inside the composer bounds."
-  (if (and (derived-mode-p 'omnigent-conversation-mode)
-           omnigent-conversation--prompt-start
-           (<= omnigent-conversation--prompt-start beg))
-      (save-restriction
-        (narrow-to-region
-         omnigent-conversation--prompt-start (point-max))
-        (apply change beg end args))
-    (apply change beg end args)))
-
-(with-eval-after-load 'evil-commands
-  (advice-add
-   'evil-change
-   :around #'omnigent-conversation--evil-change))
-
 (defun omnigent-conversation--render-event (name data)
   "Refresh linked PRs when NAME reports terminal session status in DATA."
   (when (and (equal name "session.status")
