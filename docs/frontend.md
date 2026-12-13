@@ -223,9 +223,9 @@ Show the main worktree folder name as the project name. For a linked
 worktree, append its folder name in parentheses. Use the workspace folder
 name when worktree information is unavailable. Show the host name in
 brackets, followed by the model, reasoning effort, access mode, and context
-window usage. Get the host address from `omnigent-host-address-function`
-using the session's host ID and available fields. The buffer name shows the
-session name. Omit the harness and session name from the header. Show
+window usage. Use the session's host ID to find the host name in the
+server's host list. The buffer name shows the session name. Omit the
+harness and session name from the header. Show
 unknown values when they are unavailable.  Update the header from session
 snapshots and stream events.
 

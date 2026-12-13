@@ -375,11 +375,12 @@
          #'omnigent-conversation--token-count
          '(10 1000 1001 1200 1000000 1050001))
         '("10" "1k" "1.1k" "1.2k" "1m" "1.1m")))
-      (let ((omnigent-host-address-function
-             (lambda (context)
-               (should
-                (equal (alist-get 'host_id context) "runner-id"))
-               "runner.example")))
+      (let ((omnigent-workspace--host-records nil)
+            (omnigent-host-address-function
+             (lambda (_) (ert-fail "Unexpected address lookup"))))
+        (omnigent-workspace--remember-hosts
+         omnigent-transport--generation
+         [((host_id . "runner-id") (name . "Build runner"))])
         (omnigent-conversation--snapshot
          200
          '((title . "Test session")
@@ -398,7 +399,7 @@
         (should
          (equal
           header-line-format
-          " project [runner.example] | model-a | high | read-only | 100 / 1k (10%%)"))
+          " project [Build runner] | model-a | high | read-only | 100 / 1k (10%%)"))
         (omnigent-conversation--event
          "session.model" '((model . "model-b")))
         (omnigent-conversation--event
@@ -411,7 +412,7 @@
         (should
          (equal
           header-line-format
-          " project [runner.example] | model-b | low | full-access | 250 / 1k (25%%)")))
+          " project [Build runner] | model-b | low | full-access | 250 / 1k (25%%)")))
       (omnigent-conversation--event
        "response.completed"
        '((response
@@ -449,20 +450,24 @@
     ()
   "Show the main checkout name and append the linked checkout name."
   (omnigent-conversation-test--buffer
-    (let ((omnigent-host-address-function
-           (lambda (_) "runner.example"))
+    (let ((omnigent-workspace--host-records nil)
           requests)
       (cl-letf (((symbol-function 'omnigent-transport-request)
                  (lambda (method path callback &optional _data)
                    (push (list method path) requests)
                    (funcall callback
                             200
-                            '((data
-                               .
-                               [((path . "/srv/project")
-                                 (is_main . t))
-                                ((path . "/srv/checkouts/feature")
-                                 (is_main . :false))]))))))
+                            (if (equal path "/v1/hosts")
+                                '((hosts
+                                   .
+                                   [((host_id . "runner-id")
+                                     (name . "Build runner"))]))
+                              '((data
+                                 .
+                                 [((path . "/srv/project")
+                                   (is_main . t))
+                                  ((path . "/srv/checkouts/feature")
+                                   (is_main . :false))])))))))
         (dolist (example
                  '(("/srv/project/" . "project")
                    ("/srv/checkouts/feature" . "project (feature)")))
@@ -477,19 +482,20 @@
            (equal
             header-line-format
             (format
-             " %s [runner.example] | unknown | unknown | unknown | unknown"
+             " %s [Build runner] | unknown | unknown | unknown | unknown"
              (cdr example))))
           (omnigent-conversation--event
            "session.model" '((model . "model")))
           (should
            (string-prefix-p
-            (format " %s [runner.example] | model |"
+            (format " %s [Build runner] | model |"
                     (cdr example))
             header-line-format)))
         (should
          (equal
           (nreverse requests)
-          '(("GET"
+          '(("GET" "/v1/hosts")
+            ("GET"
              "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fproject%2F")
             ("GET"
              "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fcheckouts%2Ffeature"))))))))

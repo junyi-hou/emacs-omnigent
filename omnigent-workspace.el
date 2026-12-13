@@ -20,19 +20,22 @@
     (setq omnigent-workspace--host-records
           (cons generation (append hosts nil)))))
 
+(defun omnigent-workspace-host-record (host-id)
+  "Return the cached record for HOST-ID on the current connection."
+  (when (eql
+         (car omnigent-workspace--host-records)
+         omnigent-transport--generation)
+    (cl-find
+     host-id
+     (cdr omnigent-workspace--host-records)
+     :key (lambda (row) (alist-get 'host_id row))
+     :test #'equal)))
+
 (defun omnigent-workspace-host-address (context)
   "Return the configured address for the session or host in CONTEXT.
 CONTEXT is an alist with a host_id."
   (let* ((host-id (alist-get 'host_id context))
-         (host
-          (when (eql
-                 (car omnigent-workspace--host-records)
-                 omnigent-transport--generation)
-            (cl-find
-             host-id
-             (cdr omnigent-workspace--host-records)
-             :key (lambda (row) (alist-get 'host_id row))
-             :test #'equal))))
+         (host (omnigent-workspace-host-record host-id)))
     (unless (stringp host-id)
       (error "Workspace host ID is unavailable"))
     (let ((address

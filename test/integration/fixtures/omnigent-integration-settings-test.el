@@ -110,13 +110,22 @@
                  (omnigent-integration--wait
                   (lambda ()
                     (and header-line-format (not buffer-read-only))))
-                 (should
-                  (string-search
-                   (format
-                    " [%s] | "
-                    (url-host
-                     (url-generic-parse-url omnigent-server-url)))
-                   header-line-format))
+                 (let* ((hosts
+                         (alist-get
+                          'hosts
+                          (omnigent-integration--get-json "/v1/hosts")))
+                        (host
+                         (seq-find
+                          (lambda (row)
+                            (equal (alist-get 'host_id row)
+                                   omnigent-conversation-host-id))
+                          hosts))
+                        (name (alist-get 'name host)))
+                   (should (stringp name))
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (string-search
+                       (format " [%s] | " name) header-line-format))))
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")

@@ -3153,7 +3153,7 @@ GROUPED displays reasoning text directly in its parent fold."
            "k"))))))
 
 (defun omnigent-conversation--header-worktree ()
-  "Look up the main and active worktrees for the current session header."
+  "Look up the host and worktrees for the current session header."
   (let* ((host omnigent-conversation-host-id)
          (workspace
           (alist-get 'workspace omnigent-conversation-header-data))
@@ -3163,6 +3163,25 @@ GROUPED displays reasoning text directly in its parent fold."
       (setq
        omnigent-conversation--header-worktree-key key
        omnigent-conversation--header-worktree-label nil)
+      (when (and (stringp host)
+                 (not (string-empty-p host))
+                 (not (omnigent-workspace-host-record host)))
+        (omnigent-transport-request
+         "GET" "/v1/hosts"
+         (lambda (status body)
+           (when (and (omnigent-transport-success-p status)
+                      (listp body)
+                      (alist-get 'hosts body)
+                      (= (car key) omnigent-transport--generation)
+                      (buffer-live-p buffer))
+             (with-current-buffer buffer
+               (when (and (eq
+                           key
+               (when (and (eq key omnigent-conversation--header-worktree-key)
+                          (not omnigent-conversation--invalid))
+                 (omnigent-workspace--remember-hosts
+                  (car key) (alist-get 'hosts body))
+                 (omnigent-conversation--header-line)))))))
       (when (and (stringp host)
                  (not (string-empty-p host))
                  (stringp workspace)
@@ -3227,10 +3246,10 @@ GROUPED displays reasoning text directly in its parent fold."
   "Update the header from the current session settings and context usage."
   (let* ((data omnigent-conversation-header-data)
          (host
-          (and omnigent-conversation-host-id
-               (ignore-errors
-                 (omnigent-workspace-host-address
-                  omnigent-conversation--workspace-context))))
+          (alist-get
+           'name
+           (omnigent-workspace-host-record
+           (omnigent-workspace-host-record omnigent-conversation-host-id)))
          (workspace (alist-get 'workspace data))
          (folder
           (and (stringp workspace)
@@ -3246,7 +3265,10 @@ GROUPED displays reasoning text directly in its parent fold."
                               (replace-regexp-in-string "%" "%%" label)
                               (replace-regexp-in-string
                                "%" "%%"
-                               (or host "unknown"))
+                               (if (and (stringp host)
+                               (if (and (stringp host) (not (string-empty-p host)))
+                                   host
+                                 "unknown"))
                               (or (alist-get 'llm_model data)
                                   "unknown")
                               (or (alist-get 'reasoning_effort data)
