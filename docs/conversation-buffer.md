@@ -156,10 +156,11 @@ ID. Preserve fold state across snapshot refreshes. See
 
 ## Composer and sending
 
-The composer remains editable after a stream disconnect or snapshot failure
-when session permissions allow. Sending starts recovery if necessary. Interrupt
-and elicitation submission require a live stream and a valid snapshot. A removed
-session remains read-only.
+The composer stays editable while the session loads and after a stream
+disconnect, a snapshot failure, or session removal. Session permissions and
+sandbox state restrict server writes. Sending starts recovery for a
+disconnected or recoverable session. Interrupt and elicitation submission
+require a live stream and a valid snapshot.
 Session status alone does not block typing. Send and interrupt requests follow
 the [API callback design](api-callbacks.md). Transport delivers outcomes; conversation
 callbacks own draft updates and outcome handling. Keep the draft until a successful

@@ -703,12 +703,12 @@
          omnigent-conversation--sandbox-overlay 'before-string)))
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "action_required")))
-      (should buffer-read-only)
+      (should-not buffer-read-only)
       (should-not omnigent-conversation--busy-timer)
       (omnigent-conversation--event
        "session.sandbox_status"
        '((stage . "failed") (error . "Provider unavailable")))
-      (should buffer-read-only)
+      (should-not buffer-read-only)
       (should-not omnigent-conversation--busy-timer)
       (should
        (string-match-p
@@ -883,7 +883,7 @@
           (should (equal deleted "target")))))))
 
 (ert-deftest omnigent-conversation-user-permission ()
-  "Freeze read-only sessions and restore editing when permission increases."
+  "Keep drafts editable while enforcing session write permissions."
   (omnigent-conversation-test--buffer
     (insert "unsent draft")
     (omnigent-conversation--snapshot
@@ -892,10 +892,10 @@
        (items . [])
        (pending_inputs . [])
        (pending_elicitations . [])))
-    (should buffer-read-only)
+    (should-not buffer-read-only)
     (should
      (string-prefix-p " unknown [unknown] |" header-line-format))
-    (should-error (insert "more") :type 'buffer-read-only)
+    (insert " more")
     (should-error (omnigent-conversation-send) :type 'user-error)
     (should-error (omnigent-conversation-interrupt) :type 'user-error)
     (should-error (omnigent-archive) :type 'user-error)
@@ -913,7 +913,7 @@
      (equal
       (buffer-substring-no-properties
        omnigent-conversation--prompt-start (point-max))
-      "unsent draft"))
+      "unsent draft more"))
     (omnigent-conversation--snapshot
      200
      '((permission_level . 4)
@@ -3024,7 +3024,7 @@ ls -la
                    (setq callback cb))))
         (omnigent-session--refresh-pull-requests "conv_test"))
       (omnigent--frame '((type . "removed") (ids . ["conv_test"])))
-      (should buffer-read-only)
+      (should-not buffer-read-only)
       (should-error (omnigent-conversation-send) :type 'user-error)
       (should (string-suffix-p "keep draft" (buffer-string)))
       (funcall callback

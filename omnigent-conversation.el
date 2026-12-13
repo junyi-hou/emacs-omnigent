@@ -467,7 +467,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
             omnigent-conversation--sandbox-status
             (unless (equal (alist-get 'stage data) "ready")
               data))
-           (omnigent-conversation--read-only)
+           (omnigent-conversation--notify-submission-change)
            (when (and (equal (alist-get 'stage data) "ready")
                       omnigent-conversation--stream)
              (omnigent-transport-refresh-session-stream
@@ -527,7 +527,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
       (run-hooks 'omnigent-conversation-change-hook))))
 
 (defun omnigent-conversation--session-restricted-p ()
-  "Return non-nil when session state disallows editing."
+  "Return non-nil when session permissions or provisioning block server writes."
   (or omnigent-conversation--permission-read-only
       (member
        (alist-get 'stage omnigent-conversation--sandbox-status)
@@ -535,7 +535,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 
 (defun omnigent-conversation--write-blocked-p ()
   "Return non-nil when session state prevents writes."
-  (or buffer-read-only
+  (or (omnigent-conversation--session-restricted-p)
       omnigent-conversation--invalid
       (not omnigent-conversation--connected)
       omnigent-conversation--loading))
@@ -545,20 +545,6 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
   (and (derived-mode-p 'omnigent-conversation-mode)
        (not (omnigent-conversation--write-blocked-p))
        (not omnigent-conversation--sending)))
-
-(defun omnigent-conversation--read-only ()
-  "Apply snapshot and server permission restrictions without losing drafts."
-  (let ((previous buffer-read-only))
-    (setq buffer-read-only
-          (and (or (omnigent-conversation--session-restricted-p)
-                   (and (not
-                         omnigent-conversation--stream-disconnected)
-                        (not omnigent-conversation--reconnecting-send)
-                        (or omnigent-conversation--loading
-                            (not omnigent-conversation--connected))))
-               t))
-    (unless (eq previous buffer-read-only)
-      (omnigent-conversation--notify-submission-change))))
 
 (defun omnigent-conversation--connection-state (state)
   "Apply stream connection STATE to this conversation."
@@ -578,7 +564,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
        omnigent-conversation--pending-events nil
        omnigent-conversation--pending-event-count 0
        omnigent-conversation--pending-event-bytes 0))
-    (omnigent-conversation--read-only)
+    (omnigent-conversation--notify-submission-change)
     (omnigent-conversation--busy-update)
     (omnigent-conversation--notify-input-change)))
 
@@ -590,20 +576,20 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
      omnigent-conversation--pending-events nil
      omnigent-conversation--pending-event-count 0
      omnigent-conversation--pending-event-bytes 0)
-    (omnigent-conversation--read-only)))
+    (omnigent-conversation--notify-submission-change)))
 
-(defun omnigent-conversation--freeze (&optional editable)
-  "Stop recovery and keep the draft editable when EDITABLE is non-nil."
+(defun omnigent-conversation--freeze (&optional recoverable)
+  "Stop recovery.  RECOVERABLE allows retrying on the next send."
   (setq
    omnigent-conversation--invalid t
-   omnigent-conversation--stream-disconnected editable
+   omnigent-conversation--stream-disconnected recoverable
    omnigent-conversation--loading nil
    omnigent-conversation--connected nil
    omnigent-conversation--pending-events nil
    omnigent-conversation--pending-event-count 0
    omnigent-conversation--pending-event-bytes 0)
   (omnigent-conversation--close)
-  (omnigent-conversation--read-only))
+  (omnigent-conversation--notify-submission-change))
 
 (defun omnigent-conversation--invalidate (status body)
   "Freeze this buffer after snapshot failure STATUS and BODY and report recovery."
@@ -641,7 +627,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
           "Omnigent snapshot failed" status body)
          (substitute-command-keys
           (cond
-           (buffer-read-only
+           ((equal status 404)
             "Use \\[omnigent-conversation-reconnect] to reconnect")
            (sending
             "Send again to retry")
@@ -811,8 +797,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
             (omnigent-conversation--event (car event) (cdr event))))
         (when omnigent-conversation--connected
           (setq omnigent-conversation--stream-disconnected nil))
-        (omnigent-conversation--read-only)
-        (run-hooks 'omnigent-conversation-elicitation-change-hook)
+        (omnigent-conversation--notify-submission-change)
         (run-hooks 'omnigent-conversation-change-hook)))))
 
 (defun omnigent-conversation--stop-skills ()
@@ -3919,7 +3904,10 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
         (omnigent-conversation--request request))
       (set-marker omnigent-conversation--request-start start)
       (widget-setup)
-      (when buffer-read-only
+      (when (or (omnigent-conversation--session-restricted-p)
+                (and omnigent-conversation--invalid
+                     (not
+                      omnigent-conversation--stream-disconnected)))
         (dolist (widget omnigent-conversation--widgets)
           (widget-apply widget :deactivate)))
       (omnigent-conversation--restore-edit-hooks)

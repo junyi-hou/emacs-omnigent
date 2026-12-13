@@ -174,13 +174,12 @@
      (goto-char (point-max))
      (insert "Unsent recovery draft")
      (funcall #'omnigent-conversation-reconnect)
-     (should buffer-read-only)
-     (should-error
-      (funcall #'omnigent-conversation-send)
-      :type 'user-error)
-     (omnigent-integration--wait (lambda () (not buffer-read-only)))
+     (should-not buffer-read-only)
+     (insert " stays editable")
+     (omnigent-integration--wait #'omnigent-conversation-ready-p)
      (should
-      (string-suffix-p "> Unsent recovery draft" (buffer-string))))
+      (string-suffix-p
+       "> Unsent recovery draft stays editable" (buffer-string))))
     (ert-info
      ("Wait for both replies and the idle session row")
      (omnigent-integration--wait
