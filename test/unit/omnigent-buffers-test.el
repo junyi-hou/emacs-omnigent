@@ -4089,6 +4089,19 @@ ls -la
         (search-forward "```text\n")
         (should-not (get-text-property (point) 'display))))))
 
+(ert-deftest omnigent-conversation-markdown-skips-prose-width ()
+  "Avoid window measurements for plain request text and drafts."
+  (with-temp-buffer
+    (insert "> Prepare the release?\n")
+    (cl-letf (((symbol-function 'window-max-chars-per-line)
+               (lambda (&rest _)
+                 (ert-fail "Unexpected width query"))))
+      (omnigent-conversation--markdown-apply
+       (point-min) (point-max) t)
+      (insert "| A | B |\n| --- | --- |\n")
+      (omnigent-conversation--markdown-apply
+       (point-min) (point-max) nil))))
+
 (ert-deftest omnigent-conversation-markdown-wraps-wide-table-cells ()
   "Wrap cells within their columns and preserve the source rows."
   (let ((source
