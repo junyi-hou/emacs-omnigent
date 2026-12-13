@@ -757,3 +757,44 @@
           (completion-all-completions
            "@mn" #'omnigent--file-candidates nil 3)
           '("@z/main.el" "@a/menu.el" . 0)))))))
+
+(ert-deftest omnigent-file-search-opens-ranked-preview ()
+  "Pass the chosen workspace path to the existing preview without directory reads."
+  (let ((omnigent--file-search-support nil)
+        opened)
+    (cl-letf (((symbol-function 'omnigent-workspace-find-paths)
+               (lambda (_id query callback)
+                 (should (equal query ""))
+                 (funcall callback 200 '("lib/item.el"))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (with-temp-buffer
+                   (run-hooks 'minibuffer-setup-hook)
+                   (car (all-completions "itm" table)))))
+              ((symbol-function 'omnigent--workspace-open-file)
+               (lambda (id path) (setq opened (list id path)))))
+      (let ((minibuffer-setup-hook nil))
+        (omnigent-workspace-find-file "session")))
+    (should (equal opened '("session" "lib/item.el")))))
+
+(defvar corfu-quit-no-match)
+(defvar corfu-on-exact-match)
+
+(ert-deftest omnigent-file-search-corfu-keeps-mentions-active ()
+  "Keep Corfu active for asynchronous mentions without changing other tables."
+  (require 'omnigent-corfu)
+  (let ((completion-in-region--data
+         (list 1 2 #'omnigent--file-candidates))
+        (corfu-quit-no-match t)
+        (corfu-on-exact-match 'quit))
+    (omnigent-corfu--exhibit
+     (lambda (auto)
+       (should auto)
+       (should-not corfu-quit-no-match)
+       (should (eq corfu-on-exact-match 'show)))
+     t)
+    (setq completion-in-region--data (list 1 2 #'ignore))
+    (omnigent-corfu--exhibit
+     (lambda (_auto)
+       (should corfu-quit-no-match)
+       (should (eq corfu-on-exact-match 'quit))))))

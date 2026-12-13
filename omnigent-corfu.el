@@ -3,13 +3,27 @@
 ;; Package-Requires: ((emacs "29.1") (corfu "2.7"))
 
 ;;; Commentary:
-;; Refresh file completion after an asynchronous directory listing.
+;; Refresh file completion after an asynchronous workspace request.
 
 ;;; Code:
+
+(defvar corfu-quit-no-match)
+(defvar corfu-on-exact-match)
+
+(defun omnigent-corfu--exhibit (original &optional auto)
+  "Keep the mention menu open while ORIGINAL displays AUTO completion results.
+An empty list or an exact match can belong to the previous query."
+  (if (eq
+       (nth 2 completion-in-region--data) #'omnigent--file-candidates)
+      (let ((corfu-quit-no-match nil)
+            (corfu-on-exact-match 'show))
+        (funcall original auto))
+    (funcall original auto)))
 
 (defun omnigent-corfu-setup ()
   "Enable Corfu in the current buffer."
   (require 'corfu)
+  (advice-add 'corfu--exhibit :around #'omnigent-corfu--exhibit)
   (corfu-mode 1))
 
 (defun omnigent-corfu-refresh (directory)
