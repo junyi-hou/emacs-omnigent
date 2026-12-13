@@ -45,10 +45,12 @@
     (let ((major-mode 'omnigent-conversation-mode)
           (omnigent-conversation--prompt-start (point-marker))
           (kill-ring '("file:///tmp/a" "previous"))
+          (kill-ring-yank-pointer nil)
           (interprogram-paste-function nil)
           (select-enable-clipboard t))
       (cl-letf (((symbol-function 'gui-get-selection)
                  (lambda (_selection _target) [STRING])))
+        (setq kill-ring-yank-pointer kill-ring)
         (omnigent-conversation-paste)
         (should (equal (buffer-string) "file:///tmp/a"))
         (should (eq this-command 'yank))))))
@@ -73,7 +75,9 @@
         (evil-paste-before 1 ?a)
         (should (equal (buffer-string) "named"))
         (evil-paste-after 1)
+        (evil-paste-before 1)
+        (setq select-enable-clipboard nil)
         (evil-paste-before 1 ?+)
-        (should (= uploads 2))))))
+        (should (= uploads 3))))))
 
 ;;; omnigent-paste-test.el ends here
