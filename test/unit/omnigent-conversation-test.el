@@ -2068,6 +2068,10 @@
     (let ((omnigent-conversation--prompt-start
            (copy-marker (point-min)))
           (omnigent-conversation-session-id "test")
+          (omnigent--file-search-support
+           (list
+            omnigent-transport--generation
+            (cons (list "test") 'unsupported)))
           (omnigent--file-completion-cache
            (make-hash-table :test 'equal))
           (omnigent-completion-frontend nil)
@@ -2573,6 +2577,10 @@
           (omnigent-sessions
            '(((id . "current") (title . "Current"))
              ((id . "peer") (title . "Fix \"CI\""))))
+          (omnigent--file-search-support
+           (list
+            omnigent-transport--generation
+            (cons (list "current") 'unsupported)))
           (omnigent--file-completion-cache
            (make-hash-table :test 'equal))
           event)

@@ -279,10 +279,14 @@
 
 (ert-deftest omnigent-workspace-find-file-browses-and-opens ()
   "List the root and selected directory before opening the selected file."
-  (let ((choices '("src/" "file.txt"))
+  (let ((omnigent--file-search-support nil)
+        (choices '("src/" "file.txt"))
         directories
         opened)
-    (cl-letf (((symbol-function 'omnigent-workspace-list-directory)
+    (cl-letf (((symbol-function 'omnigent-workspace-find-paths)
+               (lambda (_id _query callback)
+                 (funcall callback 404 nil)))
+              ((symbol-function 'omnigent-workspace-list-directory)
                (lambda (id path callback)
                  (push (list id path) directories)
                  (funcall callback
@@ -633,3 +637,123 @@
           '(("GET"
              .
              "/v1/sessions/conv_source/child_sessions?limit=1"))))))))
+(ert-deftest omnigent-file-search-probes-once-per-host ()
+  "Share an unsupported probe across sessions until the connection changes."
+  (let ((omnigent--file-search-support nil)
+        (omnigent-transport--generation 10)
+        (requests 0)
+        results)
+    (cl-letf (((symbol-function 'omnigent-sessions-row)
+               (lambda (id)
+                 `((host_id
+                    .
+                    ,(if (equal id "other")
+                         "b"
+                       "a")))))
+              ((symbol-function 'omnigent-workspace-find-paths)
+               (lambda (_id _query callback)
+                 (cl-incf requests)
+                 (funcall callback 501 '((code . "unimplemented"))))))
+      (dolist (id '("one" "two" "other"))
+        (omnigent--file-search
+         id ""
+         (lambda (status _body) (push status results))))
+      (should (equal results '(unsupported unsupported unsupported)))
+      (should (= requests 2))
+      (cl-incf omnigent-transport--generation)
+      (omnigent--file-search "one" "" #'ignore)
+      (should (= requests 3)))))
+
+(ert-deftest omnigent-file-search-retries-transient-errors ()
+  "Do not downgrade the host on permission or network errors."
+  (let ((omnigent--file-search-support nil)
+        (statuses '(403 503 nil))
+        results)
+    (cl-letf (((symbol-function 'omnigent-workspace-find-paths)
+               (lambda (_id _query callback)
+                 (funcall callback (pop statuses) "error"))))
+      (dotimes (_ 3)
+        (omnigent--file-search
+         "session" ""
+         (lambda (status _body) (push status results))))
+      (should (equal results '(nil 503 403))))))
+
+(ert-deftest omnigent-file-search-scopes-and-preserves-ranking ()
+  "Send the selected directory and return workspace-relative results in order."
+  (cl-letf (((symbol-function 'omnigent-transport--request)
+             (lambda (id method path callback data)
+               (should (equal id "session"))
+               (should (equal method "POST"))
+               (should (string-suffix-p "/SearchFiles" path))
+               (should (equal (alist-get 'path data) "src/lib"))
+               (should (equal (alist-get 'query data) "mn"))
+               (should
+                (equal
+                 (alist-get 'mode data) "FILE_SEARCH_MODE_FUZZY"))
+               (funcall callback
+                        200
+                        '((results
+                           .
+                           [((entry . ((path . "z/main.el"))))
+                            ((entry . ((path . "another.el"))))]))))))
+    (omnigent-workspace-find-paths
+     "session" "src/lib/mn"
+     (lambda (status paths)
+       (should (equal status 200))
+       (should
+        (equal paths '("src/lib/z/main.el" "src/lib/another.el")))))))
+
+(ert-deftest omnigent-file-search-refreshes-only-current-query ()
+  "Keep cached matches while typing and ignore late and canceled requests."
+  (with-temp-buffer
+    (let (requests
+          timers
+          refreshes)
+      (cl-letf (((symbol-function 'omnigent--file-search)
+                 (lambda (_id query cb)
+                   (push (cons query cb) requests)))
+                ((symbol-function 'run-at-time)
+                 (lambda (delay _repeat fn)
+                   (should (= delay omnigent-workspace-search-delay))
+                   (push fn timers)
+                   fn))
+                ((symbol-function 'cancel-timer) #'ignore))
+        (let ((refresh (lambda (status) (push status refreshes))))
+          (omnigent--path-update "id" "" refresh)
+          (funcall (cdar requests) 200 '("src/init.el"))
+          (omnigent--path-update "id" "m" refresh)
+          (omnigent--path-update "id" "ma" refresh)
+          (should (equal omnigent--path-results '("src/init.el")))
+          (mapc #'funcall timers)
+          (should (equal (mapcar #'car requests) '("ma" "")))
+          (omnigent--path-update "id" "mn" refresh)
+          (funcall (car timers))
+          (funcall (cdar requests) 200 '("src/main.el"))
+          (funcall (cdr (cadr requests)) 200 '("old.el"))
+          (should (equal refreshes '(200 200)))
+          (should
+           (equal omnigent--path-results '("src/main.el"))))))))
+
+(ert-deftest omnigent-file-search-mention-keeps-nonprefix-matches ()
+  "Offer server-ranked files through the composer without prefix matching."
+  (with-temp-buffer
+    (let ((omnigent--file-search-support nil)
+          (omnigent-conversation-session-id "session")
+          (omnigent--file-completion-cache
+           (make-hash-table :test 'equal))
+          (omnigent-completion-frontend nil))
+      (omnigent--path-setup)
+      (cl-letf (((symbol-function
+                  'omnigent--session-mention-candidates)
+                 #'ignore)
+                ((symbol-function 'omnigent-workspace-find-paths)
+                 (lambda (_id query callback)
+                   (should (equal query "mn"))
+                   (funcall callback
+                            200
+                            '("z/main.el" "a/menu.el")))))
+        (should
+         (equal
+          (completion-all-completions
+           "@mn" #'omnigent--file-candidates nil 3)
+          '("@z/main.el" "@a/menu.el" . 0)))))))

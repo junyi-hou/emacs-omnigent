@@ -2771,6 +2771,7 @@ Use `omnigent-conversation-open' to create a conversation buffer."
   (add-hook 'completion-at-point-functions #'omnigent--file-capf
             nil
             t)
+  (omnigent--path-setup)
   (omnigent-conversation--setup-completion)
   (condition-case err
       (omnigent--conversation-connect)
@@ -2908,7 +2909,196 @@ AFTER is the cursor used for the current page."
                   candidates)))))
     (nreverse candidates)))
 
+(defvar omnigent--file-search-support nil
+  "Connection generation and file search support by host or session.")
+
+(defun omnigent--file-search-key (id)
+  "Return the execution host key for ID or isolate an unknown host by session."
+  (unless (eql
+           (car omnigent--file-search-support)
+           omnigent-transport--generation)
+    (setq omnigent--file-search-support
+          (list omnigent-transport--generation)))
+  (or (alist-get 'host_id (omnigent-sessions-row id)) (list id)))
+
+(defun omnigent--file-search (id query callback)
+  "Find QUERY in ID and call CALLBACK with status and paths or error details.
+An unsupported host returns the status symbol `unsupported'."
+  (let ((key (omnigent--file-search-key id))
+        (generation omnigent-transport--generation))
+    (if (eq
+         (alist-get key (cdr omnigent--file-search-support)
+                    nil
+                    nil
+                    #'equal)
+         'unsupported)
+        (funcall callback 'unsupported nil)
+      (omnigent-workspace-find-paths
+       id query
+       (lambda (status body)
+         (when (= generation omnigent-transport--generation)
+           (when (or (eq status 501)
+                     (and (eq status 404)
+                          (or (null body)
+                              (equal body "Not Found")
+                              (and
+                               (listp body)
+                               (member
+                                (alist-get 'detail body)
+                                '("Not Found"
+                                  "The workspace API is disabled")))))
+                     (and (memq status '(404 400))
+                          (listp body)
+                          (equal
+                           (alist-get 'code body) "unimplemented")))
+             (setq status 'unsupported))
+           (when (or (eq status 'unsupported)
+                     (omnigent-transport-success-p status))
+             (setf (alist-get key (cdr omnigent--file-search-support)
+                              nil
+                              nil
+                              #'equal)
+                   (if (eq status 'unsupported)
+                       'unsupported
+                     'supported)))
+           (funcall callback status body)))))))
+
+(defvar-local omnigent--path-query nil)
+(defvar-local omnigent--path-timer nil)
+(defvar-local omnigent--path-results nil)
+(defvar-local omnigent--path-revision nil)
+
+(defun omnigent--path-update (id query refresh)
+  "Search ID for QUERY and call REFRESH in the source buffer for current results."
+  (let ((buffer (current-buffer))
+        (generation omnigent-transport--generation)
+        (revision (list query)))
+    (unless (equal omnigent--path-query (cons generation query))
+      (when omnigent--path-timer
+        (cancel-timer omnigent--path-timer))
+      (unless (eql generation (car omnigent--path-query))
+        (setq omnigent--path-results nil))
+      (setq omnigent--path-revision revision)
+      (let ((initial (null omnigent--path-query)))
+        (setq omnigent--path-query (cons generation query))
+        (cl-labels
+         ((current
+           ()
+           (and (buffer-live-p buffer)
+                (= generation omnigent-transport--generation)
+                (eq
+                 revision
+                 (buffer-local-value
+                  'omnigent--path-revision buffer))))
+          (request
+           ()
+           (when (current)
+             (omnigent--file-search
+              id query
+              (lambda (status body)
+                (when (current)
+                  (with-current-buffer buffer
+                    (cond
+                     ((eq status 'unsupported)
+                      (funcall refresh status))
+                     ((omnigent-transport-success-p status)
+                      (setq omnigent--path-results body)
+                      (funcall refresh status))
+                     (t
+                      (setq omnigent--path-query nil)
+                      (message "%s"
+                               (omnigent-transport-error-message
+                                "Find files" status body)))))))))))
+         (if initial
+             (request)
+           (setq omnigent--path-timer
+                 (run-at-time
+                  omnigent-workspace-search-delay
+                  nil
+                  #'request))))))))
+
+(defun omnigent--path-all (string table pred _point)
+  "Return server-ranked matches for STRING from TABLE using PRED."
+  (let ((matches (all-completions string table pred)))
+    (when matches
+      (nconc matches 0))))
+
+(defun omnigent--path-try (string table pred point)
+  "Complete STRING at POINT from TABLE with PRED without filtering ranked paths."
+  (let ((matches (all-completions string table pred)))
+    (cond
+     ((member string matches)
+      t)
+     ((cdr matches)
+      (cons string point))
+     (matches
+      (cons (car matches) (length (car matches)))))))
+
+(add-to-list
+ 'completion-styles-alist
+ '(omnigent-path
+   omnigent--path-try
+   omnigent--path-all
+   "Use workspace matches in server order."))
+
+(defun omnigent--path-setup ()
+  "Use server matching only for workspace path completions in this buffer."
+  (setq-local completion-category-overrides
+              (cons
+               '(omnigent-path (styles omnigent-path))
+               completion-category-overrides)))
+
+(defun omnigent--path-candidates (paths string pred action)
+  "Complete STRING from ranked PATHS with PRED and ACTION."
+  (if (eq action 'metadata)
+      '(metadata
+        (category . omnigent-path)
+        (display-sort-function . identity)
+        (cycle-sort-function . identity))
+    (complete-with-action
+     action paths
+     (if (eq action t)
+         ""
+       string)
+     pred)))
+
+(defun omnigent--refresh-mentions (status)
+  "Refresh the active mention for search STATUS."
+  (when-let* ((context (omnigent--file-completion-context))
+              (directory (nth 2 context)))
+    (when (equal directory ".")
+      (setq directory ""))
+    (if (eq status 'unsupported)
+        (omnigent--file-completion-request directory)
+      (when (eq omnigent-completion-frontend 'corfu)
+        (omnigent-corfu-refresh directory)))))
+
 (defun omnigent--file-candidates (string predicate action)
+  "Complete STRING with PREDICATE and ACTION using workspace or directory results."
+  (let* ((id omnigent-conversation-session-id)
+         (key (omnigent--file-search-key id))
+         (query (string-remove-prefix "@" string)))
+    (if (eq
+         (alist-get key (cdr omnigent--file-search-support)
+                    nil
+                    nil
+                    #'equal)
+         'unsupported)
+        (omnigent--directory-candidates string predicate action)
+      (when (and (memq action '(t metadata))
+                 (string-prefix-p "@" string))
+        (omnigent--path-update id query #'omnigent--refresh-mentions))
+      (omnigent--path-candidates
+       (append
+        (unless (string-match-p "/" query)
+          (all-completions
+           string
+           (mapcar #'car (omnigent--session-mention-candidates))))
+        (mapcar
+         (lambda (path) (concat "@" path)) omnigent--path-results))
+       string predicate action))))
+
+(defun omnigent--directory-candidates (string predicate action)
   "Complete STRING with PREDICATE and ACTION using cached mentions."
   (let* ((query (string-remove-prefix "@" string))
          (directory
@@ -5886,11 +6076,59 @@ Consult updates the candidates as the server returns matches for the input."
     (when match
       (omnigent--workspace-open-file id (car match) (cdr match)))))
 
+(defun omnigent--path-minibuffer-refresh (_status)
+  "Refresh the active file picker after a response."
+  (when (eq
+         (active-minibuffer-window)
+         (get-buffer-window (current-buffer)))
+    (cond
+     ((and (bound-and-true-p vertico--input)
+           (fboundp 'vertico--exhibit))
+      (setq vertico--input nil)
+      (vertico--exhibit))
+     ((get-buffer-window "*Completions*")
+      (minibuffer-completion-help)))))
+
+(defun omnigent--choose-path (id paths)
+  "Prompt for a file in ID with initial PATHS and update matches as input changes."
+  (let* ((generation omnigent-transport--generation)
+         (choice
+          (minibuffer-with-setup-hook
+              (lambda ()
+                (omnigent--path-setup)
+                (setq
+                 omnigent--path-query (cons generation "")
+                 omnigent--path-results paths)
+                (add-hook 'post-command-hook
+                          (lambda ()
+                            (omnigent--path-update
+                             id
+                             (minibuffer-contents-no-properties)
+                             #'omnigent--path-minibuffer-refresh))
+                          nil t)
+                (add-hook 'minibuffer-exit-hook
+                          (lambda ()
+                            (setq omnigent--path-revision nil)
+                            (when omnigent--path-timer
+                              (cancel-timer omnigent--path-timer)))
+                          nil t))
+            (completing-read
+             "Workspace file: "
+             (lambda (string pred action)
+               (omnigent--path-candidates
+                omnigent--path-results string pred action))
+             nil t))))
+    (unless (= generation omnigent-transport--generation)
+      (user-error "Server changed during workspace search"))
+    (unless (string-empty-p choice)
+      (omnigent--workspace-open-file id choice))))
+
 ;;;###autoload
 (defun omnigent-workspace-find-file (&optional session-id)
   "Browse and open a read-only file from SESSION-ID through its workspace API.
 With no SESSION-ID, use the conversation, session row, or preview at point.
-Select a directory to browse it, or enter a path relative to the shown directory."
+Type a fuzzy query or a directory prefix and query.
+Browse one directory at a time on older hosts."
   (interactive)
   (let ((preview omnigent--workspace-file-source))
     (when (and (not session-id)
@@ -5898,11 +6136,26 @@ Select a directory to browse it, or enter a path relative to the shown directory
                (/= (car preview) omnigent-transport--generation))
       (user-error
        "Workspace preview belongs to a previous connection"))
-    (omnigent--workspace-read-filename
-     (or session-id
-         (nth 1 preview)
-         (omnigent-workspace--session-at-point))
-     "")))
+    (let ((id
+           (or session-id
+               (nth 1 preview)
+               (omnigent-workspace--session-at-point)))
+          (source (current-buffer)))
+      (message "Finding workspace files…")
+      (omnigent--file-search
+       id ""
+       (lambda (status body)
+         (when (buffer-live-p source)
+           (with-current-buffer source
+             (cond
+              ((eq status 'unsupported)
+               (omnigent--workspace-read-filename id ""))
+              ((omnigent-transport-success-p status)
+               (omnigent--choose-path id body))
+              (t
+               (message "%s"
+                        (omnigent-transport-error-message
+                         "Find files" status body)))))))))))
 
 (defun omnigent--workspace-read-filename (session-id directory)
   "Prompt for a file in DIRECTORY of SESSION-ID after retrieving its entries."

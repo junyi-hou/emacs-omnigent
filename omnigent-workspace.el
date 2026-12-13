@@ -83,6 +83,46 @@ CONTEXT is a session or host alist with a host_id."
     "/workspace/omnigent.api.workspace.v1alpha1.WorkspaceService/"
     method)))
 
+(defun omnigent-workspace-find-paths (id query callback)
+  "Find files for QUERY in ID, preserving host order.
+Use the directory prefix as the search root.  Pass CALLBACK the HTTP
+status and workspace-relative paths, or the error response."
+  (let ((directory (or (file-name-directory query) "")))
+    (omnigent-workspace--check-path directory)
+    (omnigent-transport--request
+     id "POST" (omnigent-workspace--rpc-path id "SearchFiles")
+     (lambda (status body)
+       (if (not (omnigent-transport-success-p status))
+           (funcall callback status body)
+         (let ((rows (and (listp body) (alist-get 'results body))))
+           (if (and (listp body)
+                    (or (null rows) (vectorp rows))
+                    (seq-every-p
+                     (lambda (row)
+                       (let ((path
+                              (and (listp row)
+                                   (alist-get
+                                    'path (alist-get 'entry row)))))
+                         (and (stringp path)
+                              (not (string-empty-p path))
+                              (not (file-name-absolute-p path))
+                              (not
+                               (member
+                                ".." (split-string path "/"))))))
+                     rows))
+               (funcall callback
+                        status
+                        (mapcar
+                         (lambda (row)
+                           (concat
+                            directory
+                            (alist-get 'path (alist-get 'entry row))))
+                         rows))
+             (funcall callback nil "Invalid SearchFiles response")))))
+     `((query . ,(substring query (length directory)))
+       (mode . "FILE_SEARCH_MODE_FUZZY")
+       (path . ,(directory-file-name directory))))))
+
 (defun omnigent-workspace--filesystem-path (session-id path)
   "Return the REST filesystem URL path for SESSION-ID and relative PATH."
   (concat
