@@ -505,10 +505,17 @@ When archiving, non-nil DELETE-WORKTREE requests worktree removal."
            "\\`data:\\([[:alnum:]/.+-]+\\)[^,]*;base64,\\(.*\\)\\'"
            uri)
     (error "Invalid inline attachment"))
+  (omnigent-transport-upload-file
+   id
+   name
+   (match-string 1 uri)
+   (base64-decode-string (match-string 2 uri))
+   callback))
+
+(defun omnigent-transport-upload-file (id name mime bytes callback)
+  "Upload BYTES as NAME with MIME type to session ID and call CALLBACK."
   (let*
-      ((mime (match-string 1 uri))
-       (bytes (base64-decode-string (match-string 2 uri)))
-       (boundary
+      ((boundary
         (concat
          "omnigent-"
          (secure-hash
