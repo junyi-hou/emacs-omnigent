@@ -242,6 +242,7 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c C-k` | `omnigent-conversation-interrupt` | Interrupt the session. |
 | `C-c C-r` | `omnigent-conversation-reconnect` | Reload and reconnect the conversation. |
 | `C-c C-f` | `omnigent-conversation-fork` | Fork the conversation. |
+| `C-c C-h` | `omnigent-session-move-to-host` | Move or reconnect the session. Files stay on the source host. |
 | `C-c C-t` | `omnigent-generate-session-title` | Generate a session title. |
 | `C-c C-m` | `omnigent-conversation-set-model` | Select a model. |
 | `C-c C-e` | `omnigent-conversation-set-effort` | Select reasoning effort. |

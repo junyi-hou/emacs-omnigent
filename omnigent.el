@@ -2031,6 +2031,309 @@ Call CANCEL after reporting a worktree lookup failure."
       'terminal_launch_args "Native launch arguments")))]
  ["Actions" ("RET" "Create session" omnigent--create-submit)])
 
+(defvar omnigent--move-draft nil
+  "Destination and source session for the active host menu.")
+
+(defun omnigent--move-providers (info)
+  "Return sandbox providers that accept session moves according to INFO."
+  (when (and (eq t (alist-get 'managed_sandboxes_enabled info))
+             (eq t (alist-get 'move_to_managed_sandbox info)))
+    (seq-filter
+     (lambda (name)
+       (eq
+        t
+        (alist-get
+         'accepts_session_move
+         (alist-get
+          (intern name)
+          (alist-get 'sandbox_provider_capabilities info)))))
+     (append (alist-get 'sandbox_providers info) nil))))
+
+(defun omnigent--move-current-p (draft)
+  "Return non-nil when DRAFT still belongs to the active server and buffer."
+  (and (eq draft omnigent--move-draft)
+       (= (alist-get 'generation draft)
+          omnigent-transport--generation)
+       (buffer-live-p (alist-get 'buffer draft))
+       (equal
+        (alist-get 'id (alist-get 'source draft))
+        (buffer-local-value
+         'omnigent-conversation-session-id
+         (alist-get 'buffer draft)))))
+
+(defun omnigent--move-session (id callback)
+  "Fetch current binding metadata for ID and pass it to CALLBACK."
+  (omnigent-transport--request
+   id "GET"
+   (concat
+    (omnigent-transport--session-path id) "?include_items=false")
+   (lambda (status session)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (omnigent-sessions--error "Read session" status session))
+      ((not (and (listp session) (equal id (alist-get 'id session))))
+       (message "Invalid session metadata"))
+      ((or (equal (alist-get 'kind session) "sub_agent")
+           (alist-get 'side_chat_parent_id session)
+           (alist-get
+            'omnigent.side_chat.source_id
+            (alist-get 'labels session)))
+       (message "Move the parent session instead"))
+      ((equal (alist-get 'permission_level session) 1)
+       (message "Cannot move a read-only session"))
+      (t
+       (funcall callback session))))))
+
+;;;###autoload
+(defun omnigent-session-move-to-host ()
+  "Move the current conversation or reconnect it to a machine.
+The destination must have its own files.  A new sandbox can clone a
+repository.  Keep the session ID and the unsent composer draft."
+  (interactive)
+  (unless (and (derived-mode-p 'omnigent-conversation-mode)
+               omnigent-conversation-session-id)
+    (user-error "No Omnigent conversation in this buffer"))
+  (let ((buffer (current-buffer))
+        (managed omnigent-conversation--managed)
+        (generation omnigent-transport--generation))
+    (message "Reading session and host options...")
+    (omnigent--move-session
+     omnigent-conversation-session-id
+     (lambda (source)
+       (omnigent-transport-request
+        "GET" "/v1/info"
+        (lambda (status info)
+          (when (and (buffer-live-p buffer)
+                     (= generation omnigent-transport--generation))
+            (with-current-buffer buffer
+              (setq omnigent--move-draft
+                    `((buffer . ,buffer)
+                      (generation . ,generation)
+                      (source . ,source)
+                      (host)
+                      (directory)
+                      (provider)
+                      (repository)
+                      (branch)
+                      (providers
+                       .
+                       ,(and (not managed)
+                             (alist-get 'host_id source)
+                             (alist-get 'workspace source)
+                             (omnigent-transport-success-p status)
+                             (listp info)
+                             (omnigent--move-providers info)))))
+              (omnigent--move-menu)))))))))
+
+(defun omnigent--move-sandbox-p ()
+  "Return the selected provider for a sandbox destination."
+  (alist-get 'provider omnigent--move-draft))
+
+(defun omnigent--move-type ()
+  "Switch between machine and sandbox destinations."
+  (interactive)
+  (setf (alist-get 'provider omnigent--move-draft)
+        (unless (omnigent--move-sandbox-p)
+          (car (alist-get 'providers omnigent--move-draft))))
+  (omnigent--move-menu))
+
+(defun omnigent--move-host ()
+  "Select an online machine and discard a directory from another host."
+  (interactive)
+  (let ((draft omnigent--move-draft))
+    (omnigent-sessions--read-host
+     (lambda (host)
+       (when (omnigent--move-current-p draft)
+         (when (and host (not (equal host (alist-get 'host draft))))
+           (setf
+            (alist-get 'host draft) host
+            (alist-get 'directory draft) nil))
+         (omnigent--move-menu))))))
+
+(defun omnigent--move-directory ()
+  "Browse the destination through the host filesystem API."
+  (interactive)
+  (let ((draft omnigent--move-draft))
+    (omnigent-sessions--read-workspace
+     (lambda (target)
+       (when (omnigent--move-current-p draft)
+         (when target
+           (setf
+            (alist-get 'host draft) (car target)
+            (alist-get 'directory draft) (cdr target)))
+         (omnigent--move-menu)))
+     (alist-get 'source draft) (alist-get 'host draft))))
+
+(defun omnigent--move-provider ()
+  "Select a provider that supports moving sessions."
+  (interactive)
+  (setf (alist-get 'provider omnigent--move-draft)
+        (completing-read
+         "Provider: " (alist-get 'providers omnigent--move-draft)
+         nil t nil nil (omnigent--move-sandbox-p)))
+  (omnigent--move-menu))
+
+(defun omnigent--move-repository ()
+  "Read a Git URL for the new sandbox or leave it empty."
+  (interactive)
+  (let ((url
+         (string-trim
+          (read-string "Repository URL: "
+                       (alist-get
+                        'repository omnigent--move-draft)))))
+    (unless
+        (or
+         (string-empty-p url)
+         (string-match-p
+          "\\`\\(?:https://[^/@[:space:]]+/\\|git@[^:[:space:]]+:\\)[^#[:space:]]+\\'"
+          url))
+      (user-error
+       "Use an HTTPS or git@host:path URL and set the branch separately"))
+    (setf
+     (alist-get 'repository omnigent--move-draft)
+     (unless (string-empty-p url)
+       url)
+     (alist-get 'branch omnigent--move-draft) nil))
+  (omnigent--move-menu))
+
+(defun omnigent--move-branch ()
+  "Select the repository branch to clone."
+  (interactive)
+  (let ((branch
+         (string-trim
+          (read-string "Branch: "
+                       (alist-get 'branch omnigent--move-draft)))))
+    (when (string-match-p "[#[:space:]]" branch)
+      (user-error "Invalid branch"))
+    (setf (alist-get 'branch omnigent--move-draft)
+          (unless (string-empty-p branch)
+            branch)))
+  (omnigent--move-menu))
+
+(defun omnigent--move-action ()
+  "Describe the action for the current binding."
+  (if (alist-get 'runner_id (alist-get 'source omnigent--move-draft))
+      "Move"
+    "Reconnect"))
+
+(defun omnigent--move-submit ()
+  "Confirm the destination and check the binding before changing runners."
+  (interactive)
+  (let* ((draft omnigent--move-draft)
+         (buffer (alist-get 'buffer draft))
+         (source (alist-get 'source draft))
+         (id (alist-get 'id source))
+         (provider (omnigent--move-sandbox-p))
+         (host
+          (unless provider
+            (alist-get 'host draft)))
+         (repo (alist-get 'repository draft))
+         (branch (alist-get 'branch draft))
+         (workspace
+          (if provider
+              (if branch
+                  (concat repo "#" branch)
+                repo)
+            (alist-get 'directory draft))))
+    (unless (omnigent--move-current-p draft)
+      (user-error "Open the host menu again"))
+    (unless (or provider (and host workspace))
+      (user-error "Choose a host and directory"))
+    (when
+        (and
+         (yes-or-no-p
+          (format
+           "%s to %s (%s)? Local files stay behind. %s"
+           (omnigent--move-action)
+           (or provider host)
+           (or workspace "empty sandbox")
+           (if (alist-get 'runner_id source)
+               (if (eq (alist-get 'host_online source) :json-false)
+                   "The offline runner may still be running. Continue? "
+                 "Stop the current runner? ")
+             "")))
+         (omnigent--move-current-p draft))
+      (omnigent--move-session
+       id
+       (lambda (current)
+         (when (omnigent--move-current-p draft)
+           (if (seq-some
+                (lambda (key)
+                  (not
+                   (equal
+                    (alist-get key source) (alist-get key current))))
+                '(host_id runner_id workspace host_online))
+               (message
+                "Session binding changed. Open the host menu again")
+             (setq omnigent--move-draft nil)
+             (message "Changing session host...")
+             (omnigent-sessions-move-host
+              current host workspace provider
+              (lambda (status body)
+                (when (buffer-live-p buffer)
+                  (with-current-buffer buffer
+                    (when (equal id omnigent-conversation-session-id)
+                      (when (omnigent-transport-success-p status)
+                        (setq omnigent-conversation--managed
+                              (and provider t)))
+                      (omnigent-conversation-reconnect))))
+                (omnigent-session-refresh)
+                (unless (omnigent-transport-success-p status)
+                  (omnigent-sessions--error
+                   "Change host failed. Check the binding before retrying"
+                   status
+                   body)))))))))))
+
+(defun omnigent--move-label (label key)
+  "Show LABEL and the selected KEY in the host menu."
+  (format "%s: %s"
+          label
+          (or (alist-get key omnigent--move-draft) "Choose")))
+
+(transient-define-prefix
+ omnigent--move-menu
+ ()
+ "Choose where to run the current conversation."
+ [["Destination" ("t" omnigent--move-type
+    :if (lambda () (alist-get 'providers omnigent--move-draft))
+    :description
+    (lambda ()
+      (if (omnigent--move-sandbox-p)
+          "Type: Sandbox"
+        "Type: Machine")))
+   ("h"
+    omnigent--move-host
+    :if-not omnigent--move-sandbox-p
+    :description (lambda () (omnigent--move-label "Host" 'host)))
+   ("p"
+    omnigent--move-provider
+    :if omnigent--move-sandbox-p
+    :description (lambda () (omnigent--move-label "Provider" 'provider)))]
+  ["Workspace" ("w"
+    omnigent--move-directory
+    :if-not omnigent--move-sandbox-p
+    :description (lambda () (omnigent--move-label "Directory" 'directory)))
+   ("r" omnigent--move-repository
+    :if omnigent--move-sandbox-p
+    :description
+    (lambda ()
+      (format "Repository: %s"
+              (or (alist-get 'repository omnigent--move-draft)
+                  "Empty"))))
+   ("b" omnigent--move-branch
+    :if
+    (lambda ()
+      (and (omnigent--move-sandbox-p)
+           (alist-get 'repository omnigent--move-draft)))
+    :description
+    (lambda ()
+      (format "Branch: %s"
+              (or (alist-get 'branch omnigent--move-draft)
+                  "Default"))))]
+  ["Actions"
+   ("RET" omnigent--move-submit :description omnigent--move-action)
+   ("q" "Cancel" transient-quit-one)]])
+
 (defun omnigent--fork-launched (session status body)
   "Open fork SESSION after launch STATUS, or report failure BODY."
   (unwind-protect

@@ -1839,6 +1839,47 @@ When BRANCH is non-nil, create a worktree with that new branch."
     (when branch
       `(("git" . (("branch_name" . ,branch))))))))
 
+(defun omnigent-sessions-move-host
+    (session host workspace provider callback)
+  "Move SESSION to HOST or a new sandbox on PROVIDER.
+WORKSPACE is a native directory for HOST or an optional repository for
+PROVIDER.  Call CALLBACK with status and body at the first failure or
+after launch.  Releasing a runner does not stop its process."
+  (let* ((id (alist-get 'id session))
+         (path (omnigent-transport--session-path id)))
+    (cl-labels
+     ((launch
+       (status body)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (funcall callback status body))
+        (provider
+         (omnigent-transport--request
+          id "POST" (concat path "/managed-host") callback
+          (append
+           `((sandbox_provider . ,provider))
+           (when workspace
+             `((workspace . ,workspace))))))
+        (t
+         (omnigent-sessions-launch-fork
+          id host workspace nil callback))))
+      (release
+       (status body)
+       (if (omnigent-transport-success-p status)
+           (omnigent-transport--request
+            id "PATCH" path #'launch '(("runner_id" . "")))
+         (funcall callback status body))))
+     (cond
+      ((not (alist-get 'runner_id session))
+       (launch 200 nil))
+      ((eq (alist-get 'host_online session) :json-false)
+       (release 200 nil))
+      (t
+       (omnigent-transport--request
+        id "POST" (concat path "/events") #'release
+        `(("type" . "stop_session")
+          ("data" . ,(make-hash-table)))))))))
+
 (defun omnigent-sessions-side-chat (id callback)
   "Fork a private side chat from ID and attach it to the source runner.
 Call CALLBACK with (STATUS BODY).  On success, BODY is the forked session.
