@@ -19,9 +19,10 @@
                             "search-"
                             (omnigent-integration-run-root run))
                            t))
-          (path "search sample.txt")
+          (path "src/search sample.txt")
           (file (expand-file-name path workspace))
           preview)
+     (make-directory (file-name-directory file))
      (with-temp-file file
        (insert
         "First line\nA search needle & literal text\nLast line\n"))
@@ -43,14 +44,18 @@
                   (lambda ()
                     (omnigent-integration--message-position
                      "OMNIGENT_INTEGRATION_RESPONSE"))))
-               (omnigent--file-search
-                id ""
-                (lambda (status body)
-                  (setq result (cons status body))))
-               (omnigent-integration--wait (lambda () result))
-               (ert-info
-                ((format "SearchFiles probe: %S" result))
-                (should (eq (car result) 'unsupported)))
+               (dolist (query '("" "srchsmp" "src/srchsmp"))
+                 (setq result nil)
+                 (omnigent--file-search
+                  id query
+                  (lambda (status body)
+                    (setq result (cons status body))))
+                 (omnigent-integration--wait (lambda () result))
+                 (ert-info
+                  ((format "SearchFiles for %S: %S" query result))
+                  (should
+                   (omnigent-transport-success-p (car result)))
+                  (should (member path (cdr result)))))
                (setq result nil)
                (omnigent-workspace-search
                 id "needle & literal"

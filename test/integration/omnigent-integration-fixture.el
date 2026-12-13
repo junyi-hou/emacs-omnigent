@@ -65,6 +65,7 @@ and explicitly configured test values are inherited from the parent."
         (setenv "LC_ALL" lc-all))
       (setenv "HOME" (expand-file-name "home" root))
       (setenv "OMNIGENT_CONFIG_HOME" (expand-file-name "config" root))
+      (setenv "OMNIGENT_FEATURES" "workspace_api_server_access")
       (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
       (setenv "XDG_DATA_HOME" (expand-file-name "data" root))
       (setenv "XDG_CACHE_HOME" (expand-file-name "cache" root))
