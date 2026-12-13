@@ -2094,6 +2094,39 @@
            "@src/ma" #'omnigent--file-candidates)
           '("@src/main.el" "@src/map.el")))))))
 
+(ert-deftest omnigent-upload-file-to-original-composer ()
+  "Keep the draft and attach the upload only to the requesting session."
+  (let (callback)
+    (with-temp-buffer
+      (setq-local omnigent-conversation-session-id "session-a")
+      (setq-local omnigent-conversation--prompt-start
+                  (copy-marker (point-min)))
+      (insert "Review")
+      (omnigent--attachment-set '("src/a.el"))
+      (cl-letf (((symbol-function 'omnigent-transport-upload-file)
+                 (lambda (id name mime bytes done)
+                   (should (equal id "session-a"))
+                   (should (equal name "omnigent.el"))
+                   (should (stringp mime))
+                   (should (string-prefix-p ";;; omnigent.el" bytes))
+                   (setq callback done))))
+        (omnigent-conversation-upload-file
+         (locate-library "omnigent.el")))
+      (insert " both")
+      (with-temp-buffer
+        (funcall callback 201 '((id . "file_a"))))
+      (should
+       (equal
+        (buffer-substring-no-properties
+         (point-min) (car (omnigent--attachment-bounds)))
+        "Review both"))
+      (should
+       (equal
+        (omnigent--attachment-paths)
+        '("src/a.el" ((type . "input_file")
+           (file_id . "file_a")
+           (filename . "omnigent.el"))))))))
+
 (ert-deftest omnigent-file-attachments-send-and-delete ()
   "Attach multiple files, delete one, and send the remaining path."
   (with-temp-buffer

@@ -9,6 +9,7 @@
 
 (require 'subr-x)
 (require 'button)
+(require 'mailcap)
 (require 'cl-lib)
 (require 'project)
 (require 'parse-time)
@@ -3444,6 +3445,50 @@ Use 'new to also skip history loading for a fresh side chat."
 (defun omnigent-conversation-open (id &optional title)
   "Open the conversation for session ID, with optional TITLE."
   (pop-to-buffer (omnigent--conversation-buffer id title)))
+
+(defun omnigent-conversation-upload-file (file)
+  "Upload local FILE and attach it to the current conversation draft."
+  (interactive "fUpload file: ")
+  (unless omnigent-conversation-session-id
+    (user-error "Open a conversation first"))
+  (unless (and (not (file-remote-p file)) (file-regular-p file))
+    (user-error "Select a regular local file"))
+  (let* ((buffer (current-buffer))
+         (id omnigent-conversation-session-id)
+         (name (file-name-nondirectory file))
+         (mime
+          (or (mailcap-file-name-to-mime-type name)
+              "application/octet-stream"))
+         (type
+          (if (string-prefix-p "image/" mime)
+              "input_image"
+            "input_file"))
+         (bytes
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (buffer-string))))
+    (omnigent-transport-upload-file
+     id name mime bytes
+     (lambda (status body)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (when (equal id omnigent-conversation-session-id)
+             (if-let* (((omnigent-transport-success-p status))
+                       ((listp body))
+                       (file-id (alist-get 'id body))
+                       ((stringp file-id))
+                       ((not (string-blank-p file-id))))
+                 (omnigent--attachment-set
+                  (append
+                   (omnigent--attachment-paths)
+                   (list
+                    `((type . ,type)
+                      (file_id . ,file-id)
+                      (filename . ,name)))))
+               (message "%s"
+                        (omnigent-transport-error-message
+                         "Upload file" status body))))))))))
 
 ;;;###autoload
 (defun omnigent-attach-file-to-session ()
