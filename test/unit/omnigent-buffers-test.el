@@ -84,6 +84,97 @@
           (should-not
            (omnigent-session--updated-since-visit-p session)))))))
 
+(ert-deftest omnigent-session-toggle-mute ()
+  "Change only the viewer mute label from a row and a conversation."
+  (let ((omnigent-sessions '(((id . "a") (labels (other . "keep")))))
+        requests)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id method path callback data)
+                 (push (list id method path data) requests)
+                 (funcall callback 200 nil)))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (_method _path callback)
+                 (funcall callback 200 '((session_mute . t)))))
+              ((symbol-function 'omnigent-sessions--watch) #'ignore)
+              (omnigent-sessions-change-hook nil))
+      (with-temp-buffer
+        (insert (propertize "Example" 'omnigent-session-id "a"))
+        (call-interactively #'omnigent-session-toggle-mute)
+        (should
+         (equal
+          (pop requests)
+          '("a"
+            "PATCH"
+            "/v1/sessions/a"
+            (("labels" ("omnigent.muted" . "1"))))))
+        (should
+         (equal
+          (alist-get
+           'other (alist-get 'labels (omnigent-sessions-row "a")))
+          "keep"))
+        (setq-local major-mode 'omnigent-conversation-mode)
+        (setq-local omnigent-conversation-session-id "a")
+        (call-interactively #'omnigent-session-toggle-mute)
+        (should
+         (equal
+          (pop requests)
+          '("a"
+            "PATCH"
+            "/v1/sessions/a"
+            (("labels" ("omnigent.muted" . ""))))))))))
+
+(ert-deftest omnigent-session-toggle-project-mute ()
+  "Preserve the current project configuration when muting a project."
+  (let (request)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (if (equal method "GET")
+                     (funcall callback
+                              200
+                              (if (equal path "/v1/info")
+                                  '((project_mute . t))
+                                '((config (host_id . "h")))))
+                   (setq request (list method path data))))))
+      (with-temp-buffer
+        (insert (propertize "Project" 'omnigent-session-project "p"))
+        (call-interactively #'omnigent-session-toggle-mute)
+        (should
+         (equal
+          request
+          '("PATCH" "/v1/projects/p"
+            (("config" (muted . t) (host_id . "h"))))))))))
+
+(ert-deftest omnigent-session-mute-requires-viewer-support ()
+  "Never send a shared label to a server without viewer mutes."
+  (let ((omnigent-sessions '(((id . "a"))))
+        (omnigent-sessions-error-hook nil))
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback)
+                 (should
+                  (equal (list method path) '("GET" "/v1/info")))
+                 (funcall callback 200 nil)))
+              ((symbol-function 'omnigent-transport--request)
+               #'ert-fail))
+      (with-temp-buffer
+        (insert (propertize "Example" 'omnigent-session-id "a"))
+        (omnigent-session-toggle-mute)))))
+
+(ert-deftest omnigent-session-mute-after-refresh ()
+  "Suppress automatic unread marks but keep manual marks for muted rows."
+  (let ((omnigent-sessions-projects
+         '(((id . "p") (config (muted . t)))))
+        (omnigent-session--last-visits (make-hash-table :test 'equal))
+        (omnigent-session--visiting nil)
+        (row '((id . "a") (updated_at . 2) (project_id . "p"))))
+    (puthash "a" 1 omnigent-session--last-visits)
+    (should-not (omnigent-session--updated-since-visit-p row))
+    (setq omnigent-sessions-projects nil)
+    (should (omnigent-session--updated-since-visit-p row))
+    (push '(labels (omnigent.muted . "1")) row)
+    (should-not (omnigent-session--updated-since-visit-p row))
+    (puthash "a" 'unread omnigent-session--last-visits)
+    (should (omnigent-session--updated-since-visit-p row))))
+
 (ert-deftest omnigent-session-toggle-unread-from-row-and-conversation ()
   "Toggle the row marker and keep a manual mark until the next visit."
   (let* ((session '((id . "a") (title . "Example") (updated_at . 2)))
