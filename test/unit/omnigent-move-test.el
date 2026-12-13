@@ -1,0 +1,86 @@
+;;; omnigent-move-test.el --- Session host changes -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'omnigent)
+
+(ert-deftest omnigent-move-machine ()
+  "Stop and release the old runner before launching the same session elsewhere."
+  (let (requests
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id method path callback &optional data)
+                 (should (equal id "conv_a"))
+                 (push (list method path (json-encode data)) requests)
+                 (funcall callback 200 nil))))
+      (omnigent-sessions-move-host
+       '((id . "conv_a") (runner_id . "old"))
+       "new"
+       "/repo"
+       nil
+       (lambda (status _) (setq result status)))
+      (should (= result 200))
+      (should
+       (equal
+        (nreverse requests)
+        '(("POST"
+           "/v1/sessions/conv_a/events"
+           "{\"type\":\"stop_session\",\"data\":{}}")
+          ("PATCH" "/v1/sessions/conv_a" "{\"runner_id\":\"\"}")
+          ("POST"
+           "/v1/hosts/new/runners"
+           "{\"session_id\":\"conv_a\",\"workspace\":\"/repo\"}")))))))
+
+(ert-deftest omnigent-move-stop-failure ()
+  "Keep the binding if the origin cannot confirm shutdown."
+  (let (result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method path callback &optional _data)
+                 (should (string-suffix-p "/events" path))
+                 (funcall callback 503 "Still running"))))
+      (omnigent-sessions-move-host
+       '((id . "conv_a") (runner_id . "old"))
+       "new"
+       "/repo"
+       nil
+       (lambda (status _) (setq result status)))
+      (should (= result 503)))))
+
+(ert-deftest omnigent-move-unbound ()
+  "Launch directly when there is no runner to stop or release."
+  (cl-letf (((symbol-function 'omnigent-transport--request)
+             (lambda (_id _method path callback &optional _data)
+               (should (equal path "/v1/hosts/new/runners"))
+               (funcall callback 200 nil))))
+    (omnigent-sessions-move-host
+     '((id . "conv_a")) "new" "/repo" nil #'ignore)))
+
+(ert-deftest omnigent-move-sandbox ()
+  "Use only eligible providers and send a repository instead of a native path."
+  (let ((info
+         '((managed_sandboxes_enabled . t)
+           (move_to_managed_sandbox . t)
+           (sandbox_providers . ["one" "two"])
+           (sandbox_provider_capabilities
+            (one (accepts_session_move . :json-false))
+            (two (accepts_session_move . t))))))
+    (should (equal (omnigent--move-providers info) '("two")))
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id method path callback &optional data)
+                 (should (equal method "POST"))
+                 (should
+                  (equal path "/v1/sessions/conv_a/managed-host"))
+                 (should
+                  (equal
+                   (alist-get 'workspace data)
+                   "https://example.org/repo#main"))
+                 (should
+                  (equal (alist-get 'sandbox_provider data) "two"))
+                 (funcall callback 200 nil))))
+      (omnigent-sessions-move-host
+       '((id . "conv_a") (host_id . "old"))
+       nil
+       "https://example.org/repo#main"
+       "two"
+       #'ignore))))
+
+;;; omnigent-move-test.el ends here
