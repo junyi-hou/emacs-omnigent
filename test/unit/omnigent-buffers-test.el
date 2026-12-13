@@ -3,6 +3,69 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-overview-side-chat ()
+  "Request the side chat's own resources and retain usage on old servers."
+  (with-temp-buffer
+    (setq
+     omnigent-conversation-session-id "side"
+     omnigent-conversation-header-data
+     '((side_chat_parent_id . "parent")
+       (last_total_tokens . 12)
+       (context_window . 100)))
+    (let (requests
+          result)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (id method path callback &rest _)
+                   (should (equal id "side"))
+                   (should (equal method "GET"))
+                   (should (string-prefix-p "/v1/sessions/side" path))
+                   (push callback requests)))
+                ((symbol-function 'message)
+                 (lambda (&rest args)
+                   (setq result (apply #'format args)))))
+        (omnigent-session-overview)
+        (should (= 4 (length requests)))
+        (dolist (callback requests)
+          (funcall callback 404 nil))
+        (should (string-match-p "Context 12/100" result))
+        (should (string-match-p "Changes unavailable" result))))))
+
+(ert-deftest omnigent-overview-measurements ()
+  "Keep estimates separate from measured totals and include untracked lines."
+  (let ((text
+         (omnigent--overview-text
+          "s"
+          '((total_cost_usd . 1.25)
+            (usage_by_model
+             (a (total_tokens . 10)) (b (total_tokens . 5))))
+          '((measured
+             (total_tokens . 40)
+             (context_window . 100))
+            (categories
+             .
+             [((kind . "history")
+               (tokens . 41)
+               (source . "estimated"))
+              ((kind . "free") (tokens . 60) (source . "measured"))]))
+          '((data
+             .
+             [((id . "s") (cost_usd . 1.25))
+              ((id . "child") (estimated_cost_usd . 0.2))]))
+          '((data
+             .
+             [((path . "a") (lines_added . 2) (lines_removed . 1))
+              ((path . "b") (untracked_lines . 3))])))))
+    (dolist (part
+             '("Context 40/100"
+               "history 41 (estimated)"
+               "free 60"
+               "15 tokens"
+               "$1.2500"
+               "child $0.2000 (estimated)"
+               "2 files +5 -1"
+               "b +3 -0"))
+      (should (string-search part text)))))
+
 (ert-deftest omnigent-session-age-uses-short-time-units ()
   "Show session ages from less than a minute to four weeks or more."
   (let* ((updated-at (encode-time 0 0 0 1 1 2025 t))

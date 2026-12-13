@@ -3414,6 +3414,184 @@ Ignore a host PREVIEW once the session supplies its own catalog."
 (defvar-local omnigent--conversation-goal-pending nil
   "Non-nil while an explicit goal request is pending.")
 
+(defun omnigent--overview-sum (counts)
+  "Sum COUNTS only when every count is available."
+  (if (seq-every-p #'numberp counts)
+      (apply #'+ counts)
+    "unavailable"))
+
+(defun omnigent--overview-changes (changes)
+  "Describe file and line totals from CHANGES."
+  (let ((files (alist-get 'data changes))
+        added
+        removed
+        rows)
+    (if (not (vectorp files))
+        "Changes unavailable"
+      (seq-doseq (file files)
+        (let ((new (alist-get 'untracked_lines file)))
+          (push (or new (alist-get 'lines_added file)) added)
+          (push (if new
+                    0
+                  (alist-get 'lines_removed file))
+                removed)
+          (push (format "%s +%s -%s%s"
+                        (alist-get 'path file)
+                        (or (car added) "unavailable")
+                        (or (car removed) "unavailable")
+                        (if new
+                            " (untracked)"
+                          ""))
+                rows)))
+      (string-join (cons
+                    (format "Changes %d files +%s -%s"
+                            (length files)
+                            (omnigent--overview-sum added)
+                            (omnigent--overview-sum removed))
+                    (nreverse rows))
+                   "\n"))))
+
+(defun omnigent--overview-cost (cost)
+  "Format a reported dollar COST."
+  (if (numberp cost)
+      (format "$%.4f" cost)
+    "unavailable"))
+
+(defun omnigent--overview-text (id session context agents changes)
+  "Summarize SESSION, CONTEXT, AGENTS and CHANGES for ID."
+  (let* ((measured (alist-get 'measured context))
+         (categories (alist-get 'categories context))
+         (models (alist-get 'usage_by_model session))
+         (hidden (eq t (alist-get 'cost_hidden session)))
+         (costs
+          (unless hidden
+            (alist-get 'data agents)))
+         (children
+          (seq-remove
+           (lambda (agent) (equal id (alist-get 'id agent))) costs)))
+    (string-join (list
+                  (format "Context %s/%s tokens: %s%s"
+                          (or (alist-get 'total_tokens measured)
+                              (alist-get 'last_total_tokens session)
+                              "unavailable")
+                          (or (alist-get 'context_window measured)
+                              (alist-get 'context_window session)
+                              "unavailable")
+                          (if (seq-empty-p categories)
+                              "breakdown unavailable"
+                            (mapconcat (lambda (row)
+                                         (format "%s %s%s"
+                                                 (string-replace
+                                                  "_" " "
+                                                  (alist-get
+                                                   'kind row))
+                                                 (or (alist-get
+                                                      'tokens row)
+                                                     "unavailable")
+                                                 (if (equal
+                                                      "estimated"
+                                                      (alist-get
+                                                       'source row))
+                                                     " (estimated)"
+                                                   "")))
+                                       categories
+                                       ", "))
+                          (if (eq
+                               t
+                               (alist-get
+                                'estimates_exceed_measured context))
+                              " (estimates exceed measured usage)"
+                            ""))
+                  (format "Session %s: %s tokens, cost %s"
+                          id
+                          (if models
+                              (omnigent--overview-sum
+                               (mapcar
+                                (lambda (model)
+                                  (alist-get
+                                   'total_tokens (cdr model)))
+                                models))
+                            "unavailable")
+                          (omnigent--overview-cost
+                           (unless hidden
+                             (alist-get 'total_cost_usd session))))
+                  (concat
+                   "Sub-agents: "
+                   (cond
+                    ((not (vectorp costs))
+                     "unavailable")
+                    ((seq-empty-p children)
+                     "none")
+                    (t
+                     (mapconcat (lambda (agent)
+                                  (let ((cost
+                                         (alist-get 'cost_usd agent))
+                                        (estimate
+                                         (alist-get
+                                          'estimated_cost_usd agent)))
+                                    (format "%s %s%s"
+                                            (alist-get 'id agent)
+                                            (omnigent--overview-cost
+                                             (or cost estimate))
+                                            (if (and estimate
+                                                     (not cost))
+                                                " (estimated)"
+                                              ""))))
+                                children
+                                ", ")))
+                   (if (eq t (alist-get 'has_more agents))
+                       " (more agents omitted)"
+                     ""))
+                  (omnigent--overview-changes changes))
+                 "\n")))
+
+(defvar-local omnigent--overview-request 0
+  "Serial number of the latest session overview request.")
+
+(defun omnigent-session-overview ()
+  "Echo current context, costs and workspace changes for this conversation.
+Read the complete listing in *Messages* if the echo area is too small."
+  (interactive)
+  (unless omnigent-conversation-session-id
+    (user-error "Open a conversation first"))
+  (let ((id omnigent-conversation-session-id)
+        (buffer (current-buffer))
+        (serial (cl-incf omnigent--overview-request))
+        (pending 4)
+        results)
+    (cl-labels
+     ((receive
+       (key status body)
+       (when (and (omnigent-transport-success-p status) (listp body))
+         (push (cons key body) results))
+       (when (and (zerop (cl-decf pending)) (buffer-live-p buffer))
+         (with-current-buffer buffer
+           (when (and (equal id omnigent-conversation-session-id)
+                      (= serial omnigent--overview-request))
+             (message "%s"
+                      (omnigent--overview-text
+                       id
+                       (append
+                        (alist-get 'session results)
+                        omnigent-conversation-header-data)
+                       (alist-get 'context results)
+                       (alist-get 'agents results)
+                       (alist-get 'changes results))))))))
+     (dolist
+         (resource
+          '((session
+             .
+             "?include_items=false&include_usage=true&include_liveness=false&refresh_state=false")
+            (context . "/context-breakdown")
+            (agents . "/agent_costs?limit=1000")))
+       (omnigent-transport--request
+        id
+        "GET"
+        (omnigent-transport--session-path id (cdr resource))
+        (apply-partially #'receive (car resource))))
+     (omnigent-workspace--changes
+      id (apply-partially #'receive 'changes)))))
+
 (defun omnigent--conversation-goal-result
     (buffer request action draft status body)
   "Apply goal response STATUS and BODY for REQUEST in BUFFER.
