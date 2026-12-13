@@ -2337,8 +2337,8 @@ GROUPED displays reasoning text directly in its parent fold."
                 (concat "\n" (make-string indent ?\s))))))
 
 (defun omnigent-conversation--markdown-align-tables (width prefix)
-  "Align pipe tables within WIDTH columns, allowing PREFIX columns for display."
-  (save-excursion
+  "Align pipe tables within WIDTH less PREFIX.  Return non-nil for tables."
+  (let (aligned)
     (goto-char (point-min))
     (while (re-search-forward "^[ \t]*|" nil t)
       (let ((header (omnigent-conversation--markdown-table-row)))
@@ -2362,6 +2362,7 @@ GROUPED displays reasoning text directly in its parent fold."
                  (widths (make-vector columns 0))
                  (rows (list header)))
             (when (= (length (car header)) columns)
+              (setq aligned t)
               (forward-line 1)
               (let (row)
                 (while (and
@@ -2451,7 +2452,43 @@ GROUPED displays reasoning text directly in its parent fold."
                        (car pipes)
                        (1+ (car pipes))
                        'display
-                       (concat padding " |")))))))))))))
+                       (concat padding " |")))))))))))
+    aligned))
+
+(defun omnigent-conversation--table-width ()
+  "Return the usable width of the narrowest window showing this buffer."
+  ;; Display properties are shared by all windows showing the buffer.
+  (let ((windows (get-buffer-window-list nil nil t)))
+    (if windows
+        (apply #'min (mapcar #'window-max-chars-per-line windows))
+      (window-max-chars-per-line))))
+
+(defun omnigent-conversation--resize-tables (window)
+  "Invalidate rendered tables when WINDOW changes the available width."
+  (with-current-buffer (window-buffer window)
+    (save-excursion
+      (save-restriction
+        (widen)
+        (let ((width (omnigent-conversation--table-width))
+              (property 'omnigent-conversation-markdown-done)
+              (pos (point-min)))
+          (with-silent-modifications
+            (while (< pos (point-max))
+              (let ((done (get-text-property pos property))
+                    (end
+                     (next-single-property-change pos property
+                                                  nil
+                                                  (point-max))))
+                (when (and (integerp done) (/= done width))
+                  ;; Request cards are rendered eagerly, outside font lock.
+                  (if (get-text-property
+                       pos 'omnigent-conversation-markdown)
+                      (progn
+                        (put-text-property pos end property nil)
+                        (font-lock-flush pos end))
+                    (omnigent-conversation--markdown-apply
+                     pos end t)))
+                (setq pos end)))))))))
 
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
@@ -2459,8 +2496,9 @@ GROUPED displays reasoning text directly in its parent fold."
          (width
           (and hide
                (string-match-p "^[ \t]*|" text)
-               (window-max-chars-per-line (get-buffer-window nil t))))
-         (prefix (and width (get-text-property begin 'line-prefix))))
+               (omnigent-conversation--table-width)))
+         (prefix (and width (get-text-property begin 'line-prefix)))
+         table)
     (with-temp-buffer
       (insert text)
       (let ((markdown-mode-hook nil))
@@ -2480,11 +2518,12 @@ GROUPED displays reasoning text directly in its parent fold."
                markdown-mode-mouse-map)))
         (font-lock-ensure))
       (when width
-        (omnigent-conversation--markdown-align-tables
-         width
-         (if (stringp prefix)
-             (string-width prefix)
-           0)))
+        (setq table
+              (omnigent-conversation--markdown-align-tables
+               width
+               (if (stringp prefix)
+                   (string-width prefix)
+                 0))))
       (unless hide
         (remove-text-properties
          (point-min) (point-max) '(invisible nil)))
@@ -2539,8 +2578,17 @@ GROUPED displays reasoning text directly in its parent fold."
               (put-text-property pos next 'face face)
               (put-text-property pos next 'font-lock-face face)))
           (setq pos next))))
+    (when table
+      (add-hook 'window-size-change-functions
+                #'omnigent-conversation--resize-tables
+                nil
+                t))
+    ;; For table blocks the completion marker also records the layout width.
     (put-text-property
-     begin end 'omnigent-conversation-markdown-done t)))
+     begin end 'omnigent-conversation-markdown-done
+     (if table
+         width
+       t))))
 
 (defun omnigent-conversation--diff-apply (begin end)
   "Apply Diff mode faces between BEGIN and END."
