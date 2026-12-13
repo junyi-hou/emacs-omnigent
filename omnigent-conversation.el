@@ -3177,7 +3177,7 @@ GROUPED displays reasoning text directly in its parent fold."
              (with-current-buffer buffer
                (when (and (eq
                            key
-               (when (and (eq key omnigent-conversation--header-worktree-key)
+                           omnigent-conversation--header-worktree-key)
                           (not omnigent-conversation--invalid))
                  (omnigent-workspace--remember-hosts
                   (car key) (alist-get 'hosts body))
@@ -3249,7 +3249,7 @@ GROUPED displays reasoning text directly in its parent fold."
           (alist-get
            'name
            (omnigent-workspace-host-record
-           (omnigent-workspace-host-record omnigent-conversation-host-id)))
+            omnigent-conversation-host-id)))
          (workspace (alist-get 'workspace data))
          (folder
           (and (stringp workspace)
@@ -3266,7 +3266,7 @@ GROUPED displays reasoning text directly in its parent fold."
                               (replace-regexp-in-string
                                "%" "%%"
                                (if (and (stringp host)
-                               (if (and (stringp host) (not (string-empty-p host)))
+                                        (not (string-empty-p host)))
                                    host
                                  "unknown"))
                               (or (alist-get 'llm_model data)
