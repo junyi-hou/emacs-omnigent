@@ -4089,6 +4089,56 @@ ls -la
         (search-forward "```text\n")
         (should-not (get-text-property (point) 'display))))))
 
+(ert-deftest omnigent-conversation-markdown-reflows-on-resize ()
+  "Reflow tables in both directions without invalidating prose."
+  (save-window-excursion
+    (omnigent-conversation-test--buffer
+      (set-window-buffer (selected-window) (current-buffer))
+      (dolist
+          (item
+           '(((id . "prose") (type . "message") (content . "Hello"))
+             ((id . "table")
+              (type . "message")
+              (content
+               .
+               "| Name | N |\n| --- | ---: |\n| alpha beta gamma | 12 |"))))
+        (omnigent-conversation--put-item item))
+      (omnigent-conversation--transcript-render)
+      (let ((width 60)
+            (source
+             (buffer-substring-no-properties
+              (point-min) (point-max))))
+        (cl-letf (((symbol-function 'window-max-chars-per-line)
+                   (lambda (&rest _) width)))
+          (omnigent-conversation--markdown-fontify
+           (point-min) (point-max))
+          (goto-char (point-min))
+          (let ((prose (1- (search-forward "Hello"))))
+            (search-forward "alpha beta gamma")
+            (beginning-of-line)
+            (should (equal (get-text-property (point) 'display) "| "))
+            (dolist (size '(23 23 60))
+              (setq width size)
+              (let ((before (get-text-property (point) 'display)))
+                (run-hook-with-args 'window-size-change-functions
+                                    (selected-window))
+                (should
+                 (get-text-property
+                  prose 'omnigent-conversation-markdown-done))
+                (omnigent-conversation--markdown-fontify
+                 (point) (1+ (point)))
+                (let ((row (get-text-property (point) 'display)))
+                  (if (= size 60)
+                      (should (equal row "| "))
+                    (should (string-match-p "\n" row))
+                    (when (string-match-p "\n" before)
+                      (should (eq before row)))))))
+            (should
+             (equal
+              source
+              (buffer-substring-no-properties
+               (point-min) (point-max))))))))))
+
 (ert-deftest omnigent-conversation-markdown-skips-prose-width ()
   "Avoid window measurements for plain request text and drafts."
   (with-temp-buffer
