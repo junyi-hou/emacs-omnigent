@@ -147,6 +147,49 @@
         (when (buffer-live-p buffer)
           (kill-buffer buffer))))))
 
+(ert-deftest omnigent-diff-attach-comments-while-conversation-loads ()
+  "Attach review comments to a local draft before the first snapshot."
+  (let* ((revision '("https://example.org/pr/1" "base" "head"))
+         (comment
+          '((id . "one")
+            (path . "demo")
+            (body . "Review this line.")
+            (anchor_metadata (line . 2) (side . "RIGHT"))))
+         (omnigent-sessions--buffers nil)
+         conversation)
+    (cl-letf (((symbol-function 'omnigent-diff--review-supported)
+               (lambda (callback) (funcall callback)))
+              ((symbol-function 'omnigent-diff--list-comments)
+               (lambda (_id _url callback)
+                 (funcall callback (list comment))))
+              ((symbol-function 'completing-read-multiple)
+               (lambda (_prompt choices &rest _)
+                 (list (caar choices))))
+              ((symbol-function
+                'omnigent-transport-start-session-stream)
+               #'ignore)
+              ((symbol-function 'omnigent-sessions-refresh-children)
+               #'ignore))
+      (save-window-excursion
+        (unwind-protect
+            (with-temp-buffer
+              (omnigent-diff-mode)
+              (setq
+               omnigent--workspace-id "session"
+               omnigent-diff--revision revision)
+              (omnigent-diff-attach-comments)
+              (setq conversation (omnigent-sessions-buffer "session"))
+              (with-current-buffer conversation
+                (should omnigent-conversation--loading)
+                (should-not buffer-read-only)
+                (should
+                 (string-search
+                  (omnigent-diff--snapshot
+                   comment)
+                  (buffer-string)))))
+          (when (buffer-live-p conversation)
+            (kill-buffer conversation)))))))
+
 (ert-deftest omnigent-conversation-snapshot-stream-and-draft ()
   "Reconcile snapshot and stream items while keeping the editable composer."
   (let (event
@@ -184,9 +227,8 @@
         (let ((buffer (current-buffer)))
           (unwind-protect
               (progn
-                (should buffer-read-only)
-                (let ((inhibit-read-only t))
-                  (insert "draft"))
+                (should-not buffer-read-only)
+                (insert "draft")
                 (funcall event
                          "response.output_item.done"
                          '((item
@@ -1541,7 +1583,7 @@
                  '((items . [])
                    (pending_inputs . [])
                    (pending_elicitations . [])))
-        (should buffer-read-only)
+        (should-not buffer-read-only)
         (funcall state 'connected)
         (should-not buffer-read-only)
         (insert "composer draft")
@@ -2416,7 +2458,7 @@
       (should-error
        (omnigent-conversation-set-permission "bypassPermissions")
        :type 'user-error)
-      (setq buffer-read-only t)
+      (setq omnigent-conversation--permission-read-only t)
       (should-error
        (omnigent-conversation-set-permission "plan")
        :type 'user-error))))

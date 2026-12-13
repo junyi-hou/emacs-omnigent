@@ -2403,33 +2403,39 @@ Close this conversation buffer after the session becomes archived."
  "Omnigent"
  "Major mode for a conversation transcript and composer.
 Use `omnigent-conversation-open' to create a conversation buffer."
- (unless omnigent-conversation--session-id
-   (error "A session ID is required"))
- (setq
-  default-directory (expand-file-name "~/" "/")
-  omnigent-conversation-session-id omnigent-conversation--session-id
-  omnigent--conversation-side-chat-p (and omnigent--conversation-opening-side-chat t)
-  omnigent--conversation-skip-history (eq omnigent--conversation-opening-side-chat 'new)
-  omnigent-conversation--sandbox-status omnigent-conversation--initial-sandbox-status
-  omnigent-conversation--managed (and omnigent-conversation--initial-sandbox-status t)
-  omnigent-conversation--items (make-hash-table :test 'equal)
-  omnigent-conversation--elicitations (make-hash-table :test 'equal)
-  omnigent-conversation--elicitation-drafts (make-hash-table :test 'equal)
-  omnigent-conversation--elicitation-submitting (make-hash-table :test 'equal)
-  omnigent-conversation--loading t
-  omnigent-conversation--connected nil
-  buffer-read-only t
-  omnigent-conversation--prompt-start (copy-marker (point-min))
-  omnigent-conversation--prompt-end (copy-marker (point-max) t))
- (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
- (add-hook
-  'completion-at-point-functions #'omnigent--conversation-command-capf
-  nil t)
- (setq-local omnigent--file-completion-cache
-             (make-hash-table :test 'equal))
- (add-hook 'completion-at-point-functions #'omnigent--file-capf nil t)
- (omnigent-conversation--setup-completion)
- (omnigent--conversation-connect))
+  (unless omnigent-conversation--session-id
+    (error "A session ID is required"))
+  (setq
+   default-directory (expand-file-name "~/" "/")
+   omnigent-conversation-session-id omnigent-conversation--session-id
+   omnigent--conversation-side-chat-p (and omnigent--conversation-opening-side-chat t)
+   omnigent--conversation-skip-history (eq omnigent--conversation-opening-side-chat 'new)
+   omnigent-conversation--sandbox-status omnigent-conversation--initial-sandbox-status
+   omnigent-conversation--managed (and omnigent-conversation--initial-sandbox-status t)
+   omnigent-conversation--items (make-hash-table :test 'equal)
+   omnigent-conversation--elicitations (make-hash-table :test 'equal)
+   omnigent-conversation--elicitation-drafts (make-hash-table :test 'equal)
+   omnigent-conversation--elicitation-submitting (make-hash-table :test 'equal)
+   omnigent-conversation--loading t
+   omnigent-conversation--connected nil
+   omnigent-conversation--prompt-start (copy-marker (point-min))
+   omnigent-conversation--prompt-end (copy-marker (point-max) t))
+  (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
+  (add-hook 'completion-at-point-functions
+            #'omnigent--conversation-command-capf
+            nil
+            t)
+  (setq-local omnigent--file-completion-cache
+              (make-hash-table :test 'equal))
+  (add-hook 'completion-at-point-functions #'omnigent--file-capf
+            nil
+            t)
+  (omnigent-conversation--setup-completion)
+  (condition-case err
+      (omnigent--conversation-connect)
+    (error
+     (omnigent-conversation--connection-state 'disconnected)
+     (message "%s" (error-message-string err)))))
 
 (defun omnigent-conversation--setup-completion ()
   "Enable the configured completion frontend."
@@ -3257,14 +3263,10 @@ Use the original session and path for a downloaded workspace preview."
       (unless (window-live-p window)
         (user-error "Could not display the session"))
       (with-current-buffer buffer
-        (when (or omnigent-conversation--invalid
-                  omnigent-conversation--permission-read-only)
-          (user-error "This session is unavailable or read-only"))
-        (let ((inhibit-read-only t))
-          (omnigent--attachment-set
-           (delete-dups
-            (append
-             (omnigent--attachment-paths) (list (cdr selected))))))
+        (omnigent--attachment-set
+         (delete-dups
+          (append
+           (omnigent--attachment-paths) (list (cdr selected)))))
         (goto-char
          (or (car (omnigent--attachment-bounds)) (point-max))))
       (select-window window)
@@ -3819,7 +3821,7 @@ Keep SOURCE available if its DRAFT has changed."
                        omnigent-conversation--prompt-start
                        (point-max)))
                      (kill-buffer source)
-                   (setq buffer-read-only t))))
+                   (omnigent-conversation--freeze))))
              (omnigent-session-refresh))
          (message "%s"
                   (omnigent-transport-error-message
@@ -4044,9 +4046,9 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
       (setq omnigent-conversation--reconnecting-send nil)
       (omnigent-conversation--busy-update)
       (condition-case err
-          (if buffer-read-only
+          (if (omnigent-conversation--session-restricted-p)
               (message
-               "Omnigent session is read-only; prompt kept as a draft")
+               "This session cannot accept the prompt. The draft is still in the composer.")
             (funcall submit))
         (error
          (message "%s" (error-message-string err)))))))
@@ -4084,8 +4086,9 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
 (defun omnigent-conversation-send ()
   "Send the composer text after reconnecting the stream if needed."
   (interactive)
-  (when buffer-read-only
-    (user-error "This session is read-only"))
+  (when (and omnigent-conversation--invalid
+             (not omnigent-conversation--stream-disconnected))
+    (user-error "This session is unavailable"))
   (when omnigent-conversation--reconnecting-send
     (user-error "Reconnecting to send a message"))
   (when omnigent-conversation--sending
@@ -4107,11 +4110,14 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
     (when (string-blank-p text)
       (user-error "The message is empty"))
     (cond
-     ((and omnigent-conversation--stream-disconnected
-           omnigent-conversation--loading)
+     ((and omnigent-conversation--loading
+           (or omnigent-conversation--connected
+               omnigent-conversation--stream))
       (setq omnigent-conversation--reconnecting-send submit)
       (omnigent-conversation--busy-update))
      (omnigent-conversation--connected
+      (when (omnigent-conversation--session-restricted-p)
+        (user-error "This session cannot accept prompts"))
       (funcall submit))
      (t
       (omnigent-conversation--close)
@@ -5300,8 +5306,6 @@ compare a selected commit to the PR head."
 
 (defun omnigent--composer-attach-review (id comments)
   "Insert review COMMENTS for ID in the current draft before file attachments."
-  (when buffer-read-only
-    (user-error "This session is read-only"))
   (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
   (when (string-blank-p
          (buffer-substring-no-properties

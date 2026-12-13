@@ -65,7 +65,7 @@ interactive loading of older history remains deferred.
 ## Reconnection flow
 
 1. Detect a closed or stale connection. Retain the last known state and keep
-   the composer editable when session permissions allow.
+   the composer editable.
 2. Retry automatically during an active turn with capped backoff. An idle
    conversation reconnects when the user sends a prompt or invokes
    `C-c C-r`. Show an animated indicator for prompt-triggered recovery and
@@ -154,9 +154,9 @@ checks do not remove the subscription gap described above.
   ordinary network outages or bypass authentication. Authentication recovery needs
   the separate authentication design.
 - An unavailable session follows the session-management removal policy: stop its stream
-  retries, freeze its conversation and drafts as read-only, and clear its cached
-  PRs. Do not report deletion or infer it from list omission or a REST 404, which can
-  also represent lost access.
+  retries, keep its composer editable, and clear its cached PRs. A missing
+  session in the list or a REST 404 can also mean the user lost access.
+  Report that the session is unavailable.
 - Closing a conversation or selecting another server cancels its recovery work.
   Late callbacks must not revive a stopped stream or update another server's state.
 
@@ -165,8 +165,8 @@ checks do not remove the subscription gap described above.
 Any failed snapshot read, malformed required data, or snapshot timeout invalidates that
 conversation buffer. Stop its stream, reconnect timer, and pending recovery work.
 Discard buffered events and reject late callbacks. Preserve the last display and
-local drafts. Keep the composer editable when session permissions allow. Block
-server writes while the conversation is invalid or recovering.
+local drafts. Keep the composer editable. Block server writes while the
+conversation is invalid or recovering.
 
 Report the error with its status and diagnostics. Editing a draft does not start
 recovery. Sending a draft starts recovery immediately and cancels any scheduled
