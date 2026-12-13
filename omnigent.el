@@ -5066,24 +5066,23 @@ When DIRECTION is undo or redo, move the entry between history lists."
             (string-remove-suffix ".git" (match-string 1 url)))))
 
 (defun omnigent--read-project-repository ()
-  "Read a GitHub URL or resolve it from a local Git repository."
-  (let ((input (string-trim
-                (completing-read "GitHub URL or local repository: "
-                                 (project-known-project-roots)))))
-    (or (omnigent--github-repository-url input)
-        (let ((default-directory
-               (file-name-as-directory (expand-file-name input))))
-          (unless (or (string-empty-p input)
-                      (file-remote-p default-directory)
-                      (not (file-directory-p default-directory)))
-            (let ((url (condition-case nil
-                           (car (process-lines "git" "remote" "get-url"
-                                               "upstream"))
-                         (error
-                          (ignore-errors
-                            (car (process-lines "git" "remote" "get-url"
-                                                "origin")))))))
-              (and url (omnigent--github-repository-url url)))))
+  "Choose a repository from GitHub CLI or enter its GitHub URL."
+  (let* ((default-directory temporary-file-directory)
+         (repositories
+          (condition-case nil
+              (process-lines
+               "gh" "api" "--hostname" "github.com" "--paginate"
+               "/user/repos?affiliation=owner,organization_member&per_page=100"
+               "--jq" ".[].full_name")
+            (error
+             (message "Could not list repositories with gh")
+             nil)))
+         (input
+          (string-trim
+           (completing-read "GitHub repository or URL: " repositories))))
+    (or (when (member input repositories)
+          (concat "https://github.com/" input))
+        (omnigent--github-repository-url input)
         (user-error "No GitHub repository URL found for %s" input))))
 
 (defun omnigent-session-create-project (&optional no-repository)

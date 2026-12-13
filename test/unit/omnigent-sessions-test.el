@@ -3,22 +3,26 @@
 (require 'omnigent)
 
 (ert-deftest omnigent-session-create-project-repository ()
-  "Send the chosen repository, and omit it when the prefix is supplied."
-  (let ((input "https://github.com/team/repo")
-        (directory (file-name-as-directory temporary-file-directory))
-        (remote "git@github.com:team/upstream.git")
+  "Link a GitHub CLI repository or URL, and skip lookup with a prefix."
+  (let ((default-directory "/ssh:remote:/repo/")
+        (input "team/repo")
+        (repositories '("me/repo" "team/repo"))
+        (lookups 0)
         payload)
-    (cl-letf (((symbol-function 'project-known-project-roots)
-               (lambda () (list directory)))
-              ((symbol-function 'completing-read)
+    (cl-letf (((symbol-function 'completing-read)
                (lambda (_prompt choices)
-                 (should (equal choices (list directory)))
+                 (should (equal choices repositories))
                  input))
               ((symbol-function 'process-lines)
                (lambda (&rest command)
-                 (should (equal default-directory directory))
-                 (should (equal command '("git" "remote" "get-url" "upstream")))
-                 (list remote)))
+                 (should (equal default-directory temporary-file-directory))
+                 (should
+                  (equal command
+                         '("gh" "api" "--hostname" "github.com" "--paginate"
+                           "/user/repos?affiliation=owner,organization_member&per_page=100"
+                           "--jq" ".[].full_name")))
+                 (cl-incf lookups)
+                 (or repositories (error "GitHub CLI unavailable"))))
               ((symbol-function 'read-string)
                (lambda (_prompt) "Project"))
               ((symbol-function 'omnigent-transport-request)
@@ -31,16 +35,17 @@
        (equal payload
               '(("name" . "Project")
                 ("config" . (("repository" . (("url" . "https://github.com/team/repo"))))))))
-      (setq input directory)
+      (setq input "git@github.com:me/manual.git" repositories nil)
       (omnigent-session-create-project)
       (should
        (equal payload
               '(("name" . "Project")
-                ("config" . (("repository" . (("url" . "https://github.com/team/upstream"))))))))
-      (setq remote "https://example.org/team/repo" payload nil)
+                ("config" . (("repository" . (("url" . "https://github.com/me/manual"))))))))
+      (setq input "unknown" payload nil)
       (should-error (omnigent-session-create-project) :type 'user-error)
       (should-not payload)
       (omnigent-session-create-project '(4))
+      (should (= lookups 3))
       (should (equal payload '(("name" . "Project")))))))
 
 (ert-deftest omnigent-generate-session-title-requests-shortest-title
