@@ -3268,14 +3268,8 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
         (alist-get 'harness omnigent-conversation-header-data)
         "claude-native")))
 
-(defun omnigent-conversation-goal (&optional draft)
-  "Set a Claude Code goal or inspect or set a Codex goal.
-DRAFT is the bare slash command to clear after a successful request."
-  (interactive)
-  (unless (and (derived-mode-p 'omnigent-conversation-mode)
-               (or (omnigent--conversation-claude-goal-p)
-                   (omnigent-conversation--goal-supported-p)))
-    (user-error "This session does not support Goal controls"))
+(defun omnigent--conversation-prompt-goal (draft)
+  "Prompt for a goal action for the bare /goal command in DRAFT."
   (when omnigent--conversation-goal-pending
     (user-error "A Codex goal request is pending"))
   (let* ((claude (omnigent--conversation-claude-goal-p))
@@ -3305,8 +3299,7 @@ DRAFT is the bare slash command to clear after a successful request."
         (when (omnigent-conversation--write-blocked-p)
           (user-error "This session is unavailable for writes"))
         (if claude
-            (let ((omnigent--conversation-submitted-draft
-                   (or draft "")))
+            (let ((omnigent--conversation-submitted-draft draft))
               (unless (omnigent-conversation-ready-p)
                 (user-error "A message is being sent"))
               (omnigent--conversation-message (concat
@@ -3319,7 +3312,7 @@ DRAFT is the bare slash command to clear after a successful request."
   "Open Goal controls or submit the goal objective in TEXT."
   (omnigent--conversation-validate-command text)
   (if (string-empty-p (omnigent--conversation-command-arguments text))
-      (omnigent-conversation-goal text)
+      (omnigent--conversation-prompt-goal text)
     (when omnigent--conversation-goal-pending
       (user-error "A Codex goal request is pending"))
     (omnigent--conversation-message text t)))

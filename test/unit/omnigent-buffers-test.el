@@ -4328,7 +4328,7 @@ ls -la
           inspected)
       (cl-letf (((symbol-function 'omnigent--conversation-submit)
                  (lambda (_text event) (setq submitted event)))
-                ((symbol-function 'omnigent-conversation-goal)
+                ((symbol-function 'omnigent--conversation-prompt-goal)
                  (lambda (text) (setq inspected text)))
                 ((symbol-function 'omnigent-transport--request)
                  (lambda (_id _method _path callback)
@@ -4368,11 +4368,9 @@ ls -la
                           text
                           verbatim
                           omnigent--conversation-submitted-draft)))))
-        (insert "/goal Finish later")
-        (omnigent-conversation-goal)
-        (should (equal sent '("/goal Finish" t "")))
-        (should (equal (buffer-string) "/goal Finish later"))
+        (insert "/goal")
         (omnigent--conversation-dispatch "/goal")
+        (should (equal (buffer-string) "/goal"))
         (should (equal sent '("/goal Finish" t "/goal")))
         (omnigent--conversation-dispatch "/goal Other")
         (should (equal sent '("/goal Other" t nil)))
