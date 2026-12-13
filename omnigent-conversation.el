@@ -60,6 +60,7 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 (defvar-local omnigent-conversation--pending-events nil)
 (defvar-local omnigent-conversation--loading nil)
 (defvar-local omnigent-conversation--invalid nil)
+(defvar-local omnigent-conversation--skill-timer nil)
 (defvar-local omnigent-conversation--retry-timer nil
   "Timer for retrying a failed session snapshot.")
 (defvar-local omnigent-conversation--retry-count 0
@@ -814,8 +815,15 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
         (run-hooks 'omnigent-conversation-elicitation-change-hook)
         (run-hooks 'omnigent-conversation-change-hook)))))
 
+(defun omnigent-conversation--stop-skills ()
+  "Stop periodic skill discovery in this conversation."
+  (when omnigent-conversation--skill-timer
+    (cancel-timer omnigent-conversation--skill-timer)
+    (setq omnigent-conversation--skill-timer nil)))
+
 (defun omnigent-conversation--close ()
   "Stop the current buffer's session stream."
+  (omnigent-conversation--stop-skills)
   (setq omnigent-conversation--reconnecting-send nil)
   (omnigent-conversation--busy-update)
   (when (timerp omnigent-conversation--retry-timer)
