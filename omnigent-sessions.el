@@ -1114,6 +1114,66 @@ With INSERT, allow a complete response to supply a missing row."
         (setq omnigent-sessions--writes
               (delq write omnigent-sessions--writes))))))
 
+(defun omnigent-sessions--toggle-project-mute (id)
+  "Toggle mute for project ID, preserving its other configuration."
+  (let ((path (concat "/v1/projects/" (url-hexify-string id)))
+        (generation omnigent-sessions--project-generation))
+    ;; The server replaces the entire configuration on PATCH.
+    (omnigent-transport-request
+     "GET" path
+     (lambda (status body)
+       (cond
+        ((/= generation omnigent-sessions--project-generation)
+         (omnigent-sessions--error "Toggle mute" nil
+                                   "Project changed, try again"))
+        ((not (omnigent-transport-success-p status))
+         (omnigent-sessions--error "Read project" status body))
+        ((not
+          (and (listp body)
+               (assq 'config body)
+               (listp (alist-get 'config body))))
+         (omnigent-sessions--error "Read project" nil
+                                   "Invalid project configuration"))
+        (t
+         (let* ((config (copy-alist (alist-get 'config body)))
+                (mute (not (eq (alist-get 'muted config) t))))
+           (setf (alist-get 'muted config nil t) mute)
+           (omnigent-transport-request
+            "PATCH" path
+            (lambda (code result)
+              (if (omnigent-transport-success-p code)
+                  (omnigent-sessions-invalidate-projects)
+                (omnigent-sessions--error "Toggle project mute" code
+                                          result)))
+            `(("config" . ,(or config (make-hash-table))))))))))))
+
+(defun omnigent-sessions--toggle-mute (id)
+  "Toggle the current viewer's mute label for session ID."
+  (if-let* ((row (omnigent-sessions--cached-row id)))
+      (let* ((labels (copy-alist (alist-get 'labels row)))
+             (mute (not (alist-get 'omnigent.muted labels))))
+        (setf (alist-get 'omnigent.muted labels nil t) (and mute "1"))
+        (omnigent-sessions--row-write
+         id `((labels . ,labels))
+         (lambda (done)
+           (omnigent-transport--request
+            id "PATCH" (omnigent-transport--session-path id) done
+            `(("labels" .
+               (("omnigent.muted" .
+                 ,(if mute
+                      "1"
+                    "")))))))
+         (lambda (status body _projects _current)
+           (if (omnigent-transport-success-p status)
+               (message "Session %s"
+                        (if mute
+                            "muted"
+                          "unmuted"))
+             (omnigent-sessions--error "Toggle session mute" status
+                                       body)))))
+    (omnigent-sessions--error "Toggle mute" nil
+                              "Session is not loaded")))
+
 (defun omnigent-sessions-rename (id title callback)
   "Rename ID to TITLE and deliver the server result to CALLBACK."
   (omnigent-sessions--row-write
@@ -2266,12 +2326,35 @@ The caller must obtain confirmation first."
         updated-at
       (ignore-errors (date-to-time updated-at)))))
 
+(defun omnigent-session--project-muted-p (id)
+  "Return non-nil when project ID is muted."
+  (and id
+       (eq
+        (alist-get
+         'muted
+         (alist-get
+          'config
+          (cl-find
+           id
+           omnigent-sessions-projects
+           :key
+           (lambda (row) (alist-get 'id row))
+           :test #'equal)))
+        t)))
+
+(defun omnigent-session--muted-p (session)
+  "Return non-nil when SESSION or its project is muted."
+  (or (alist-get 'omnigent.muted (alist-get 'labels session))
+      (omnigent-session--project-muted-p
+       (alist-get 'project_id session))))
+
 (defun omnigent-session--updated-since-visit-p (session)
   "Return non-nil if SESSION is marked unread or has an unvisited update."
   (let* ((id (alist-get 'id session))
          (visit (gethash id omnigent-session--last-visits)))
     (or (eq visit 'unread)
         (and visit
+             (not (omnigent-session--muted-p session))
              (not (equal id omnigent-session--visiting))
              (when-let* ((updated (omnigent-session--update-time session)))
                (time-less-p visit updated))))))
@@ -2474,6 +2557,9 @@ The caller must obtain confirmation first."
                                    "! "
                                    'face 'omnigent-session-attention)
                                 "")
+                              (if (omnigent-session--project-muted-p key)
+                                  "[muted] "
+                                "")
                               (replace-regexp-in-string
                                "[\n\r]" " " name)
                               "\n")
@@ -2658,7 +2744,9 @@ Use FACE for the full button label."
         (push overlay omnigent-session--busy-overlays)))
     (insert
      (truncate-string-to-width
-      title
+      (if (omnigent-session--muted-p session)
+          (concat "[muted] " title)
+        title)
       (max 1
            (- line-width prefix-width
               (if updated-at

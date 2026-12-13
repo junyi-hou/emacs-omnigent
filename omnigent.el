@@ -117,6 +117,42 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
           (remhash id omnigent-session--last-visits))
         (omnigent-session-render)))))
 
+(defun omnigent-session-toggle-mute ()
+  "Toggle mute for the project heading, session row or open conversation.
+A project mute also applies to future sessions in the project."
+  (interactive)
+  (let* ((project (omnigent-session--project-at-point))
+         (id
+          (if (derived-mode-p 'omnigent-conversation-mode)
+              omnigent-conversation-session-id
+            (omnigent-session--session-id-at-point)))
+         (feature
+          (if project
+              'project_mute
+            'session_mute)))
+    (unless (if project
+                (stringp project)
+              id)
+      (user-error "No session or server project at point"))
+    (when (and id
+               (omnigent-session--project-muted-p
+                (alist-get
+                 'project_id (omnigent-sessions--cached-row id))))
+      (user-error "Unmute the project from its heading first"))
+    (omnigent-transport-request
+     "GET" "/v1/info"
+     (lambda (status info)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (omnigent-sessions--error "Check mute support" status info))
+        ((not (and (listp info) (eq (alist-get feature info) t)))
+         (omnigent-sessions--error
+          "Toggle mute" nil "Server does not support this mute"))
+        (project
+         (omnigent-sessions--toggle-project-mute project))
+        (t
+         (omnigent-sessions--toggle-mute id)))))))
+
 (defun omnigent-session-toggle-unread ()
   "Toggle unread status for the session row or conversation at point."
   (interactive)
