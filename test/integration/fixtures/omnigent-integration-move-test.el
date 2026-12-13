@@ -43,7 +43,7 @@
                      (omnigent-integration--wait
                       (lambda ()
                         (and (omnigent-conversation-ready-p)
-                             (equal
+                             (file-equal-p
                               (alist-get
                                'workspace
                                omnigent-conversation-header-data)
