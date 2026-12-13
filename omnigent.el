@@ -1181,6 +1181,7 @@ When KEEP is non-nil, retain fields already set in the draft."
               (copy-tree (cdr field) t))))
     (setf
      (alist-get 'agent_id (cdr draft)) (alist-get 'id agent)
+     (alist-get 'skill_harness (cdr draft)) (alist-get 'harness agent)
      (alist-get 'agent_reference (cdr draft)) nil)))
 
 (defun omnigent--create-resolve (draft &optional session menu)
@@ -1239,6 +1240,7 @@ When MENU is non-nil, restore the draft after a failed request."
   (let* ((fields (copy-alist (cdr draft)))
          (selection (alist-get 'worktree_selection fields)))
     (setq fields (assq-delete-all 'worktree_selection fields))
+    (setq fields (assq-delete-all 'skill_harness fields))
     (cond
      ((alist-get 'parent_session_id fields)
       ;; A child uses its parent's runner.
@@ -1254,12 +1256,51 @@ When MENU is non-nil, restore the draft after a failed request."
       (setf
        (alist-get 'workspace fields) (car selection)
        (alist-get 'git fields) (cdr selection))))
-    (omnigent-sessions--submit-create
-     (car draft) fields
-     (when menu
+    (let ((host (alist-get 'host_id fields))
+          (path (alist-get 'workspace fields))
+          (agent (alist-get 'agent_id fields))
+          (harness (alist-get 'skill_harness (cdr draft)))
+          buffer
+          preview)
+      ;; Either request can finish first. Never delay creation for skills.
+      (when (and (= (car draft) omnigent-transport--generation)
+                 (equal (alist-get 'host_type fields) "external")
+                 host
+                 path
+                 harness
+                 agent)
+        (ignore-errors
+          (omnigent-transport-request
+           "GET"
+           (format
+            "/v1/skills?host_id=%s&harness=%s&path=%s&agent_id=%s"
+            (url-hexify-string host)
+            (url-hexify-string harness)
+            (url-hexify-string path)
+            (url-hexify-string agent))
+           (lambda (status body)
+             (when (omnigent-transport-success-p status)
+               (setq preview body)
+               (when buffer
+                 (omnigent--conversation-command-catalog-result
+                  buffer status body
+                  t)))))))
+      (omnigent-sessions--submit-create
+       (car draft) fields
        (lambda (status body)
          (omnigent-sessions--created status body)
-         (when (and (not (omnigent-transport-success-p status))
+         (when (and harness
+                    (omnigent-transport-success-p status)
+                    (listp body)
+                    (alist-get 'id body))
+           (setq buffer
+                 (omnigent-sessions-buffer (alist-get 'id body)))
+           (when preview
+             (omnigent--conversation-command-catalog-result
+              buffer status preview
+              t)))
+         (when (and menu
+                    (not (omnigent-transport-success-p status))
                     (eq draft omnigent--create-draft)
                     (= (car draft) omnigent-transport--generation))
            (omnigent--create-menu)))))))
@@ -2770,37 +2811,64 @@ Construct the path without checking it on the runner."
 
 (defvar omnigent--conversation-submitted-draft nil)
 
-(defvar-local omnigent--conversation-command-catalog-requested nil)
+(defvar-local omnigent--conversation-skill-pending nil)
+(defvar-local omnigent--conversation-session-skills-loaded nil)
 (defvar-local omnigent--conversation-command-skills nil
   "Alist of cached skill commands and their descriptions.")
 
 (defun omnigent--conversation-command-catalog-result
-    (buffer status body)
-  "Cache skill commands and descriptions from STATUS and BODY in BUFFER."
+    (buffer status body &optional preview)
+  "Cache skills from STATUS and BODY in BUFFER.
+Ignore a host PREVIEW once the session supplies its own catalog."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (if (and (omnigent-transport-success-p status)
-               (vectorp (alist-get 'skills body))
-               (vectorp (alist-get 'warnings body))
-               (cl-every
-                (lambda (skill)
-                  (stringp (alist-get 'name skill)))
-                (alist-get 'skills body)))
-          (progn
-            (setq omnigent--conversation-command-skills
-                  (mapcar
-                   (lambda (skill)
-                     (cons
-                      (concat "/" (alist-get 'name skill))
-                      (alist-get 'description skill)))
-                   (append (alist-get 'skills body) nil)))
-            (when (> (length (alist-get 'warnings body)) 0)
-              (message "Skill discovery incomplete: %s"
-                       (mapconcat #'identity
-                                  (append
-                                   (alist-get 'warnings body) nil)
-                                  "; "))))
-        (message "Could not load skills for completion")))))
+      (unless preview
+        (setq omnigent--conversation-skill-pending nil))
+      (when (and (not omnigent-conversation--invalid)
+                 (not
+                  (and preview
+                       omnigent--conversation-session-skills-loaded))
+                 (omnigent-transport-success-p status)
+                 (listp body)
+                 (vectorp (alist-get 'skills body))
+                 (vectorp (alist-get 'warnings body))
+                 (cl-every
+                  (lambda (skill)
+                    (and (listp skill)
+                         (stringp (alist-get 'name skill))))
+                  (alist-get 'skills body)))
+        (unless preview
+          (setq omnigent--conversation-session-skills-loaded t))
+        (setq omnigent--conversation-command-skills
+              (mapcar
+               (lambda (skill)
+                 (cons
+                  (concat "/" (alist-get 'name skill))
+                  (alist-get 'description skill)))
+               (alist-get 'skills body)))
+        (when (> (length (alist-get 'warnings body)) 0)
+          (message "Skill discovery incomplete: %s"
+                   (mapconcat #'identity (alist-get 'warnings body)
+                              "; ")))))))
+
+(defun omnigent--conversation-refresh-skills (buffer)
+  "Refresh completion skills in BUFFER and keep cached skills on failure."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (unless (or omnigent-conversation--invalid
+                  omnigent--conversation-skill-pending)
+        (setq omnigent--conversation-skill-pending t)
+        (condition-case nil
+            (omnigent-transport--request
+             omnigent-conversation-session-id "GET"
+             (concat
+              "/v1/skills?session_id="
+              (url-hexify-string omnigent-conversation-session-id))
+             (apply-partially
+              #'omnigent--conversation-command-catalog-result
+              buffer))
+          (error
+           (setq omnigent--conversation-skill-pending nil)))))))
 
 (defvar-local omnigent--conversation-goal-request 0
   "Sequence number of the last goal request.")
@@ -3013,26 +3081,17 @@ DRAFT is the bare slash command to clear after a successful request."
               (setq opening-snapshot t))
             (omnigent-conversation--connection-state state)
             (omnigent--conversation-resume-send)
-            (when (and
-                   (eq state 'connected)
-                   (not omnigent--conversation-side-chat-p)
-                   (not
-                    omnigent--conversation-command-catalog-requested))
-              (setq
-               omnigent--conversation-command-catalog-requested t)
-              (condition-case err
-                  (omnigent-transport--request
-                   omnigent-conversation-session-id "GET"
-                   (concat
-                    "/v1/skills?session_id="
-                    (url-hexify-string
-                     omnigent-conversation-session-id))
-                   (apply-partially
-                    #'omnigent--conversation-command-catalog-result
-                    buffer))
-                (error
-                 (message "Could not load skills for completion: %s"
-                          (error-message-string err))))))))
+            (omnigent-conversation--stop-skills)
+            (when (and (eq state 'connected)
+                       (not omnigent--conversation-side-chat-p)
+                       (not omnigent-conversation--invalid))
+              (setq omnigent-conversation--skill-timer
+                    (run-at-time
+                     60
+                     60
+                     #'omnigent--conversation-refresh-skills
+                     buffer))
+              (omnigent--conversation-refresh-skills buffer)))))
       omnigent--conversation-skip-history
       (lambda ()
         (and (buffer-live-p buffer)

@@ -1877,6 +1877,72 @@
        (gethash "a" omnigent-conversation--items))
       "final"))))
 
+(ert-deftest omnigent-create-prefetches-skill-completions ()
+  "Use host skills until the first successful session catalog arrives."
+  (dolist (order '(early late stale))
+    (with-temp-buffer
+      (let ((draft
+             (list
+              omnigent-transport--generation
+              '(host_type . "external")
+              '(host_id . "host")
+              '(workspace . "/my repo")))
+            (buffer (current-buffer))
+            (host '((skills . [((name . "review"))]) (warnings . [])))
+            fetch
+            create)
+        (cl-letf
+            (((symbol-function 'omnigent-transport-request)
+              (lambda (_method path callback)
+                (should
+                 (equal
+                  path
+                  "/v1/skills?host_id=host&harness=codex&path=%2Fmy%20repo&agent_id=a"))
+                (setq fetch callback)))
+             ((symbol-function 'omnigent-sessions--submit-create)
+              (lambda (_generation fields callback)
+                (should fetch)
+                (should-not (assq 'skill_harness fields))
+                (setq create callback)))
+             ((symbol-function 'omnigent-sessions--created) #'ignore)
+             ((symbol-function 'omnigent-sessions-buffer)
+              (lambda (_id) buffer)))
+          (omnigent--create-apply-agent
+           draft '((id . "a") (harness . "codex")))
+          (omnigent--create-send draft nil)
+          (when (eq order 'early)
+            (funcall fetch 200 host))
+          (funcall create 201 '((id . "session")))
+          (when (eq order 'stale)
+            (omnigent--conversation-command-catalog-result
+             buffer 200 '((skills . []) (warnings . []))))
+          (unless (eq order 'early)
+            (funcall fetch 200 host))
+          (should
+           (equal
+            omnigent--conversation-command-skills
+            (unless (eq order 'stale)
+              '(("/review"))))))))))
+
+(ert-deftest omnigent-conversation-refreshes-skill-completions ()
+  "Retry discovery without losing completions or overlapping requests."
+  (with-temp-buffer
+    (let ((omnigent-conversation-session-id "session")
+          (omnigent--conversation-command-skills '(("/cached")))
+          callbacks)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (_id _method _path callback)
+                   (push callback callbacks))))
+        (omnigent--conversation-refresh-skills (current-buffer))
+        (omnigent--conversation-refresh-skills (current-buffer))
+        (should (= 1 (length callbacks)))
+        (funcall (pop callbacks) 503 nil)
+        (should
+         (assoc "/cached" omnigent--conversation-command-skills))
+        (omnigent--conversation-refresh-skills (current-buffer))
+        (funcall (pop callbacks) 200 '((skills . []) (warnings . [])))
+        (should-not omnigent--conversation-command-skills)))))
+
 (ert-deftest omnigent-conversation-slash-skill-submission ()
   "Discover and submit a skill with the existing pending message flow."
   (with-temp-buffer
