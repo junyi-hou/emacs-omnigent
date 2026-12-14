@@ -40,6 +40,12 @@
   (setq-local diff-update-on-the-fly nil)
   (setq-local font-lock-fontify-region-function
               #'omnigent-diff--fontify-region)
+  (add-hook 'post-command-hook #'omnigent-diff--preview nil t)
+  (add-hook 'window-selection-change-functions
+            (lambda (_window) (omnigent-diff--clear-preview))
+            nil
+            t)
+  (add-hook 'kill-buffer-hook #'omnigent-diff--delete-preview nil t)
   (add-to-invisibility-spec 'markdown-markup))
 
 (defun omnigent-diff--index-lines ()
@@ -429,6 +435,86 @@ Pass LOUDLY to the default fontifier."
          (setq buffer-read-only nil))
        (signal (car err) (cdr err))))))
 
+(defvar-local omnigent-diff--popup nil
+  "Posframe buffer for this diff.")
+
+(defvar-local omnigent-diff--active-reviews nil
+  "Comment overlays highlighted at point.")
+
+(declare-function posframe-workable-p "posframe" ())
+(declare-function posframe-show "posframe")
+(declare-function posframe-hide "posframe")
+(declare-function posframe-hidehandler-when-buffer-switch "posframe")
+(declare-function posframe-delete "posframe")
+
+(defun omnigent-diff--preview-available-p ()
+  "Return non-nil when this display supports comment previews."
+  (and (display-graphic-p)
+       (require 'posframe nil t)
+       (posframe-workable-p)))
+
+(defun omnigent-diff--preview-position (info)
+  "Place the preview below right of point or above left using INFO."
+  (let* ((window (plist-get info :parent-window))
+         (edges (window-inside-pixel-edges window))
+         (xy
+          (posn-x-y
+           (posn-at-point (plist-get info :position) window)))
+         (x (+ (car edges) (or (car xy) 0)))
+         (y (+ (cadr edges) (or (cdr xy) 0)))
+         (right (+ x (plist-get info :font-width)))
+         (below (+ y (plist-get info :font-height)))
+         (width (plist-get info :posframe-width))
+         (height (plist-get info :posframe-height)))
+    (if (and (<= (+ right width) (plist-get info :parent-frame-width))
+             (<= (+ below height)
+                 (plist-get info :parent-frame-height)))
+        (cons right below)
+      (cons (max 0 (- x width)) (max 0 (- y height))))))
+
+(defun omnigent-diff--clear-preview ()
+  "Remove the comment highlights and hide the preview."
+  (dolist (review omnigent-diff--active-reviews)
+    (overlay-put review 'face nil))
+  (setq omnigent-diff--active-reviews nil)
+  (when (buffer-live-p omnigent-diff--popup)
+    (posframe-hide omnigent-diff--popup)))
+
+(defun omnigent-diff--delete-preview ()
+  "Release the posframe when closing this diff."
+  (when (buffer-live-p omnigent-diff--popup)
+    (posframe-delete omnigent-diff--popup)))
+
+(defun omnigent-diff--preview ()
+  "Highlight saved review ranges at point and preview their Markdown."
+  (let ((reviews
+         (unless omnigent-diff--editor
+           (seq-filter
+            (lambda (overlay)
+              (overlay-get overlay 'review-comment))
+            (overlays-at (line-beginning-position))))))
+    (unless (equal reviews omnigent-diff--active-reviews)
+      (omnigent-diff--clear-preview)
+      (setq omnigent-diff--active-reviews reviews)
+      (dolist (review reviews)
+        (overlay-put review 'face 'highlight)))
+    (when (and reviews (omnigent-diff--preview-available-p))
+      (unless (buffer-live-p omnigent-diff--popup)
+        (setq omnigent-diff--popup
+              (generate-new-buffer " *Omnigent review*")))
+      (posframe-show
+       omnigent-diff--popup
+       :position (point)
+       :string
+       (mapconcat (lambda (review)
+                    (substring (overlay-get review 'after-string) 1))
+                  reviews
+                  "\n\n")
+       :max-width 72
+       :max-height 15
+       :hidehandler #'posframe-hidehandler-when-buffer-switch
+       :poshandler #'omnigent-diff--preview-position))))
+
 (defun omnigent-diff--show-comments (buffer comments)
   "Add the new saved COMMENTS to BUFFER without changing patch text."
   (when (buffer-live-p buffer)
@@ -461,7 +547,14 @@ Pass LOUDLY to the default fontifier."
                            '(keymap mouse-face))
                           (buffer-string)))
                        (end (line-end-position))
-                       (overlay (make-overlay end end)))
+                       (start
+                        (or (omnigent-diff--line-position
+                             (alist-get 'path comment)
+                             (alist-get 'side anchor)
+                             (alist-get 'start_line anchor))
+                            pos))
+                       (overlay (make-overlay start end)))
+                  (overlay-put overlay 'review-comment comment)
                   (overlay-put
                    overlay 'after-string
                    (concat
