@@ -5387,23 +5387,52 @@ When MODE is nil, prompt with the modes for the current agent."
              row methods info callback))))))
    (make-hash-table :test 'equal)))
 
+(transient-define-prefix
+ omnigent--row-menu () "Choose an action for the current row."
+ ["Actions"
+  :class transient-column
+  :setup-children
+  (lambda (_)
+    (transient-parse-suffixes
+     'omnigent--row-menu (transient-scope)))])
+
 (defun omnigent--choose-row-action
     (row generation actions &optional head)
   "Choose from ACTIONS for ROW and GENERATION, pinning merges to HEAD."
   (unless actions
     (user-error "No actions for this row"))
-  (let ((choice (completing-read "Action: " actions nil t)))
-    (unless (and (= generation omnigent-transport--generation)
-                 (equal row (omnigent-session--row-key)))
-      (user-error "The selected row changed"))
-    (when-let* ((command (cdr (assoc choice actions))))
-      (cond
-       ((memq command '(:merge :enqueue :dequeue))
-        (omnigent--pr-merge row command head generation))
-       ((keywordp command)
-        (omnigent--pr-change row command generation))
-       (t
-        (call-interactively command))))))
+  (let ((buffer (current-buffer))
+        (index 0)
+        (key-format
+         (format "%%0%dd"
+                 (length (number-to-string (length actions))))))
+    (transient-setup
+     'omnigent--row-menu nil nil
+     :scope
+     (mapcar
+      (lambda (entry)
+        (let ((command (cdr entry)))
+          (list
+           (mapconcat
+            #'char-to-string (format key-format (cl-incf index))
+            " ")
+           (car entry)
+           (lambda ()
+             "Run the selected action if the row is still current."
+             (interactive)
+             (unless (and (eq buffer (current-buffer))
+                          (= generation
+                             omnigent-transport--generation)
+                          (equal row (omnigent-session--row-key)))
+               (user-error "The selected row changed"))
+             (cond
+              ((memq command '(:merge :enqueue :dequeue))
+               (omnigent--pr-merge row command head generation))
+              ((keywordp command)
+               (omnigent--pr-change row command generation))
+              (t
+               (call-interactively command)))))))
+      actions))))
 
 (defun omnigent--pr-merge-route (url head methods queue)
   "Select a supported merge action for URL and HEAD from METHODS and QUEUE."

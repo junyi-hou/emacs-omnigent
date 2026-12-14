@@ -143,11 +143,13 @@
           (omnigent-session-project-actions
            '(("Project" . end-of-line)))
           changed)
-      (cl-letf (((symbol-function 'completing-read)
-                 (lambda (_prompt choices &rest _)
+      (cl-letf (((symbol-function 'transient-setup)
+                 (lambda (prefix _layout _edit &rest args)
+                   (should (eq prefix 'omnigent--row-menu))
                    (when changed
                      (erase-buffer))
-                   (caar choices))))
+                   (call-interactively
+                    (nth 2 (car (plist-get args :scope)))))))
         (put-text-property 1 4 'omnigent-session-id "s")
         (goto-char 1)
         (omnigent-session-action-at-point)
