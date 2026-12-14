@@ -131,12 +131,12 @@ Nil leaves the conversation buffer undisplayed."
   :group 'omnigent)
 
 (defcustom omnigent-session-actions
-  '(("Move" . omnigent-session-move-session)
+  '(("Rename" . omnigent-rename-session)
     ("Delete" . omnigent-session-delete-at-point)
-    ("Archive" . omnigent-session-archive-at-point)
+    ("View workspace diff" . omnigent-workspace-diff)
     ("Link PR" . omnigent-session-link-pr)
-    ("Generate title" . omnigent-generate-session-title)
-    ("View workspace diff" . omnigent-workspace-diff))
+    ("Move" . omnigent-session-move-session)
+    ("Archive" . omnigent-session-archive-at-point))
   "Action labels and interactive commands for session rows."
   :type '(alist :key-type string :value-type function)
   :group 'omnigent)
@@ -151,10 +151,10 @@ Nil leaves the conversation buffer undisplayed."
 (defcustom omnigent-session-pr-actions
   '(("View PR diff" . omnigent-session-pull-request-diff)
     ("View commit diff" . omnigent-session-pr-commit-diff)
-    ("View diff between commit and HEAD"
+    ("Unlink PR" . omnigent-session-unlink-pr)
+    ("View stacked diff (commit to HEAD)"
      .
-     omnigent-session-pr-compare)
-    ("Unlink PR" . omnigent-session-unlink-pr))
+     omnigent-session-pr-compare))
   "PR action labels paired with interactive commands or built-in changes.
 The menu filters built-in changes by PR state and workspace permissions."
   :type

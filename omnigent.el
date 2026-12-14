@@ -5401,12 +5401,40 @@ When MODE is nil, prompt with the modes for the current agent."
   "Choose from ACTIONS for ROW and GENERATION, pinning merges to HEAD."
   (unless actions
     (user-error "No actions for this row"))
-  (let ((buffer (current-buffer))
-        (index 0)
-        ;; Reserve q for quitting the transient.
-        (letters "abcdefghijklmnoprstuvwxyz")
-        (width 1))
-    (while (> (length actions) (expt (length letters) width))
+  (let* ((buffer (current-buffer))
+         (used nil)
+         (keys
+          (mapcar
+           (lambda (entry)
+             (let ((key
+                    (pcase (cdr entry)
+                      ((or 'omnigent-session-rename-project
+                           'omnigent-rename-session)
+                       ?r)
+                      ((or 'omnigent-session-delete-project
+                           'omnigent-session-delete-at-point)
+                       ?k)
+                      ((or 'omnigent-workspace-diff
+                           'omnigent-session-pull-request-diff)
+                       ?d)
+                      ('omnigent-session-link-pr ?l)
+                      ('omnigent-session-move-session ?m)
+                      ('omnigent-session-archive-at-point ?a)
+                      ('omnigent-session-pr-commit-diff ?D)
+                      ('omnigent-session-unlink-pr ?u)
+                      ('omnigent-session-pr-compare ?s))))
+               (when (and key (not (memq key used)))
+                 (push key used)
+                 key)))
+           actions))
+         (index 0)
+         ;; Reserve q for quitting and keep custom keys prefix-free.
+         (letters
+          (seq-remove
+           (lambda (letter) (memq letter used))
+           "abcdefghijklmnoprstuvwxyz"))
+         (width 1))
+    (while (> (cl-count nil keys) (expt (length letters) width))
       (cl-incf width))
     (transient-setup
      'omnigent--row-menu nil nil
@@ -5414,14 +5442,19 @@ When MODE is nil, prompt with the modes for the current agent."
      (mapcar
       (lambda (entry)
         (let ((command (cdr entry))
+              (key (pop keys))
               (number index)
-              keys)
-          (cl-incf index)
-          (dotimes (_ width)
-            (push (aref letters (% number (length letters))) keys)
-            (setq number (/ number (length letters))))
+              fallback)
+          (unless key
+            (cl-incf index)
+            (dotimes (_ width)
+              (push
+               (aref letters (% number (length letters))) fallback)
+              (setq number (/ number (length letters)))))
           (list
-           (mapconcat #'char-to-string keys " ")
+           (if key
+               (char-to-string key)
+             (mapconcat #'char-to-string fallback " "))
            (car entry)
            (lambda ()
              "Run the selected action if the row is still current."
