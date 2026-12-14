@@ -4180,6 +4180,21 @@ in the echo area."
   (omnigent-conversation--begin-snapshot)
   (omnigent--conversation-connect))
 
+;;;###autoload
+(defun omnigent-refresh-all-connections ()
+  "Reconnect session updates and all open conversations.
+Refresh the session list and preserve conversation drafts."
+  (interactive)
+  (when omnigent-sessions-updates
+    (omnigent-transport-stop-session-updates
+     omnigent-sessions-updates)
+    (setq omnigent-sessions-updates nil))
+  (omnigent-sessions-start)
+  (dolist (entry omnigent-sessions--buffers)
+    (when (buffer-live-p (cdr entry))
+      (with-current-buffer (cdr entry)
+        (omnigent-conversation-reconnect)))))
+
 (defun omnigent-conversation-quote-response
     (start end &optional side-chat)
   "Append the selected agent response text from START to END as a quote.

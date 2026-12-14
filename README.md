@@ -298,6 +298,7 @@ client supports at most 500 open conversation buffers. See [conversation buffers
 |---|---|
 | `omnigent-start-server` | Start or reuse a local server and execution host, then connect. |
 | `omnigent-connect` | Select an existing local or remote server. |
+| `omnigent-refresh-all-connections` | Reconnect live session updates and all open conversations. Preserve conversation drafts. |
 | `omnigent-disconnect` | Close client connections and server-specific buffers. |
 
 Set `omnigent-auth-token-function` to supply a bearer token, such as a
