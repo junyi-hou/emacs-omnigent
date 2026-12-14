@@ -39,8 +39,9 @@
 (ert-deftest omnigent-session-pr-state-permissions ()
   "Limit PR changes to advertised methods, the matching URL and the owner."
   (let ((info
-         (copy-tree '((provider . "github")
-           (pr (url . "url") (state . "OPEN") (is_draft . t)))))
+         (copy-tree
+          '((provider . "github")
+            (pr (url . "url") (state . "OPEN") (is_draft . t)))))
         (methods ["SetPullRequestDraft" "SetPullRequestState"]))
     (should
      (equal
@@ -60,6 +61,60 @@
      (equal (omnigent--pr-changes "url" methods info) '(:reopen)))
     (setf (alist-get 'state (alist-get 'pr info)) "MERGED")
     (should-not (omnigent--pr-changes "url" methods info))))
+
+(ert-deftest omnigent-session-pr-merge-route ()
+  "Never infer direct merge from missing, stale or ambiguous queue data."
+  (let ((methods
+         ["EnqueuePullRequest"
+          "DequeuePullRequest"
+          "GetMergeOptions"
+          "MergePullRequest"])
+        (queue
+         (list
+          '(pr_url . "url")
+          '(head_sha . "sha")
+          '(queued . :json-false))))
+    (should-not (omnigent--pr-merge-route "url" "sha" methods queue))
+    (push '(enabled . :json-false) queue)
+    (should
+     (eq (omnigent--pr-merge-route "url" "sha" methods queue) :merge))
+    (should-not (omnigent--pr-merge-route "url" "new" methods queue))
+    (should-not
+     (omnigent--pr-merge-route
+      "url" "sha" ["MergePullRequest"] queue))
+    (push '(enabled . t) queue)
+    (should
+     (eq
+      (omnigent--pr-merge-route "url" "sha" methods queue)
+      :enqueue))
+    (push '(queued . t) queue)
+    (should
+     (eq
+      (omnigent--pr-merge-route "url" "sha" methods queue)
+      :dequeue))))
+
+(ert-deftest omnigent-session-pr-merge-pins-head ()
+  "Send only an offered merge method with the confirmed PR head."
+  (let (sent)
+    (cl-letf (((symbol-function 'omnigent--pr-read)
+               (lambda (_row method callback)
+                 (should (equal method "GetMergeOptions"))
+                 (funcall callback '((methods . ["squash"])))))
+              ((symbol-function 'completing-read)
+               (lambda (&rest _) "squash"))
+              ((symbol-function 'yes-or-no-p) (lambda (_) t))
+              ((symbol-function 'omnigent--pr-write)
+               (lambda (_row method fields)
+                 (setq sent (cons method fields)))))
+      (omnigent--pr-merge
+       '("s" . "url")
+       :merge "sha" omnigent-transport--generation)
+      (should
+       (equal
+        sent
+        '("MergePullRequest"
+          (mergeMethod . "squash")
+          (expectedHeadOid . "sha")))))))
 
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."

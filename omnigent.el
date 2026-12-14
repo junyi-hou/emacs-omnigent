@@ -5321,6 +5321,17 @@ When MODE is nil, prompt with the modes for the current agent."
        (message "%s. Checking PR state"
                 (omnigent-transport-error-message
                  method status body)))
+     (when (member
+            method '("EnqueuePullRequest" "DequeuePullRequest"))
+       (omnigent--pr-read
+        row "GetMergeQueue"
+        (lambda (queue)
+          (message "Merge queue for %s: %s"
+                   (cdr row)
+                   (pcase (alist-get 'queued queue)
+                     ('t "queued")
+                     (:json-false "not queued")
+                     (_ "unknown"))))))
      (omnigent--pr-read
       row "GetPullRequest"
       (lambda (info)
@@ -5372,13 +5383,13 @@ When MODE is nil, prompt with the modes for the current agent."
          (omnigent--pr-read
           row "GetPullRequest"
           (lambda (info)
-            (funcall callback
-                     (omnigent--pr-changes
-                      (cdr row) methods info)))))))
+            (omnigent--pr-merge-actions
+             row methods info callback))))))
    (make-hash-table :test 'equal)))
 
-(defun omnigent--choose-row-action (row generation actions)
-  "Choose from ACTIONS while ROW and server GENERATION remain current."
+(defun omnigent--choose-row-action
+    (row generation actions &optional head)
+  "Choose from ACTIONS for ROW and GENERATION, pinning merges to HEAD."
   (unless actions
     (user-error "No actions for this row"))
   (let ((choice (completing-read "Action: " actions nil t)))
@@ -5386,9 +5397,101 @@ When MODE is nil, prompt with the modes for the current agent."
                  (equal row (omnigent-session--row-key)))
       (user-error "The selected row changed"))
     (when-let* ((command (cdr (assoc choice actions))))
-      (if (keywordp command)
-          (omnigent--pr-change row command generation)
-        (call-interactively command)))))
+      (cond
+       ((memq command '(:merge :enqueue :dequeue))
+        (omnigent--pr-merge row command head generation))
+       ((keywordp command)
+        (omnigent--pr-change row command generation))
+       (t
+        (call-interactively command))))))
+
+(defun omnigent--pr-merge-route (url head methods queue)
+  "Select a supported merge action for URL and HEAD from METHODS and QUEUE."
+  (when (and (stringp head)
+             (not (string-empty-p head))
+             (equal head (alist-get 'head_sha queue))
+             (equal url (alist-get 'pr_url queue)))
+    (pcase (cons (alist-get 'enabled queue) (alist-get 'queued queue))
+      (`(t . t)
+       (and (seq-contains-p methods "DequeuePullRequest") :dequeue))
+      (`(t . :json-false)
+       (and (seq-contains-p methods "EnqueuePullRequest") :enqueue))
+      (`(:json-false . :json-false)
+       (and (seq-contains-p methods "GetMergeOptions")
+            (seq-contains-p methods "MergePullRequest")
+            :merge)))))
+
+(defun omnigent--pr-merge (row action head generation)
+  "Confirm merge or queue ACTION for ROW at HEAD on server GENERATION."
+  (let ((url (cdr row)))
+    (if (eq action :merge)
+        (omnigent--pr-read
+         row "GetMergeOptions"
+         (lambda (options)
+           (let ((methods
+                  (seq-filter
+                   (lambda (method)
+                     (member method '("merge" "squash" "rebase")))
+                   (alist-get 'methods options))))
+             (if (null methods)
+                 (message "No merge methods available for %s" url)
+               (let ((method
+                      (completing-read "Merge method: " methods
+                                       nil
+                                       t)))
+                 (when (and (member method methods)
+                            (yes-or-no-p
+                             (format "Merge %s at %s with %s? "
+                                     url head method))
+                            (= generation
+                               omnigent-transport--generation))
+                   (omnigent--pr-write
+                    row "MergePullRequest"
+                    `((mergeMethod . ,method)
+                      (expectedHeadOid . ,head)))))))))
+      (let ((enqueue (eq action :enqueue)))
+        (when (and (yes-or-no-p
+                    (format
+                     (if enqueue
+                         "Add %s at %s to the merge queue? "
+                       "Remove %s at %s from the merge queue? ")
+                     url head))
+                   (= generation omnigent-transport--generation))
+          (omnigent--pr-write
+           row
+           (if enqueue
+               "EnqueuePullRequest"
+             "DequeuePullRequest")
+           (when enqueue
+             `((expectedHeadOid . ,head)))))))))
+
+(defun omnigent--pr-merge-actions (row methods info callback)
+  "Add a queue or merge action to changes for ROW from METHODS and INFO.
+Pass available changes and the head commit to CALLBACK."
+  (let* ((changes (omnigent--pr-changes (cdr row) methods info))
+         (pr (alist-get 'pr info))
+         (head (alist-get 'head_sha pr)))
+    (if (not
+         (and (equal (alist-get 'provider info) "github")
+              (not (eq (alist-get 'owner_only_changes info) t))
+              (eq
+               (alist-get 'merging (alist-get 'capabilities info)) t)
+              (equal (cdr row) (alist-get 'url pr))
+              (equal (upcase (or (alist-get 'state pr) "")) "OPEN")
+              (eq (alist-get 'is_draft pr) :json-false)
+              (seq-contains-p methods "GetMergeQueue")))
+        (funcall callback changes)
+      (omnigent--pr-read
+       row "GetMergeQueue"
+       (lambda (queue)
+         (let ((action
+                (omnigent--pr-merge-route
+                 (cdr row) head methods queue)))
+           (funcall callback
+                    (if action
+                        (cons action changes)
+                      changes)
+                    head)))))))
 
 (defun omnigent-session-pr-commit-diff ()
   "Show a selected commit from the PR at point."
@@ -5421,7 +5524,7 @@ When MODE is nil, prompt with the modes for the current agent."
         (message "Checking PR actions...")
         (omnigent--pr-menu
          row
-         (lambda (allowed)
+         (lambda (allowed &optional head)
            (when (and (eq buffer (window-buffer (selected-window)))
                       (= generation omnigent-transport--generation))
              (with-current-buffer buffer
@@ -5432,7 +5535,8 @@ When MODE is nil, prompt with the modes for the current agent."
                    (lambda (entry)
                      (or (not (keywordp (cdr entry)))
                          (memq (cdr entry) allowed)))
-                   actions)))))))))))
+                   actions)
+                  head))))))))))
 
 (defun omnigent-session-open-at-point ()
   "Open the session or linked PR at point."
