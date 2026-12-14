@@ -56,57 +56,45 @@
           (when (buffer-live-p omnigent-diff--popup)
             (kill-buffer omnigent-diff--popup)))))))
 
+(defmacro omnigent-diff-test--with-posframe (&rest body)
+  "Run BODY with a draft buffer and no graphical frame."
+  (declare (indent 0))
+  `(cl-letf (((symbol-function 'omnigent-diff--preview-available-p)
+              (lambda () t))
+             ((symbol-function 'posframe-show)
+              (lambda (_buffer &rest args)
+                (should (plist-get args :accept-focus))
+                (should (> (plist-get args :border-width) 0))
+                (selected-frame)))
+             ((symbol-function 'select-frame-set-input-focus) #'ignore)
+             ((symbol-function 'posframe-delete) #'kill-buffer))
+     ,@body))
+
 (ert-deftest omnigent-diff-review-draft-display ()
-  "Show draft boundaries, Markdown, and the active source range."
+  "Highlight the source range until the user discards the draft."
   (with-temp-buffer
-    (let ((patch
-           (concat
-            "--- a/demo\n+++ b/demo\n"
-            "@@ -2 +4,2 @@\n-old\n+first\n+second\n")))
-      (insert patch)
-      (omnigent-diff-mode)
-      (with-silent-modifications
-        (omnigent-diff--index-lines))
+    (insert
+     "--- a/demo\n+++ b/demo\n@@ -2 +4,2 @@\n-old\n+first\n+second\n")
+    (omnigent-diff-mode)
+    (with-silent-modifications
+      (omnigent-diff--index-lines))
+    (omnigent-diff-test--with-posframe
       (omnigent-diff--edit-comment
        "demo" '((side . "RIGHT") (start_line . 4) (line . 5)))
       (let* ((editor omnigent-diff--editor)
-             (lines (overlay-get editor 'review-lines))
-             (start (overlay-start editor)))
-        (should
-         (string-match-p
-          (regexp-quote "demo:4-5 (new)")
-          (overlay-get editor 'before-string)))
-        (should
-         (string-match-p
-          "End review draft" (overlay-get editor 'after-string)))
-        (should
-         (= (overlay-start lines)
-            (omnigent-diff--line-position "demo" "RIGHT" 4)))
-        (should (= (overlay-end lines) start))
-        (should (eq (overlay-get lines 'face) 'region))
-        (insert "**Bold**")
-        (font-lock-ensure start (point))
-        (should
-         (memq
-          'markdown-bold-face
-          (ensure-list (get-text-property (+ start 2) 'face))))
-        (should-not (get-text-property start 'invisible))
-        (goto-char (overlay-start lines))
-        (run-hooks 'post-command-hook)
-        (should-not (overlay-get lines 'face))
-        (goto-char (overlay-end editor))
-        (run-hooks 'post-command-hook)
-        (should (eq (overlay-get lines 'face) 'region))
-        (omnigent-diff--close-editor)
-        (should-not (overlay-buffer lines))
-        (should
-         (equal
-          (buffer-substring-no-properties
-           (point-min) (point-max))
-          patch))))))
+             (draft (overlay-get editor 'draft)))
+        (should (= (overlay-start editor)
+                   (omnigent-diff--line-position "demo" "RIGHT" 4)))
+        (should (= (overlay-end editor) (line-end-position)))
+        (should (eq (overlay-get editor 'face) 'highlight))
+        (with-current-buffer draft
+          (call-interactively #'omnigent-diff-cancel-comment))
+        (should-not (buffer-live-p draft))
+        (should-not (overlay-buffer editor))
+        (should-not omnigent-diff--editor)))))
 
-(ert-deftest omnigent-diff-review-saves-inline-markdown ()
-  "Save a comment in the diff buffer and preserve the original patch."
+(ert-deftest omnigent-diff-review-saves-markdown ()
+  "Save a posframe comment and preserve the original patch."
   (let ((revision '("https://example.org/pr/1" "base" "head"))
         (patch
          (concat
@@ -153,14 +141,12 @@
                              (body . ,body)
                              (anchor_metadata . ,anchor)))
                      (funcall callback saved nil))))
-          (call-interactively #'omnigent-diff-add-comment)
-          (insert "**First paragraph.**\n\nSecond paragraph.")
-          (should-error
-           (save-excursion
-             (goto-char old)
-             (insert "x"))
-           :type 'text-read-only)
-          (call-interactively #'omnigent-diff-add-comment))
+          (omnigent-diff-test--with-posframe
+            (call-interactively #'omnigent-diff-add-comment)
+            (should buffer-read-only)
+            (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
+              (insert "**First paragraph.**\n\nSecond paragraph.")
+              (call-interactively #'omnigent-diff-add-comment))))
         (should (= (length (window-list)) window-count))
         (should
          (equal
@@ -223,9 +209,11 @@
                      (should (equal data '((body . "old text"))))
                      (setf (alist-get 'body comment) "old text"))
                    (funcall callback 200 comment))))
-        (omnigent-diff-edit-comment)
-        (insert " text")
-        (omnigent-diff--submit-comment)
+        (omnigent-diff-test--with-posframe
+          (omnigent-diff-edit-comment)
+          (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
+            (insert " text")
+            (omnigent-diff--submit-comment)))
         (goto-char first)
         (omnigent-diff-delete-comment)
         (should (equal methods '("DELETE" "PATCH")))

@@ -6560,8 +6560,7 @@ compare a selected commit to the PR head."
               (alist-get 'path comment)
               (alist-get 'anchor_metadata comment))
              (overlay-put omnigent-diff--editor 'original overlay)
-             (with-current-buffer (or (overlay-get omnigent-diff--editor 'draft)
-                                      source)
+             (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
                (insert (alist-get 'body comment))))))))))
 
 (defun omnigent-diff-delete-comment ()
