@@ -3432,3 +3432,74 @@
               (should-not
                (alist-get
                 'workspace (cdr omnigent--create-draft))))))))))
+
+(ert-deftest omnigent-sessions-host-disk-labels ()
+  "Show warnings inline without changing the selected host ID."
+  (let (selected)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should
+                  (equal
+                   choices
+                   '(("A [Low disk space]" . "a")
+                     ("B [Disk almost full]" . "b")
+                     ("C" . "c")
+                     ("D" . "d"))))
+                 (caar choices)))
+              ((symbol-function 'display-warning)
+               (lambda (&rest _) (ert-fail "Unexpected popup"))))
+      (omnigent-sessions--select-host
+       omnigent-transport--generation
+       (lambda (id) (setq selected id))
+       nil
+       200
+       '((hosts
+          .
+          [((host_id . "a")
+            (name . "A") (status . "online")
+            (disk_status . ((level . "low"))))
+           ((host_id . "b")
+            (name . "B")
+            (status . "online")
+            (disk_status . ((level . "critical"))))
+           ((host_id . "c") (name . "C") (status . "online"))
+           ((host_id . "d")
+            (name . "D")
+            (status . "online")
+            (disk_status . ((level . "normal"))))]))
+       nil
+       nil
+       t)
+      (should (equal selected "a")))))
+
+(ert-deftest omnigent-sessions-auto-host-disk-warning ()
+  "Report low space after workspace selection succeeds, never on cancellation."
+  (let (events
+        finish)
+    (cl-letf (((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) events)))
+              ((symbol-function
+                'omnigent-sessions--workspace-directories)
+               (lambda (_host _path callback)
+                 (funcall callback 200 nil)))
+              ((symbol-function 'omnigent-sessions--select-workspace)
+               (lambda (_gen _id _label callback &rest _)
+                 (setq finish callback))))
+      (omnigent-sessions--select-host
+       omnigent-transport--generation
+       (lambda (target) (push target events))
+       nil
+       200
+       '((hosts
+          .
+          [((host_id . "a")
+            (name . "A") (status . "online")
+            (disk_status . ((level . "low"))))])))
+      (should (equal events '("Reading workspaces on A...")))
+      (setq events nil)
+      (funcall finish nil)
+      (should (equal events '(nil)))
+      (funcall finish '("a" . "/repo"))
+      (should
+       (equal events '("Low disk space on A" ("a" . "/repo") nil))))))
