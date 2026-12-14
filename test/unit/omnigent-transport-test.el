@@ -965,6 +965,30 @@ Call the user's token function separately for each request."
       (when (buffer-live-p conversation)
         (kill-buffer conversation)))))
 
+(ert-deftest omnigent-transport-reset-closes-pending-http-request ()
+  "Close a pending HTTP process before Emacs checks for live processes."
+  (let* ((omnigent-server-url "https://example.test")
+         (omnigent-transport--generation 0)
+         (omnigent-transport--requests nil)
+         (omnigent-transport--streams nil)
+         (omnigent-transport--updates nil)
+         (buffer (generate-new-buffer " *omnigent-test-http*"))
+         (process
+          (make-pipe-process
+           :name "omnigent-test-http"
+           :buffer buffer)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'url-retrieve)
+                   (lambda (&rest _) buffer)))
+          (omnigent-transport--send-request
+           "GET" "/" #'ignore nil nil 0)
+          (omnigent-transport-reset)
+          (should-not (process-live-p process))
+          (should-not (buffer-live-p buffer)))
+      (delete-process process)
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer)))))
+
 (ert-deftest omnigent-transport-reset-invalidates-old-work ()
   "Stop registered connections and ignore callbacks from the old server."
   (let* ((omnigent-transport--generation 0)

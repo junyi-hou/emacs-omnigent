@@ -30,9 +30,23 @@
 (defvar omnigent-transport--updates nil
   "Session update connections associated with the current server.")
 
+(defvar omnigent-transport--logins (make-hash-table :test #'equal)
+  "Callbacks waiting for password login by server origin.")
+
+(defvar omnigent-transport--requests nil
+  "Response buffers for pending HTTP requests.")
+
 (defun omnigent-transport-reset ()
   "Stop connections and invalidate requests for the current server."
   (cl-incf omnigent-transport--generation)
+  (clrhash omnigent-transport--logins)
+  (dolist (buffer omnigent-transport--requests)
+    (when (buffer-live-p buffer)
+      (when-let* ((process (get-buffer-process buffer)))
+        (delete-process process))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer))))
+  (setq omnigent-transport--requests nil)
   (mapc
    #'omnigent-transport-stop-session-stream
    omnigent-transport--streams)
@@ -98,9 +112,6 @@
 (defvar omnigent-transport--login-tokens
   (make-hash-table :test #'equal)
   "Password login tokens by server origin.")
-
-(defvar omnigent-transport--logins (make-hash-table :test #'equal)
-  "Callbacks waiting for password login by server origin.")
 
 (defun omnigent-transport--origin ()
   "Return the scheme, host, and effective port of the server."
@@ -177,7 +188,7 @@
                           origin token)))
                      `((username . ,username) (password . ,password))
                      nil
-                     nil))
+                     generation))
                   (setq started t))))
           (quit
            (message "Omnigent login canceled"))
@@ -292,6 +303,8 @@ Preserve Connect JSON stream frames as bytes.  Return nil for an empty body."
   "Call CALLBACK with STATUS and the response for current GENERATION.
 Use the HTTP status when available, and always kill the response buffer."
   (let ((response-buffer (current-buffer)))
+    (setq omnigent-transport--requests
+          (delq response-buffer omnigent-transport--requests))
     (unwind-protect
         (let ((http-status
                (and (boundp 'url-http-response-status)
@@ -337,9 +350,15 @@ Use the HTTP status when available, and always kill the response buffer."
            (if (stringp data)
                data
              (encode-coding-string (json-encode data) 'utf-8)))))
-    (url-retrieve
-     (omnigent-transport--url path) #'omnigent-transport--url-callback
-     (list callback generation) t t)))
+    (let ((buffer
+           (url-retrieve (omnigent-transport--url path)
+                         #'omnigent-transport--url-callback
+                         (list callback generation)
+                         t
+                         t)))
+      (when (buffer-live-p buffer)
+        (push buffer omnigent-transport--requests))
+      buffer)))
 
 (cl-defun
  omnigent-transport--request
