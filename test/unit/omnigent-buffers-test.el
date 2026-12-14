@@ -1033,6 +1033,68 @@
           (omnigent-delete)
           (should (equal deleted "target")))))))
 
+(ert-deftest omnigent-session-cleanup-stale-state ()
+  "Confirm stale session cleanup once, including from the session list."
+  (dolist (state '(disconnected loading failed action_required))
+    (with-temp-buffer
+      (setq
+       major-mode 'omnigent-conversation-mode
+       omnigent-conversation-session-id "target"
+       omnigent-conversation--connected (not (eq state 'disconnected))
+       omnigent-conversation--loading (eq state 'loading)
+       omnigent-conversation--sandbox-status `((stage . ,(symbol-name state))))
+      (let ((omnigent-sessions--buffers
+             (list (cons "target" (current-buffer))))
+            (omnigent-sessions
+             '(((id . "target") (title . "Target"))))
+            (stale (memq state '(disconnected loading)))
+            prompts
+            archived
+            deleted
+            confirm)
+        (cl-letf (((symbol-function 'y-or-n-p)
+                   (lambda (prompt)
+                     (push prompt prompts)
+                     confirm))
+                  ((symbol-function 'omnigent-sessions-toggle-archive)
+                   (lambda (id _callback &optional _record)
+                     (setq archived id)))
+                  ((symbol-function 'omnigent-sessions-delete)
+                   (lambda (id _callback) (setq deleted id))))
+          (when stale
+            (with-temp-buffer
+              (setq major-mode 'omnigent-session-mode)
+              (insert
+               (propertize "Target" 'omnigent-session-id "target"))
+              (goto-char (point-min))
+              (omnigent-archive)
+              (omnigent-delete))
+            (should-not archived)
+            (should-not deleted)
+            (should (= 2 (length prompts))))
+          (setq
+           confirm t
+           prompts nil)
+          (omnigent-archive)
+          (omnigent-delete)
+          (should (equal archived "target"))
+          (should (equal deleted "target"))
+          (should
+           (= (length prompts)
+              (if stale
+                  2
+                1)))
+          (should
+           (string-match-p
+            "Permanently delete session Target" (car prompts)))
+          (dolist (prompt prompts)
+            (should
+             (eq
+              (not
+               (string-match-p
+                "still be running or have unread messages" prompt))
+              (not stale)))))))))
+
 (ert-deftest omnigent-conversation-user-permission ()
   "Keep drafts editable while enforcing session write permissions."
   (omnigent-conversation-test--buffer
