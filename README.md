@@ -159,6 +159,11 @@ On a session row, press `x` and select Link PR. Enter a PR URL or a branch
 name. For a branch, select a PR from the results. To remove a link, press
 `x` on its PR row and select Unlink PR. The PR stays open.
 
+On a linked GitHub PR, `x` checks workspace permissions and PR state before
+offering Close, Reopen, Mark as draft, or Ready for review. Confirm the PR
+URL before the client sends the change. The client reads the PR again
+after a write and never retries automatically.
+
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
 Run `omnigent-sessions-create-from-file` from a file buffer to create a session

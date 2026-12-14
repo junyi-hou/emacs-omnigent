@@ -5281,6 +5281,115 @@ When MODE is nil, prompt with the modes for the current agent."
                (= generation omnigent-transport--generation))
       (omnigent--change-pr-link (car resource) (cdr resource) nil))))
 
+(defun omnigent--pr-changes (url methods info)
+  "Return changes allowed for URL by workspace METHODS and PR INFO."
+  (let ((pr (alist-get 'pr info)))
+    (when (and (equal url (alist-get 'url pr))
+               (equal (alist-get 'provider info) "github")
+               (not (eq (alist-get 'owner_only_changes info) t)))
+      (pcase (upcase (or (alist-get 'state pr) ""))
+        ("CLOSED"
+         (when (seq-contains-p methods "SetPullRequestState")
+           '(:reopen)))
+        ("OPEN"
+         (delq
+          nil
+          (list
+           (and (seq-contains-p methods "SetPullRequestState") :close)
+           (when (seq-contains-p methods "SetPullRequestDraft")
+             (pcase (alist-get 'is_draft pr)
+               ('t :ready)
+               (:json-false :draft))))))))))
+
+(defun omnigent--pr-read (row method callback)
+  "Read workspace METHOD for PR ROW and pass its payload or nil to CALLBACK."
+  (omnigent-transport--request
+   (car row) "POST" (omnigent-workspace--rpc-path (car row) method)
+   (lambda (status body)
+     (funcall callback
+              (and (omnigent-transport-success-p status)
+                   (listp body)
+                   (alist-get 'payload body))))
+   `((prUrl . ,(cdr row)))))
+
+(defun omnigent--pr-write (row method fields)
+  "Send METHOD with FIELDS for PR ROW once and read back its state."
+  (omnigent-transport--request
+   (car row) "POST" (omnigent-workspace--rpc-path (car row) method)
+   (lambda (status body)
+     (unless (omnigent-transport-success-p status)
+       (message "%s. Checking PR state"
+                (omnigent-transport-error-message
+                 method status body)))
+     (omnigent--pr-read
+      row "GetPullRequest"
+      (lambda (info)
+        (unless info
+          (message "Could not verify PR state for %s" (cdr row)))
+        (omnigent--refresh-pr-links (car row)))))
+   (cons (cons 'prUrl (cdr row)) fields)))
+
+(defun omnigent--pr-change (row action generation)
+  "Confirm ACTION on PR ROW before sending it on server GENERATION."
+  (when (and (y-or-n-p
+              (format "%s %s? "
+                      (pcase action
+                        (:close "Close")
+                        (:reopen "Reopen")
+                        (:draft "Convert to draft")
+                        (:ready "Mark ready for review"))
+                      (cdr row)))
+             (= generation omnigent-transport--generation))
+    (if (memq action '(:close :reopen))
+        (omnigent--pr-write
+         row "SetPullRequestState"
+         `((state
+            .
+            ,(if (eq action :close)
+                 "closed"
+               "open"))))
+      (omnigent--pr-write
+       row "SetPullRequestDraft"
+       `((draft
+          .
+          ,(if (eq action :draft)
+               t
+             :json-false)))))))
+
+(defun omnigent--pr-menu (row callback)
+  "Read available changes for PR ROW before calling CALLBACK."
+  (omnigent-transport--request
+   (car row)
+   "POST"
+   (omnigent-workspace--rpc-path (car row) "GetCapabilities")
+   (lambda (status body)
+     (let ((methods
+            (and (omnigent-transport-success-p status)
+                 (listp body)
+                 (alist-get 'capabilities body))))
+       (if (not (seq-contains-p methods "GetPullRequest"))
+           (funcall callback nil)
+         (omnigent--pr-read
+          row "GetPullRequest"
+          (lambda (info)
+            (funcall callback
+                     (omnigent--pr-changes
+                      (cdr row) methods info)))))))
+   (make-hash-table :test 'equal)))
+
+(defun omnigent--choose-row-action (row generation actions)
+  "Choose from ACTIONS while ROW and server GENERATION remain current."
+  (unless actions
+    (user-error "No actions for this row"))
+  (let ((choice (completing-read "Action: " actions nil t)))
+    (unless (and (= generation omnigent-transport--generation)
+                 (equal row (omnigent-session--row-key)))
+      (user-error "The selected row changed"))
+    (when-let* ((command (cdr (assoc choice actions))))
+      (if (keywordp command)
+          (omnigent--pr-change row command generation)
+        (call-interactively command)))))
+
 (defun omnigent-session-pr-commit-diff ()
   "Show a selected commit from the PR at point."
   (interactive)
@@ -5304,14 +5413,26 @@ When MODE is nil, prompt with the modes for the current agent."
                   omnigent-session-project-actions))
             ('nil nil)
             (_ omnigent-session-pr-actions))))
-    (unless actions
-      (user-error "No actions for this row"))
-    (let ((choice (completing-read "Action: " actions nil t)))
-      (unless (and (= generation omnigent-transport--generation)
-                   (equal row (omnigent-session--row-key)))
-        (user-error "The selected row changed"))
-      (when-let* ((command (cdr (assoc choice actions))))
-        (call-interactively command)))))
+    (if (not
+         (and (stringp (car row))
+              (seq-some (lambda (a) (keywordp (cdr a))) actions)))
+        (omnigent--choose-row-action row generation actions)
+      (let ((buffer (current-buffer)))
+        (message "Checking PR actions...")
+        (omnigent--pr-menu
+         row
+         (lambda (allowed)
+           (when (and (eq buffer (window-buffer (selected-window)))
+                      (= generation omnigent-transport--generation))
+             (with-current-buffer buffer
+               (when (equal row (omnigent-session--row-key))
+                 (omnigent--choose-row-action
+                  row generation
+                  (seq-filter
+                   (lambda (entry)
+                     (or (not (keywordp (cdr entry)))
+                         (memq (cdr entry) allowed)))
+                   actions)))))))))))
 
 (defun omnigent-session-open-at-point ()
   "Open the session or linked PR at point."

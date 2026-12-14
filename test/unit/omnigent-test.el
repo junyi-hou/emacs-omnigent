@@ -36,6 +36,31 @@
       (should (equal refreshed '("s" "s")))
       (should (= (length requests) 2)))))
 
+(ert-deftest omnigent-session-pr-state-permissions ()
+  "Limit PR changes to advertised methods, the matching URL and the owner."
+  (let ((info
+         (copy-tree '((provider . "github")
+           (pr (url . "url") (state . "OPEN") (is_draft . t)))))
+        (methods ["SetPullRequestDraft" "SetPullRequestState"]))
+    (should
+     (equal
+      (omnigent--pr-changes "url" methods info) '(:close :ready)))
+    (should
+     (equal
+      (omnigent--pr-changes
+       "url" ["SetPullRequestState"] info)
+      '(:close)))
+    (should-not (omnigent--pr-changes "other" methods info))
+    (should-not
+     (omnigent--pr-changes
+      "url" methods
+      (cons '(owner_only_changes . t) info)))
+    (setf (alist-get 'state (alist-get 'pr info)) "CLOSED")
+    (should
+     (equal (omnigent--pr-changes "url" methods info) '(:reopen)))
+    (setf (alist-get 'state (alist-get 'pr info)) "MERGED")
+    (should-not (omnigent--pr-changes "url" methods info))))
+
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
   (with-temp-buffer
