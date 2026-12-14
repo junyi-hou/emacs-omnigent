@@ -3571,7 +3571,11 @@ GROUPED displays reasoning text directly in its parent fold."
     (id key label type value choices required secret)
   "Insert ID's KEY field with LABEL, TYPE and VALUE.
 CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
-  (insert label ": ")
+  (insert
+   label
+   (if (equal type "single")
+       "\n"
+     ": "))
   (let* ((widget
           (if secret
               (widget-create
@@ -3584,9 +3588,10 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                  "Change secret (set)"))
             (apply #'widget-create
                    (if choices
-                       (if (equal type "multi")
-                           'checklist
-                         'menu-choice)
+                       (pcase type
+                         ("multi" 'checklist)
+                         ("single" 'radio-button-choice)
+                         (_ 'menu-choice))
                      'editable-field)
                    :request-id id
                    :field-name key
@@ -3689,14 +3694,24 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
         (unless (or input
                     (eq (alist-get 'isOther question) :json-false))
           (setq options
-                (append options '((editable-field :tag "Other" "")))))
+                (append
+                 options
+                 '((editable-field
+                    :tag "Other"
+                    :format
+                    "%t: %v"
+                    "")))))
         (unless (or input multi)
           (push '(const :tag "Unanswered" :unanswered) options))
         (omnigent-conversation--field
          id key (or (alist-get 'question question) key)
-         (if multi
-             "multi"
+         (cond
+          (input
            "string")
+          (multi
+           "multi")
+          (t
+           "single"))
          (gethash key draft
                   (if multi
                       []

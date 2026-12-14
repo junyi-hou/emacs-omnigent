@@ -2033,7 +2033,7 @@ ls -la
             [((id . "choice")
               (question . "Pick")
               (isOther . t)
-              (options . [((label . "One"))]))
+              (options . [((label . "One")) ((label . "Two"))]))
              ((id . "many")
               (question . "Several")
               (multiSelect . t)
@@ -2043,6 +2043,9 @@ ls -la
      (string-match-p
       "# Question\n\n> Codex needs input" (buffer-string)))
     (should (string-match-p "Submit" (buffer-string)))
+    (dolist (label '("One" "Two" "Other"))
+      (should (string-match-p label (buffer-string))))
+    (should (omnigent-conversation-elicitation-validate "q"))
     (dolist (entry '(("choice" . "Custom") ("many" . ("A" "B"))))
       (let ((field
              (cl-find

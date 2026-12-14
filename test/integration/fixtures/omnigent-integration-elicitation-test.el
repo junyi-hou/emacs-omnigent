@@ -253,22 +253,16 @@ Check that MIRROR also receives and clears the request, if supplied."
                            (notes
                             (omnigent-integration--elicitation-field
                              "notes")))
-                       (cl-letf
-                           (((symbol-function 'widget-choose)
-                             (lambda
-                               (&rest _)
-                               (nth 2 (widget-get branch :args)))))
-                         (widget-apply branch :action))
-                       (cl-letf
-                           (((symbol-function 'widget-choose)
-                             (lambda (&rest _)
-                               (car
-                                (last (widget-get notes :args))))))
-                         (widget-apply notes :action))
+                       (widget-apply
+                        (nth 2 (widget-get branch :buttons))
+                        :action)
+                       (widget-apply
+                        (car (last (widget-get notes :buttons)))
+                        :action)
                        (save-excursion
                          (goto-char
                           (widget-field-start
-                           (car (widget-get notes :children))))
+                           (car (last (widget-get notes :children)))))
                          (insert "Custom notes"))))
                    parent)))))
          (omnigent-disconnect))))))
