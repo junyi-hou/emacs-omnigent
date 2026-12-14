@@ -155,6 +155,10 @@ Customize `omnigent-session-actions`, `omnigent-session-project-actions`, and
 `omnigent-session-pr-actions` to change the actions for each row type. Each
 entry pairs a label with an interactive command that runs at point.
 
+On a session row, press `x` and select Link PR. Enter a PR URL or a branch
+name. For a branch, select a PR from the results. To remove a link, press
+`x` on its PR row and select Unlink PR. The PR stays open.
+
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
 Run `omnigent-sessions-create-from-file` from a file buffer to create a session

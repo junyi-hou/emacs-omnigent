@@ -5184,6 +5184,88 @@ When MODE is nil, prompt with the modes for the current agent."
    '(("type" . "interrupt"))
    #'omnigent-conversation--interrupted))
 
+(defun omnigent--refresh-pr-links (id)
+  "Replace any older list request for session ID after a PR change."
+  (remhash id omnigent-session--pull-requests-pending)
+  (omnigent-session--refresh-pull-requests id))
+
+(defun omnigent--change-pr-link (id url attach)
+  "Link URL to session ID when ATTACH is non-nil, otherwise unlink it."
+  (omnigent-transport--request
+   id
+   (if attach
+       "POST"
+     "DELETE")
+   (omnigent-transport--session-path
+    id
+    (if attach
+        "/resources/github/prs"
+      (concat "/pull-requests?url=" (url-hexify-string url))))
+   (lambda (status body)
+     (unless (omnigent-transport-success-p status)
+       (message "%s. Refreshing links"
+                (omnigent-transport-error-message
+                 "Change PR link" status body)))
+     (omnigent--refresh-pr-links id))
+   (when attach
+     `((url . ,url) (action . "attach")))))
+
+(defun omnigent-session-link-pr ()
+  "Link a PR by URL or workspace branch to the session at point."
+  (interactive)
+  (unless (eq (car (omnigent-session--row-key)) 'session)
+    (user-error "No session at point"))
+  (let* ((id (omnigent-session--session-id-at-point))
+         (generation omnigent-transport--generation)
+         (input (string-trim (read-string "PR URL or branch: "))))
+    (when (string-empty-p input)
+      (user-error "Enter a PR URL or branch"))
+    (unless (= generation omnigent-transport--generation)
+      (user-error "Server changed"))
+    (if (string-match-p "^https?://" input)
+        (omnigent--change-pr-link id input t)
+      (omnigent-transport--request
+       id
+       "POST"
+       (omnigent-workspace--rpc-path id "ListBranchPullRequests")
+       (lambda (status body)
+         (if (not (omnigent-transport-success-p status))
+             (message "%s"
+                      (omnigent-transport-error-message
+                       "Find PRs" status body))
+           (let ((urls
+                  (mapcar
+                   (lambda (pr) (alist-get 'url pr))
+                   (alist-get 'data (alist-get 'payload body)))))
+             (if (null urls)
+                 (message "No PRs for %s" input)
+               (let ((url
+                      (completing-read (format
+                                        "Link PR from %s to %s: "
+                                        input id)
+                                       urls
+                                       nil t)))
+                 (when (and (member url urls)
+                            (= generation
+                               omnigent-transport--generation))
+                   (omnigent--change-pr-link id url t)))))))
+       `((branch . ,input))))))
+
+(defun omnigent-session-unlink-pr ()
+  "Remove the PR link at point without closing the PR."
+  (interactive)
+  (let ((resource
+         (get-text-property
+          (line-beginning-position) 'omnigent-session-resource))
+        (generation omnigent-transport--generation))
+    (unless resource
+      (user-error "No PR at point"))
+    (when (and (y-or-n-p
+                (format "Unlink %s from this session? "
+                        (cdr resource)))
+               (= generation omnigent-transport--generation))
+      (omnigent--change-pr-link (car resource) (cdr resource) nil))))
+
 (defun omnigent-session-pr-commit-diff ()
   "Show a selected commit from the PR at point."
   (interactive)

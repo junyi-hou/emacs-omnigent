@@ -134,6 +134,7 @@ Nil leaves the conversation buffer undisplayed."
   '(("Rename" . omnigent-rename-session)
     ("Generate title" . omnigent-generate-session-title)
     ("Move" . omnigent-session-move-session)
+    ("Link PR" . omnigent-session-link-pr)
     ("Toggle archive" . omnigent-session-archive-at-point)
     ("Delete" . omnigent-session-delete-at-point))
   "Action labels and interactive commands for session rows."
@@ -151,6 +152,7 @@ Nil leaves the conversation buffer undisplayed."
   '(("Open in browser" . omnigent-session-open-at-point)
     ("View diff" . omnigent-session-pull-request-diff)
     ("View commit diff" . omnigent-session-pr-commit-diff)
+    ("Unlink PR" . omnigent-session-unlink-pr)
     ("Compare with PR head" . omnigent-session-pr-compare))
   "Action labels and interactive commands for linked PR rows."
   :type '(alist :key-type string :value-type function)
