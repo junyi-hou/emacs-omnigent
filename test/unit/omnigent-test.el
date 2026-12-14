@@ -130,32 +130,69 @@
               omnigent-workspace-diff
               omnigent-session-link-pr
               omnigent-session-move-session
-              omnigent-session-archive-at-point)
-             (,omnigent-session-pr-actions
-              ("d" "D" "u" "s")
-              omnigent-session-pull-request-diff
-              omnigent-session-pr-commit-diff
-              omnigent-session-unlink-pr
-              omnigent-session-pr-compare)))
+              omnigent-session-archive-at-point)))
     (should (equal (mapcar #'cdr (car case)) (cddr case)))
     (cl-letf (((symbol-function 'transient-setup)
                (lambda (_prefix _layout _edit &rest args)
                  (should
                   (equal
-                   (mapcar #'car (plist-get args :scope))
+                   (mapcar
+                    #'car (car (plist-get args :scope)))
                    (cadr case))))))
       (omnigent--choose-row-action nil nil (car case)))))
+
+(ert-deftest omnigent-session-pr-action-keys ()
+  "Offer fixed keys only for PR changes allowed by the workspace."
+  (should
+   (equal
+    (mapcar #'cdr omnigent-session-pr-actions)
+    '(omnigent-session-pull-request-diff
+      omnigent-session-pr-commit-diff
+      omnigent-session-unlink-pr
+      omnigent-session-pr-compare
+      :merge
+      :enqueue
+      :dequeue
+      :close
+      :reopen
+      :draft
+      :ready)))
+  (let ((row '("session" . "url")))
+    (cl-letf (((symbol-function 'omnigent-session--row-key)
+               (lambda () row)))
+      (dolist (case
+               '((nil)
+                 ((:merge :close :draft) "m" "c" "t")
+                 ((:enqueue :close :draft) "m" "c" "t")
+                 ((:dequeue :close :draft) "M" "c" "t")
+                 ((:close :ready) "c" "R")
+                 ((:reopen) "r")))
+        (let (columns)
+          (cl-letf (((symbol-function 'omnigent--pr-menu)
+                     (lambda (_row callback)
+                       (funcall callback (car case) "sha")))
+                    ((symbol-function 'transient-setup)
+                     (lambda (_prefix _layout _edit &rest args)
+                       (setq columns (plist-get args :scope)))))
+            (with-current-buffer (window-buffer (selected-window))
+              (omnigent-session-action-at-point)))
+          (should
+           (equal (mapcar #'car (car columns)) '("d" "D" "u" "s")))
+          (should
+           (equal (mapcar #'car (cdr columns)) (cdr case))))))))
 
 (ert-deftest omnigent-session-action-letter-keys ()
   "Keep keys unique and prefix-free for large custom menus."
   (cl-letf (((symbol-function 'transient-setup)
              (lambda (_prefix _layout _edit &rest args)
-               (let ((keys (mapcar #'car (plist-get args :scope))))
+               (let ((keys
+                      (mapcar #'car (car (plist-get args :scope)))))
                  (should (equal (car keys) "a a"))
                  (should (equal (car (last keys)) "b a"))
                  (should (= 26 (length (delete-dups keys))))))))
     (omnigent--choose-row-action
-     nil nil (make-list 26 '("Action" . ignore)))))
+     nil nil
+     (make-list 26 '("Action" . ignore)))))
 
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
@@ -170,11 +207,12 @@
       (cl-letf (((symbol-function 'transient-setup)
                  (lambda (prefix _layout _edit &rest args)
                    (should (eq prefix 'omnigent--row-menu))
-                   (should (equal (caar (plist-get args :scope)) "a"))
+                   (should
+                    (equal (caar (car (plist-get args :scope))) "a"))
                    (when changed
                      (erase-buffer))
                    (call-interactively
-                    (nth 2 (car (plist-get args :scope)))))))
+                    (nth 2 (car (car (plist-get args :scope))))))))
         (put-text-property 1 4 'omnigent-session-id "s")
         (goto-char 1)
         (omnigent-session-action-at-point)
