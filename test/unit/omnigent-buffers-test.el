@@ -2055,7 +2055,13 @@ ls -la
               (lambda (widget) (widget-get widget :field-name))
               :test #'equal)))
         (widget-value-set field (cdr entry))
-        (omnigent-conversation--field-notify field)))
+        (omnigent-conversation--field-notify field)
+        (dolist (property '(line-prefix wrap-prefix))
+          (should
+           (equal
+            (get-text-property
+             (widget-get field :from) property)
+            "   ")))))
     (should-not (omnigent-conversation-elicitation-validate "q"))
     (let (payload)
       (cl-letf (((symbol-function 'omnigent-transport--request)
