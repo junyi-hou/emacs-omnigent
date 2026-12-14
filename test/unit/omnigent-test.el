@@ -117,21 +117,34 @@
           (expectedHeadOid . "sha")))))))
 
 (ert-deftest omnigent-session-default-actions ()
-  "Check the default session and PR commands in menu order."
-  (should
-   (equal (mapcar #'cdr omnigent-session-actions)
-          '(omnigent-session-move-session
-            omnigent-session-delete-at-point
-            omnigent-session-archive-at-point
-            omnigent-session-link-pr
-            omnigent-generate-session-title
-            omnigent-workspace-diff)))
-  (should
-   (equal (mapcar #'cdr omnigent-session-pr-actions)
-          '(omnigent-session-pull-request-diff
-            omnigent-session-pr-commit-diff
-            omnigent-session-pr-compare
-            omnigent-session-unlink-pr))))
+  "Check the default row commands and their Transient keys."
+  (dolist (case
+           `((,omnigent-session-project-actions
+              ("r" "k")
+              omnigent-session-rename-project
+              omnigent-session-delete-project)
+             (,omnigent-session-actions
+              ("r" "k" "d" "l" "m" "a")
+              omnigent-rename-session
+              omnigent-session-delete-at-point
+              omnigent-workspace-diff
+              omnigent-session-link-pr
+              omnigent-session-move-session
+              omnigent-session-archive-at-point)
+             (,omnigent-session-pr-actions
+              ("d" "D" "u" "s")
+              omnigent-session-pull-request-diff
+              omnigent-session-pr-commit-diff
+              omnigent-session-unlink-pr
+              omnigent-session-pr-compare)))
+    (should (equal (mapcar #'cdr (car case)) (cddr case)))
+    (cl-letf (((symbol-function 'transient-setup)
+               (lambda (_prefix _layout _edit &rest args)
+                 (should
+                  (equal
+                   (mapcar #'car (plist-get args :scope))
+                   (cadr case))))))
+      (omnigent--choose-row-action nil nil (car case)))))
 
 (ert-deftest omnigent-session-action-letter-keys ()
   "Keep keys unique and prefix-free for large custom menus."
