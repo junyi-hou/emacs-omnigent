@@ -2503,7 +2503,7 @@
 (ert-deftest
     omnigent-conversation-keeps-response-heading-across-blocks
     ()
-  "Keep one assistant heading per response without reordering its blocks."
+  "Repeat the assistant heading after user input within the same response."
   (with-temp-buffer
     (cl-letf (((symbol-function
                 'omnigent-transport-start-session-stream)
@@ -2533,7 +2533,7 @@
                ((id . "next")
                 (type . "message")
                 (role . "assistant")
-                (response_id . "r2")
+                (response_id . "r1")
                 (content . "Next"))
                ((id . "legacy")
                 (type . "message")

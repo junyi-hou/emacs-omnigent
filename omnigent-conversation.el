@@ -2129,6 +2129,12 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
            text))))
     (insert "\n\n")))
 
+(defun omnigent-conversation--sub-agent-p (item)
+  "Return non-nil if ITEM contains a hidden sub-agent notice."
+  (string-prefix-p
+   "[System: sub-agent"
+   (string-trim (omnigent-conversation--text item))))
+
 (defun omnigent-conversation--item
     (id item outputs &optional continuations omit-heading grouped)
   "Render transcript ITEM with ID and tool OUTPUTS indexed by call ID.
@@ -2143,8 +2149,7 @@ GROUPED displays reasoning text directly in its parent fold."
       ((guard
         (and (equal type "message")
              (equal (alist-get 'role item) "user")
-             (string-prefix-p
-              "[System: sub-agent" (string-trim text))))
+             (omnigent-conversation--sub-agent-p item)))
        nil)
       ("reasoning" (if grouped
            (insert
@@ -2776,7 +2781,7 @@ GROUPED displays reasoning text directly in its parent fold."
            (inhibit-read-only t)
            (buffer-undo-list t)
            (outputs (make-hash-table :test 'equal))
-           (response-starts (make-hash-table :test 'equal))
+           (headed-responses (make-hash-table :test 'equal))
            (continuations (make-hash-table :test 'equal))
            (displayed (make-hash-table :test 'equal))
            (activity-groups (make-hash-table :test 'equal))
@@ -2844,9 +2849,6 @@ GROUPED displays reasoning text directly in its parent fold."
             (if (and message-key
                      (equal message-key previous-message-key))
                 (push item (gethash previous-id continuations))
-              (when (and message-key
-                         (not (gethash response-id response-starts)))
-                (puthash response-id id response-starts))
               (puthash id t displayed)
               (push id display-order))
             (setq previous-message-key message-key)))))
@@ -2913,12 +2915,18 @@ GROUPED displays reasoning text directly in its parent fold."
                       id (car (gethash parent activity-groups)))))
                (response-id (alist-get 'response_id item))
                (omit-heading
-                (and response-id
-                     (equal (alist-get 'type item) "message")
-                     (equal (alist-get 'role item) "assistant")
-                     (not
-                      (equal
-                       id (gethash response-id response-starts)))))
+                (when (equal (alist-get 'type item) "message")
+                  (pcase (alist-get 'role item)
+                    ("user"
+                     (unless (or peer
+                                 (omnigent-conversation--sub-agent-p
+                                  item))
+                       (clrhash headed-responses))
+                     nil)
+                    ("assistant" (when response-id
+                       (prog1 (gethash response-id headed-responses)
+                         (puthash
+                          response-id t headed-responses)))))))
                (signature
                 (if group
                     (list
