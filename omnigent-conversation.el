@@ -2008,15 +2008,41 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
         (setq start end)))
     (apply #'concat (nreverse (cons (substring text start) parts)))))
 
+(defun omnigent-conversation--question-reply (text)
+  "Format a complete web question reply in TEXT, or return nil."
+  (let ((open "<send_user_message_question_reply>")
+        (close "</send_user_message_question_reply>"))
+    (when (and (string-prefix-p open text)
+               (string-suffix-p close text))
+      (let ((replies
+             (ignore-error json-parse-error
+               (json-parse-string
+                (substring text (length open) (- (length close)))))))
+        (when (and (vectorp replies)
+                   (> (length replies) 0)
+                   (seq-every-p
+                    (lambda (reply)
+                      (and (hash-table-p reply)
+                           (stringp (gethash "question" reply))
+                           (stringp (gethash "answer" reply))))
+                    replies))
+          (mapconcat (lambda (reply)
+                       (format "Question: %s\n\nAnswer: %s"
+                               (gethash "question" reply)
+                               (gethash "answer" reply)))
+                     replies
+                     "\n\n"))))))
+
 (defun omnigent-conversation--user-display-text (text)
   "Return the display text for user message TEXT."
   (let ((suffix
          (concat "\n\n" omnigent-conversation--session-mention-hint))
         (trimmed (string-trim-right text)))
-    (omnigent-conversation--mention-text
-     (if (string-suffix-p suffix trimmed)
-         (substring trimmed 0 (- (length suffix)))
-       text))))
+    (or (omnigent-conversation--question-reply trimmed)
+        (omnigent-conversation--mention-text
+         (if (string-suffix-p suffix trimmed)
+             (substring trimmed 0 (- (length suffix)))
+           text)))))
 
 (declare-function omnigent--message-image-open "omnigent" (button))
 

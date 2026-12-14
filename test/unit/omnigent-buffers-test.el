@@ -3213,6 +3213,25 @@ ls -la
         (should (equal omnigent-conversation--order '("committed")))
         (should (= (how-many "You:" (point-min) (point-max)) 1))))))
 
+(ert-deftest omnigent-conversation-question-reply-display ()
+  "Keep questions with their answers and preserve unknown reply formats."
+  (let ((open "<send_user_message_question_reply>\n")
+        (close "\n</send_user_message_question_reply>"))
+    (should
+     (equal
+      (omnigent-conversation--user-display-text
+       (concat
+        open
+        "[{\"question\":\"Proceed?\",\"answer\":\"Yes\",\"questionItemId\":\"id\"},"
+        "{\"question\":\"When?\",\"answer\":\"Now\"}]"
+        close))
+      "Question: Proceed?\n\nAnswer: Yes\n\nQuestion: When?\n\nAnswer: Now"))
+    (dolist (body '("invalid" "[{}]" "[]"))
+      (let ((text (concat open body close)))
+        (should
+         (equal
+          text (omnigent-conversation--user-display-text text)))))))
+
 (ert-deftest omnigent-conversation-snapshot-hides-resource-events ()
   "Do not render resource events as empty agent messages after refresh."
   (omnigent-conversation-test--buffer
