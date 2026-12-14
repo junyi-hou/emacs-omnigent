@@ -42,8 +42,8 @@
   (clrhash omnigent-transport--logins)
   (dolist (process (process-list))
     (when (memq (process-buffer process) omnigent-transport--requests)
-      ;; Prevent url-http from retrying a canceled request.
-      (set-process-sentinel process #'ignore)
+      ;; Remove the connection from the pool without retrying the request.
+      (set-process-sentinel process #'url-http-idle-sentinel)
       (delete-process process)))
   (dolist (buffer omnigent-transport--requests)
     (when (buffer-live-p buffer)
