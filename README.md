@@ -159,8 +159,10 @@ On a session row, press `x` and select Link PR. Enter a PR URL or a branch
 name. For a branch, select a PR from the results. To remove a link, press
 `x` on its PR row and select Unlink PR. The PR stays open.
 
-On a linked GitHub PR, `x` checks workspace permissions and PR state before
-offering Close, Reopen, Mark as draft, or Ready for review. Confirm the PR
+The default PR menu shows the PR diff, a commit diff, the diff between a
+commit and the PR head, and Unlink PR. To add GitHub actions, customize
+`omnigent-session-pr-actions`. The menu checks workspace permissions and PR
+state before it offers a configured change. Confirm the PR
 URL before the client sends the change. The client reads the PR again
 after a write and never retries automatically.
 

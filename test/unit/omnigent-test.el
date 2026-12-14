@@ -116,6 +116,23 @@
           (mergeMethod . "squash")
           (expectedHeadOid . "sha")))))))
 
+(ert-deftest omnigent-session-default-actions ()
+  "Check the default session and PR commands in menu order."
+  (should
+   (equal (mapcar #'cdr omnigent-session-actions)
+          '(omnigent-session-move-session
+            omnigent-session-delete-at-point
+            omnigent-session-archive-at-point
+            omnigent-session-link-pr
+            omnigent-generate-session-title
+            omnigent-workspace-diff)))
+  (should
+   (equal (mapcar #'cdr omnigent-session-pr-actions)
+          '(omnigent-session-pull-request-diff
+            omnigent-session-pr-commit-diff
+            omnigent-session-pr-compare
+            omnigent-session-unlink-pr))))
+
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
   (with-temp-buffer
