@@ -5403,19 +5403,25 @@ When MODE is nil, prompt with the modes for the current agent."
     (user-error "No actions for this row"))
   (let ((buffer (current-buffer))
         (index 0)
-        (key-format
-         (format "%%0%dd"
-                 (length (number-to-string (length actions))))))
+        ;; Reserve q for quitting the transient.
+        (letters "abcdefghijklmnoprstuvwxyz")
+        (width 1))
+    (while (> (length actions) (expt (length letters) width))
+      (cl-incf width))
     (transient-setup
      'omnigent--row-menu nil nil
      :scope
      (mapcar
       (lambda (entry)
-        (let ((command (cdr entry)))
+        (let ((command (cdr entry))
+              (number index)
+              keys)
+          (cl-incf index)
+          (dotimes (_ width)
+            (push (aref letters (% number (length letters))) keys)
+            (setq number (/ number (length letters))))
           (list
-           (mapconcat
-            #'char-to-string (format key-format (cl-incf index))
-            " ")
+           (mapconcat #'char-to-string keys " ")
            (car entry)
            (lambda ()
              "Run the selected action if the row is still current."
