@@ -154,7 +154,14 @@ Nil leaves the conversation buffer undisplayed."
     ("Unlink PR" . omnigent-session-unlink-pr)
     ("View stacked diff (commit to HEAD)"
      .
-     omnigent-session-pr-compare))
+     omnigent-session-pr-compare)
+    ("Merge" . :merge)
+    ("Add to merge queue" . :enqueue)
+    ("Remove from merge queue" . :dequeue)
+    ("Close" . :close)
+    ("Reopen" . :reopen)
+    ("Convert to draft" . :draft)
+    ("Mark ready for review" . :ready))
   "PR action labels paired with interactive commands or built-in changes.
 The menu filters built-in changes by PR state and workspace permissions."
   :type

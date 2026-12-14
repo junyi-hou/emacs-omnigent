@@ -5389,12 +5389,22 @@ When MODE is nil, prompt with the modes for the current agent."
 
 (transient-define-prefix
  omnigent--row-menu () "Choose an action for the current row."
- ["Actions"
-  :class transient-column
-  :setup-children
-  (lambda (_)
-    (transient-parse-suffixes
-     'omnigent--row-menu (transient-scope)))])
+ [:class
+  transient-columns
+  ["Actions"
+   :class transient-column
+   :if (lambda () (car (transient-scope)))
+   :setup-children
+   (lambda (_)
+     (transient-parse-suffixes
+      'omnigent--row-menu (car (transient-scope))))]
+  ["PR lifecycle"
+   :class transient-column
+   :if (lambda () (cdr (transient-scope)))
+   :setup-children
+   (lambda (_)
+     (transient-parse-suffixes
+      'omnigent--row-menu (cdr (transient-scope))))]])
 
 (defun omnigent--choose-row-action
     (row generation actions &optional head)
@@ -5422,7 +5432,13 @@ When MODE is nil, prompt with the modes for the current agent."
                       ('omnigent-session-archive-at-point ?a)
                       ('omnigent-session-pr-commit-diff ?D)
                       ('omnigent-session-unlink-pr ?u)
-                      ('omnigent-session-pr-compare ?s))))
+                      ('omnigent-session-pr-compare ?s)
+                      ((or :merge :enqueue) ?m)
+                      (:dequeue ?M)
+                      (:close ?c)
+                      (:reopen ?r)
+                      (:draft ?t)
+                      (:ready ?R))))
                (when (and key (not (memq key used)))
                  (push key used)
                  key)))
@@ -5436,11 +5452,9 @@ When MODE is nil, prompt with the modes for the current agent."
          (width 1))
     (while (> (cl-count nil keys) (expt (length letters) width))
       (cl-incf width))
-    (transient-setup
-     'omnigent--row-menu nil nil
-     :scope
-     (mapcar
-      (lambda (entry)
+    (let (commands
+          changes)
+      (dolist (entry actions)
         (let ((command (cdr entry))
               (key (pop keys))
               (number index)
@@ -5451,27 +5465,36 @@ When MODE is nil, prompt with the modes for the current agent."
               (push
                (nth (% number (length letters)) letters) fallback)
               (setq number (/ number (length letters)))))
-          (list
-           (if key
-               (char-to-string key)
-             (mapconcat #'char-to-string fallback " "))
-           (car entry)
-           (lambda ()
-             "Run the selected action if the row is still current."
-             (interactive)
-             (unless (and (eq buffer (current-buffer))
-                          (= generation
-                             omnigent-transport--generation)
-                          (equal row (omnigent-session--row-key)))
-               (user-error "The selected row changed"))
-             (cond
-              ((memq command '(:merge :enqueue :dequeue))
-               (omnigent--pr-merge row command head generation))
-              ((keywordp command)
-               (omnigent--pr-change row command generation))
-              (t
-               (call-interactively command)))))))
-      actions))))
+          (let
+              ((suffix
+                (list
+                 (if key
+                     (char-to-string key)
+                   (mapconcat #'char-to-string fallback " "))
+                 (car entry)
+                 (lambda ()
+                   "Run the selected action if the row is still current."
+                   (interactive)
+                   (unless (and (eq buffer (current-buffer))
+                                (= generation
+                                   omnigent-transport--generation)
+                                (equal
+                                 row (omnigent-session--row-key)))
+                     (user-error "The selected row changed"))
+                   (cond
+                    ((memq command '(:merge :enqueue :dequeue))
+                     (omnigent--pr-merge row command head generation))
+                    ((keywordp command)
+                     (omnigent--pr-change row command generation))
+                    (t
+                     (call-interactively command)))))))
+            (if (keywordp command)
+                (push suffix changes)
+              (push suffix commands)))))
+      (transient-setup
+       'omnigent--row-menu nil nil
+       :scope
+       (cons (nreverse commands) (nreverse changes))))))
 
 (defun omnigent--pr-merge-route (url head methods queue)
   "Select a supported merge action for URL and HEAD from METHODS and QUEUE."

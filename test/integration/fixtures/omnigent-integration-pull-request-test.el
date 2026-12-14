@@ -199,7 +199,7 @@
                                    (lambda
                                      (item)
                                      (equal (cadr item) "Unlink PR"))
-                                   (plist-get args :scope))))))
+                                   (car (plist-get args :scope)))))))
                              ((symbol-function 'y-or-n-p)
                               (lambda (_) t)))
                      (call-interactively (key-binding (kbd "x")))))
@@ -231,7 +231,7 @@
                                  (lambda
                                    (item)
                                    (equal (cadr item) "Link PR"))
-                                 (plist-get args :scope))))))
+                                 (car (plist-get args :scope)))))))
                            ((symbol-function 'read-string)
                             (lambda (&rest _)
                               (omnigent-integration--pr-url 42))))

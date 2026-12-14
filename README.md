@@ -159,18 +159,25 @@ On a session row, press `x` and select Link PR. Enter a PR URL or a branch
 name. For a branch, select a PR from the results. To remove a link, press
 `x` on its PR row and select Unlink PR. The PR stays open.
 
-The default PR menu shows the PR diff, a commit diff, the diff between a
-commit and the PR head, and Unlink PR. To add GitHub actions, customize
-`omnigent-session-pr-actions`. The menu checks workspace permissions and PR
-state before it offers a configured change. Confirm the PR
-URL before the client sends the change. The client reads the PR again
-after a write and never retries automatically.
+On a PR row, press `x` to open the action menu. Use `d` for the PR diff,
+`D` for a commit diff, `s` to compare a commit with the PR head, or `u` to
+unlink the PR. The menu also shows the changes that the Omnigent workspace
+supports for the current PR state and permissions.
 
-If the branch has a merge queue, use Add to merge queue or Remove from
-merge queue. If the host confirms that the queue is disabled, select Merge
-and choose a method allowed by the repository. Check the PR URL and head
-commit before you confirm. If queue status is unknown, the menu omits
-these actions.
+| Key | PR action |
+|---|---|
+| `m` | Merge when the queue is disabled, or add the PR to the queue when it is enabled. |
+| `M` | Remove the PR from the merge queue. |
+| `c` | Close the PR. |
+| `r` | Reopen the PR. |
+| `t` | Convert the PR to a draft. |
+| `R` | Mark the PR ready for review. |
+
+If the queue status is unknown, the menu omits both queue and merge
+actions. For a direct merge, select a method that the repository allows.
+Check the PR URL and the head commit before you confirm a merge or queue
+change. The client reads the PR again after a write and never retries
+automatically.
 
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
