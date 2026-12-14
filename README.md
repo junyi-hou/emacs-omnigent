@@ -164,6 +164,12 @@ offering Close, Reopen, Mark as draft, or Ready for review. Confirm the PR
 URL before the client sends the change. The client reads the PR again
 after a write and never retries automatically.
 
+If the branch has a merge queue, use Add to merge queue or Remove from
+merge queue. If the host confirms that the queue is disabled, select Merge
+and choose a method allowed by the repository. Check the PR URL and head
+commit before you confirm. If queue status is unknown, the menu omits
+these actions.
+
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
 Run `omnigent-sessions-create-from-file` from a file buffer to create a session
