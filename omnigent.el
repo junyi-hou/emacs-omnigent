@@ -6506,6 +6506,34 @@ compare a selected commit to the PR head."
              (unless omnigent-diff--editor
                (omnigent-diff--edit-comment file anchor)))))))))
 
+(defun omnigent-diff-edit-comment ()
+  "Edit the saved PR review comment at point."
+  (interactive)
+  (let* ((overlay (omnigent-diff--comment-at-point))
+         (comment (overlay-get overlay 'review-comment)))
+    (omnigent-diff--review-supported
+     (lambda ()
+       (when-let* ((source (overlay-buffer overlay)))
+         (with-current-buffer source
+           (unless (or omnigent-diff--editor (overlay-get overlay 'pending))
+             (omnigent-diff--edit-comment
+              (alist-get 'path comment)
+              (alist-get 'anchor_metadata comment))
+             (overlay-put omnigent-diff--editor 'original overlay)
+             (insert (alist-get 'body comment)))))))))
+
+(defun omnigent-diff-delete-comment ()
+  "Delete the saved PR review comment at point after confirmation."
+  (interactive)
+  (let ((overlay (omnigent-diff--comment-at-point)))
+    (when (yes-or-no-p
+           (format "Delete comment %S? "
+                   (alist-get 'body (overlay-get overlay 'review-comment))))
+      (omnigent-diff--change-comment
+       overlay nil
+       (lambda (_result error)
+         (message "%s" (or error "Deleted PR comment")))))))
+
 (defun omnigent-diff-cancel-comment ()
   "Discard the current inline review draft."
   (interactive)

@@ -131,6 +131,55 @@
           (should (string-match-p "Second paragraph" display))
           (should (get-text-property bold 'face display)))))))
 
+(ert-deftest omnigent-diff-review-change-at-point ()
+  "Edit and delete the same comment from its first source line."
+  (with-temp-buffer
+    (insert
+     "--- a/demo\n+++ b/demo\n@@ -2 +4,2 @@\n-old\n+first\n+second\n")
+    (omnigent-diff-mode)
+    (with-silent-modifications
+      (omnigent-diff--index-lines))
+    (setq
+     omnigent--workspace-id "session"
+     omnigent-diff--revision '("url" "base" "head"))
+    (let* ((first (omnigent-diff--line-position "demo" "RIGHT" 4))
+           (last (omnigent-diff--line-position "demo" "RIGHT" 5))
+           (transient-mark-mode t)
+           (range
+            (progn
+              (goto-char first)
+              (set-mark (1+ last))
+              (omnigent-diff--range first (1+ last))))
+           (comment
+            `((id . "one")
+              (path . "demo")
+              (body . "old")
+              (anchor_metadata . ,(cdr range))))
+           methods)
+      (omnigent-diff--show-comments (current-buffer) (list comment))
+      (goto-char first)
+      (cl-letf (((symbol-function 'omnigent-diff--review-supported)
+                 (lambda (callback) (funcall callback)))
+                ((symbol-function 'yes-or-no-p) (lambda (_) t))
+                ((symbol-function 'omnigent-transport--request)
+                 (lambda (_id method path callback &optional data)
+                   (should (string-suffix-p "/comments/one" path))
+                   (push method methods)
+                   (when data
+                     (should (equal data '((body . "old text"))))
+                     (setf (alist-get 'body comment) "old text"))
+                   (funcall callback 200 comment))))
+        (omnigent-diff-edit-comment)
+        (insert " text")
+        (omnigent-diff--submit-comment)
+        (goto-char first)
+        (omnigent-diff-delete-comment)
+        (should (equal methods '("DELETE" "PATCH")))
+        (should-not omnigent-diff--comments)
+        (should-error
+         (omnigent-diff-edit-comment)
+         :type 'user-error)))))
+
 (ert-deftest omnigent-diff-review-lists-vector-pages ()
   "Collect matching draft comments across JSON array pages."
   (let* ((url "https://example.org/pr/1")
