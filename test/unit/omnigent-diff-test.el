@@ -163,7 +163,11 @@
         (should
          (= (alist-get 'line (alist-get 'anchor_metadata saved)) 4))
         (omnigent-diff--show-comments (current-buffer) (list saved))
-        (let* ((overlays (overlays-in new context))
+        (let* ((overlays
+                (seq-filter
+                 (lambda (overlay)
+                   (overlay-get overlay 'review-comment))
+                 (overlays-in new context)))
                (display (overlay-get (car overlays) 'review-text))
                (bold (string-match "First paragraph" display)))
           (should (= (length overlays) 1))
