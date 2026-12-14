@@ -6498,9 +6498,10 @@ compare a selected commit to the PR head."
   (interactive "P")
   (omnigent-diff--pull-request commit))
 
-(defun omnigent-diff-add-comment (begin end)
+(defun omnigent-diff-add-comment (&optional begin end)
   "Edit a comment on selected lines from BEGIN to END, or save the draft."
-  (interactive "r")
+  (interactive (unless omnigent-diff--editor
+                 (list (region-beginning) (region-end))))
   (if omnigent-diff--editor
       (omnigent-diff--submit-comment)
     (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))
@@ -6526,7 +6527,9 @@ compare a selected commit to the PR head."
               (alist-get 'path comment)
               (alist-get 'anchor_metadata comment))
              (overlay-put omnigent-diff--editor 'original overlay)
-             (insert (alist-get 'body comment)))))))))
+             (with-current-buffer (or (overlay-get omnigent-diff--editor 'draft)
+                                      source)
+               (insert (alist-get 'body comment))))))))))
 
 (defun omnigent-diff-delete-comment ()
   "Delete the saved PR review comment at point after confirmation."
@@ -6541,7 +6544,7 @@ compare a selected commit to the PR head."
          (message "%s" (or error "Deleted PR comment")))))))
 
 (defun omnigent-diff-cancel-comment ()
-  "Discard the current inline review draft."
+  "Discard the current review draft."
   (interactive)
   (unless omnigent-diff--editor
     (user-error "There is no PR comment draft"))
