@@ -5940,21 +5940,100 @@ When DIRECTION is undo or redo, move the entry between history lists."
   (interactive "p")
   (omnigent-session--adjust-project-limit (- amount)))
 
-(defun omnigent-session-toggle-archived-sessions ()
-  "Switch between your sessions and archived sessions."
+(defun omnigent--read-archived-session ()
+  "Read an archived session using server matches in one completion session."
+  (let ((generation omnigent-transport--generation)
+        (choices (make-hash-table :test 'equal))
+        labels
+        query
+        timer
+        revision
+        choice)
+    (cl-labels
+     ((receive
+       (buffer rows)
+       (with-current-buffer buffer
+         (seq-doseq (row rows)
+           (let* ((snippet (alist-get 'search_snippet row))
+                  (label
+                   (format "%s [%s]%s"
+                           (or (alist-get 'title row) "Untitled")
+                           (alist-get 'id row)
+                           (if (stringp snippet)
+                               (concat
+                                "  "
+                                (string-clean-whitespace snippet))
+                             ""))))
+             (puthash label row choices)
+             (push label labels)))
+         (omnigent--path-minibuffer-refresh nil)))
+      (update
+       ()
+       (let ((input
+              (string-trim (minibuffer-contents-no-properties))))
+         (unless (equal input query)
+           (when timer
+             (cancel-timer timer))
+           (clrhash choices)
+           (setq
+            labels nil
+            query input
+            revision (list input))
+           (unless (string-empty-p input)
+             (let ((buffer (current-buffer))
+                   (token revision))
+               (setq timer
+                     (run-at-time
+                      0.3 nil #'omnigent-sessions-search-archived
+                      input
+                      (lambda ()
+                        (and (eq token revision)
+                             (buffer-live-p buffer)
+                             (= generation
+                                omnigent-transport--generation)))
+                      (lambda (rows) (receive buffer rows))))))))))
+     (unwind-protect
+         (setq choice
+               (minibuffer-with-setup-hook (lambda ()
+                                             (omnigent--path-setup)
+                                             (add-hook
+                                              'post-command-hook
+                                              #'update
+                                              nil
+                                              t))
+                 (completing-read
+                  "Archived title or message: "
+                  (lambda (string pred action)
+                    (omnigent--path-candidates
+                     (reverse labels) string pred action))
+                  nil t)))
+       (setq revision nil)
+       (when timer
+         (cancel-timer timer))))
+    (unless (= generation omnigent-transport--generation)
+      (user-error "Server changed during archive search"))
+    (gethash choice choices)))
+
+;;;###autoload
+(defun omnigent-session-search-archived ()
+  "Search archived titles and messages, then confirm recovery and open the chat."
   (interactive)
-  (setq omnigent-transport--archived-view
-        (not omnigent-transport--archived-view))
-  (maphash
-   (lambda (key entry)
-     (puthash
-      key (list (car entry)) omnigent-sessions--project-lists))
-   omnigent-sessions--project-lists)
-  (omnigent-session-refresh)
-  (message
-   (if omnigent-transport--archived-view
-       "Showing archived sessions"
-     "Showing my sessions")))
+  (when-let* ((row (omnigent--read-archived-session))
+              (id (alist-get 'id row)))
+    (let ((title (or (alist-get 'title row) id))
+          (generation omnigent-transport--generation))
+      (when (and (y-or-n-p (format "Unarchive and open %s? " title))
+                 (= generation omnigent-transport--generation))
+        (omnigent-sessions--write-archive
+         id nil
+         (lambda (status body _projects)
+           (if (omnigent-transport-success-p status)
+               (progn
+                 (omnigent-session-refresh)
+                 (omnigent--open id title))
+             (message "%s"
+                      (omnigent-transport-error-message
+                       "Unarchive session" status body)))))))))
 
 (defun omnigent--github-repository-url (url)
   "Return the HTTPS GitHub repository URL for URL, or nil."

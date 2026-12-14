@@ -16,7 +16,7 @@ the WebSocket subscription has its own transport contract.
 
 | Operation | Server API | Client helper |
 |---|---|---|
-| List sessions | `GET /v1/sessions?limit=1000&sort_by=updated_at&order=desc&visibility={mine\|archived}` | `omnigent-transport-list-sessions` |
+| List sessions | `GET /v1/sessions?limit=1000&sort_by=updated_at&order=desc&visibility=mine` | `omnigent-transport-list-sessions` |
 | List child sessions | `GET /v1/sessions/{id}/child_sessions` | `omnigent-transport-list-child-sessions` |
 | List projects | `GET /v1/projects` | `omnigent-sessions-refresh-projects` |
 | Move session | `PATCH /v1/sessions/{id}` with `project_id` | `omnigent-sessions-move` |
@@ -37,7 +37,11 @@ request succeeds. Refresh loaded pages for affected projects after the writes.
 
 Toggle Archive reads the selected session’s current server state. It archives
 or unarchives that session and all its descendants. Both operations preserve
-history and parent-child links. Press `A` to open the archived sessions view.
+history and parent-child links.
+Press `A` to search archived titles and messages. Send `search_query` with
+`visibility=archived` to `GET /v1/sessions`. Follow `last_id` with `after` while
+`has_more` is true. Show each page in the same completion session. After
+confirmation, unarchive only the selected session and open it on success.
 The server controls agent cleanup. When both
 `omnigent-session-use-random-worktree` and `omnigent-remove-worktree-if-archive`
 are non-nil, request worktree removal for sessions that become archived and
@@ -158,9 +162,8 @@ loaded that project page. Pass the create response to
 ## List and updates
 
 Fetch sessions on each connection, on manual refresh, and
-periodically.  Request active sessions owned by the current account in
-the default view.  Press `A` to switch to archived sessions. Press it
-again to return to your active sessions. The server defaults to 20
+periodically.  Request active sessions owned by the current account for
+the session tree. The server defaults to 20
 entries; request 1,000, sorted by most recently updated first. The
 server must sort before applying the limit. Pagination beyond that is
 post-v1. Do not silently represent a truncated result as complete.
@@ -278,10 +281,9 @@ cover all known IDs at the server limit.
 ## Deferred
 
 Root-list cursor pagination beyond 1,000,
-search, custom ordering, automatic remote-host setup, TRAMP-to-host inference,
+custom ordering, automatic remote-host setup, TRAMP-to-host inference,
 managed sandbox creation and advanced creation options are
-post-v1. Selecting an existing online remote host is supported. V1 still lists
-archived sessions.
+post-v1. Selecting an existing online remote host is supported.
 
 ## Forking
 

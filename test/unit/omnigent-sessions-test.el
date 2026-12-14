@@ -612,9 +612,8 @@
       (should (equal (alist-get 'id created) "new")))))
 
 (ert-deftest omnigent-sessions-create-with-optional-parent ()
-  "List my active parents in either view and submit a child on its runner."
-  (let* ((omnigent-transport--archived-view nil)
-         (omnigent--create-draft
+  "List active parents and submit a child on its runner."
+  (let* ((omnigent--create-draft
           (list
            omnigent-transport--generation
            '(agent_id . "agent")
@@ -665,8 +664,7 @@
       (should-not (assoc "host_type" payload))
       (should-not (assoc "sandbox_provider" payload))
       (setq selection "None")
-      (let ((omnigent-transport--archived-view t))
-        (omnigent--create-parent))
+      (omnigent--create-parent)
       (should-not
        (alist-get 'parent_session_id (cdr omnigent--create-draft)))
       (should (omnigent--create-managed-p)))))
@@ -2828,7 +2826,6 @@
          (make-hash-table :test 'equal))
         (omnigent-sessions-change-hook nil)
         (omnigent-sessions-frame-hook nil)
-        (omnigent-transport--archived-view t)
         response
         refreshed)
     (cl-letf (((symbol-function
@@ -2844,7 +2841,8 @@
       (funcall response
                200
                '((id . "one") (archived . t) (status . "running")))
-      (let ((row (omnigent-sessions-row "one")))
+      (should-not (omnigent-sessions-row "one"))
+      (let ((row (omnigent-sessions--cached-row "one")))
         (should (eq t (alist-get 'archived row)))
         (should (equal "idle" (alist-get 'status row))))
       (should refreshed))))
@@ -3333,7 +3331,6 @@
              (workspace . "/other"))))
          (omnigent-sessions--project-lists
           (make-hash-table :test 'equal))
-         (omnigent-transport--archived-view nil)
          (omnigent-session-default-host "global")
          (omnigent-session-default-workspace "/global")
          (omnigent-session-default-sandbox

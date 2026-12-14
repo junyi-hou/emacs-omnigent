@@ -427,16 +427,7 @@
              (goto-char (point-min))
              (search-forward "w")
              (eq
-              (get-text-property (match-beginning 0) 'display) nil)))
-          (let ((omnigent-transport--archived-view t))
-            (omnigent-session-render)
-            (goto-char (point-max))
-            (forward-line -1)
-            (should (looking-at "  [.][.][.]$"))
-            (should
-             (eq
-              (get-text-property (+ (point) 2) 'face)
-              'omnigent-session-archived))))
+              (get-text-property (match-beginning 0) 'display) nil))))
       (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
         (kill-buffer buffer)))))
 
@@ -2550,11 +2541,8 @@ ls -la
                        ((busy . t) (current_task_status . "failed"))
                        ((status . "running"))
                        ((status . "waiting"))
-                       ((status . "idle") (busy . t))
-                       ((archived . t) (status . "running"))))
-              (let ((omnigent-transport--archived-view
-                     (alist-get 'archived state))
-                    (omnigent-sessions
+                       ((status . "idle") (busy . t))))
+              (let ((omnigent-sessions
                      (list
                       (append
                        '((id . "updated")
@@ -2576,8 +2564,6 @@ ls -la
                  (eq
                   (get-text-property (line-beginning-position) 'face)
                   (cond
-                   ((assq 'archived state)
-                    'omnigent-session-archived)
                    (state
                     'omnigent-session-idle)
                    (t
