@@ -25,11 +25,16 @@
 (declare-function omnigent-diff-cancel-comment "omnigent" ())
 (declare-function omnigent-diff-attach-comments "omnigent" ())
 
+(declare-function omnigent-diff-edit-comment "omnigent" ())
+(declare-function omnigent-diff-delete-comment "omnigent" ())
+
 (defvar omnigent-diff-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
     (define-key map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
     (define-key map (kbd "C-c C-a") #'omnigent-diff-attach-comments)
+    (define-key map (kbd "C-c C-e") #'omnigent-diff-edit-comment)
+    (define-key map (kbd "C-c C-d") #'omnigent-diff-delete-comment)
     map)
   "Keymap for reviewing unified patches.")
 
@@ -397,6 +402,64 @@ Pass LOUDLY to the default fontifier."
   (buffer-disable-undo)
   (set-buffer-modified-p nil))
 
+(defun omnigent-diff--comment-at-point ()
+  "Return the saved comment overlay at point, prompting for overlaps."
+  (when omnigent-diff--editor
+    (user-error "Save or cancel the current draft first"))
+  (let ((choices
+         (delq
+          nil
+          (mapcar
+           (lambda (overlay)
+             (when-let* ((comment
+                          (overlay-get overlay 'review-comment)))
+               (when (overlay-get overlay 'pending)
+                 (user-error "The comment is being saved"))
+               (cons
+                (format "%s (%s)"
+                        (alist-get 'body comment)
+                        (alist-get 'id comment))
+                overlay)))
+           (overlays-at (line-beginning-position))))))
+    (cond
+     ((null choices)
+      (user-error "No review comment at point"))
+     ((cdr choices)
+      (cdr
+       (assoc (completing-read "Comment: " choices nil t) choices)))
+     (t
+      (cdar choices)))))
+
+(defun omnigent-diff--change-comment (overlay body callback)
+  "Replace OVERLAY's comment with BODY or delete it if nil, then call CALLBACK."
+  (let* ((id omnigent--workspace-id)
+         (key (alist-get 'id (overlay-get overlay 'review-comment)))
+         (method
+          (if body
+              "PATCH"
+            "DELETE")))
+    (overlay-put overlay 'pending t)
+    (omnigent-transport--request
+     id method
+     (concat
+      (omnigent-diff--comments-path id) "/" (url-hexify-string key))
+     (lambda (status result)
+       (overlay-put overlay 'pending nil)
+       (when-let* ((buffer (overlay-buffer overlay)))
+         (with-current-buffer buffer
+           (if (omnigent-transport-success-p status)
+               (progn
+                 (delete-overlay overlay)
+                 (setq omnigent-diff--comments
+                       (delete key omnigent-diff--comments))
+                 (funcall callback result nil))
+             (funcall callback
+                      nil
+                      (omnigent-transport-error-message
+                       "Change PR comment" status result))))))
+     (when body
+       `((body . ,body))))))
+
 (defun omnigent-diff--submit-comment ()
   "Save the current inline review draft."
   (let* ((editor omnigent-diff--editor)
@@ -412,23 +475,26 @@ Pass LOUDLY to the default fontifier."
     (overlay-put editor 'pending t)
     (setq buffer-read-only t)
     (condition-case err
-        (omnigent-diff--save-comment
-         omnigent--workspace-id
-         (overlay-get editor 'file)
-         (overlay-get editor 'anchor)
-         body
-         (lambda (comment error)
-           (when (buffer-live-p source)
-             (with-current-buffer source
-               (overlay-put editor 'pending nil)
-               (if comment
-                   (progn
-                     (omnigent-diff--close-editor)
-                     (omnigent-diff--show-comments
-                      source (list comment))
-                     (message "Saved PR comment"))
-                 (setq buffer-read-only nil)
-                 (message "%s" error))))))
+        (funcall (if-let* ((original (overlay-get editor 'original)))
+                     (apply-partially #'omnigent-diff--change-comment
+                                      original)
+                   (apply-partially #'omnigent-diff--save-comment
+                                    omnigent--workspace-id
+                                    (overlay-get editor 'file)
+                                    (overlay-get editor 'anchor)))
+                 body
+                 (lambda (comment error)
+                   (when (buffer-live-p source)
+                     (with-current-buffer source
+                       (overlay-put editor 'pending nil)
+                       (if comment
+                           (progn
+                             (omnigent-diff--close-editor)
+                             (omnigent-diff--show-comments
+                              source (list comment))
+                             (message "Saved PR comment"))
+                         (setq buffer-read-only nil)
+                         (message "%s" error))))))
       ((error quit)
        (when (eq omnigent-diff--editor editor)
          (overlay-put editor 'pending nil)
