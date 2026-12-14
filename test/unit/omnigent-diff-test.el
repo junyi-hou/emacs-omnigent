@@ -3,6 +3,55 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-diff-review-draft-display ()
+  "Show draft boundaries, Markdown, and the active source range."
+  (with-temp-buffer
+    (let ((patch
+           (concat
+            "--- a/demo\n+++ b/demo\n"
+            "@@ -2 +4,2 @@\n-old\n+first\n+second\n")))
+      (insert patch)
+      (omnigent-diff-mode)
+      (with-silent-modifications
+        (omnigent-diff--index-lines))
+      (omnigent-diff--edit-comment
+       "demo" '((side . "RIGHT") (start_line . 4) (line . 5)))
+      (let* ((editor omnigent-diff--editor)
+             (lines (overlay-get editor 'review-lines))
+             (start (overlay-start editor)))
+        (should
+         (string-match-p
+          (regexp-quote "demo:4-5 (new)")
+          (overlay-get editor 'before-string)))
+        (should
+         (string-match-p
+          "End review draft" (overlay-get editor 'after-string)))
+        (should
+         (= (overlay-start lines)
+            (omnigent-diff--line-position "demo" "RIGHT" 4)))
+        (should (= (overlay-end lines) start))
+        (should (eq (overlay-get lines 'face) 'region))
+        (insert "**Bold**")
+        (font-lock-ensure start (point))
+        (should
+         (memq
+          'markdown-bold-face
+          (ensure-list (get-text-property (+ start 2) 'face))))
+        (should-not (get-text-property start 'invisible))
+        (goto-char (overlay-start lines))
+        (run-hooks 'post-command-hook)
+        (should-not (overlay-get lines 'face))
+        (goto-char (overlay-end editor))
+        (run-hooks 'post-command-hook)
+        (should (eq (overlay-get lines 'face) 'region))
+        (omnigent-diff--close-editor)
+        (should-not (overlay-buffer lines))
+        (should
+         (equal
+          (buffer-substring-no-properties
+           (point-min) (point-max))
+          patch))))))
+
 (ert-deftest omnigent-diff-review-saves-inline-markdown ()
   "Save a comment in the diff buffer and preserve the original patch."
   (let ((revision '("https://example.org/pr/1" "base" "head"))

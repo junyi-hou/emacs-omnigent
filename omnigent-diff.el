@@ -38,6 +38,8 @@
   (setq buffer-read-only t)
   (buffer-disable-undo)
   (setq-local diff-update-on-the-fly nil)
+  (setq-local font-lock-fontify-region-function
+              #'omnigent-diff--fontify-region)
   (add-to-invisibility-spec 'markdown-markup))
 
 (defun omnigent-diff--index-lines ()
@@ -291,13 +293,39 @@
                                              nil
                                              (point-max))))))))
 
+(defun omnigent-diff--fontify-region (begin end &optional loudly)
+  "Fontify the patch between BEGIN and END, then apply draft Markdown.
+Pass LOUDLY to the default fontifier."
+  (let ((bounds (font-lock-default-fontify-region begin end loudly)))
+    (when omnigent-diff--editor
+      (let ((start (overlay-start omnigent-diff--editor))
+            (finish (overlay-end omnigent-diff--editor)))
+        (when (and (< start finish) (< start end) (> finish begin))
+          (with-silent-modifications
+            (omnigent-conversation--markdown-apply
+             start finish nil)))))
+    bounds))
+
+(defun omnigent-diff--draft-changed (_begin _end _old-length)
+  "Request fontification of the whole draft after an edit."
+  (font-lock-flush
+   (overlay-start omnigent-diff--editor)
+   (overlay-end omnigent-diff--editor)))
+
+(defun omnigent-diff--highlight-review-lines ()
+  "Highlight the reviewed patch lines while point is in the draft."
+  (overlay-put
+   (overlay-get omnigent-diff--editor 'review-lines) 'face
+   (when (<= (overlay-start omnigent-diff--editor)
+             (point)
+             (overlay-end omnigent-diff--editor))
+     'region)))
+
 (defun omnigent-diff--edit-comment (file anchor)
   "Open an inline draft on FILE at ANCHOR."
-  (when-let* ((pos
-               (omnigent-diff--line-position
-                file
-                (alist-get 'side anchor)
-                (alist-get 'line anchor))))
+  (when-let* ((side (alist-get 'side anchor))
+              (line (alist-get 'line anchor))
+              (pos (omnigent-diff--line-position file side line)))
     (let ((inhibit-read-only t))
       (goto-char pos)
       (end-of-line)
@@ -310,9 +338,32 @@
       (overlay-put omnigent-diff--editor 'file file)
       (overlay-put omnigent-diff--editor 'anchor anchor)
       (overlay-put
-       omnigent-diff--editor
-       'before-string
-       (propertize "Review draft\n" 'face 'font-lock-comment-face))
+       omnigent-diff--editor 'review-lines
+       (make-overlay
+        (or (omnigent-diff--line-position
+             file side
+             (alist-get 'start_line anchor))
+            pos)
+        (point)))
+      (overlay-put
+       omnigent-diff--editor 'before-string
+       (propertize (format "Review draft (%s)\n"
+                           (omnigent-diff--label
+                            `((path . ,file)
+                              (anchor_metadata . ,anchor))))
+                   'face 'mode-line-inactive))
+      (overlay-put
+       omnigent-diff--editor 'after-string
+       (concat
+        "\n"
+        (propertize "End review draft" 'face 'mode-line-inactive)))
+      (add-hook 'after-change-functions #'omnigent-diff--draft-changed
+                nil
+                t)
+      (add-hook
+       'post-command-hook #'omnigent-diff--highlight-review-lines
+       nil t)
+      (omnigent-diff--highlight-review-lines)
       (setq buffer-read-only nil)
       (buffer-enable-undo)
       (deactivate-mark)
@@ -320,6 +371,12 @@
 
 (defun omnigent-diff--close-editor ()
   "Remove the inline draft and restore the unified patch."
+  (remove-hook 'after-change-functions #'omnigent-diff--draft-changed
+               t)
+  (remove-hook
+   'post-command-hook #'omnigent-diff--highlight-review-lines
+   t)
+  (delete-overlay (overlay-get omnigent-diff--editor 'review-lines))
   (let ((inhibit-read-only t))
     (delete-region
      (1- (overlay-start omnigent-diff--editor))
