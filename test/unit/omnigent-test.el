@@ -133,6 +133,17 @@
             omnigent-session-pr-compare
             omnigent-session-unlink-pr))))
 
+(ert-deftest omnigent-session-action-letter-keys ()
+  "Keep keys unique and prefix-free for large custom menus."
+  (cl-letf (((symbol-function 'transient-setup)
+             (lambda (_prefix _layout _edit &rest args)
+               (let ((keys (mapcar #'car (plist-get args :scope))))
+                 (should (equal (car keys) "a a"))
+                 (should (equal (car (last keys)) "b a"))
+                 (should (= 26 (length (delete-dups keys))))))))
+    (omnigent--choose-row-action
+     nil nil (make-list 26 '("Action" . ignore)))))
+
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
   (with-temp-buffer
@@ -146,6 +157,7 @@
       (cl-letf (((symbol-function 'transient-setup)
                  (lambda (prefix _layout _edit &rest args)
                    (should (eq prefix 'omnigent--row-menu))
+                   (should (equal (caar (plist-get args :scope)) "a"))
                    (when changed
                      (erase-buffer))
                    (call-interactively
