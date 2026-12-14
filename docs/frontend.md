@@ -20,8 +20,8 @@ Follow Emacs key binding conventions across all views.
 
 Use `*omnigent-sessions*`, with a mode derived from `special-mode`.
 Group root sessions by server project. Show sessions without a project
-under Unassigned. Press `A` to switch between your active sessions and
-archived sessions. Sort each group by most recent update first. Create
+under Unassigned. Press `A` to search archived titles and messages.
+Confirm a match to restore and open it. Sort each group by most recent update first. Create
 sessions with a keyboard command. Show each session's title and an
 attention marker for pending elicitations. Keep point on the same row
 after a refresh. If that row disappears, use the first surviving row

@@ -273,7 +273,6 @@
 (ert-deftest omnigent-reconnect-fetches-fresh-session-list ()
   "Start empty on reconnect and apply only the new visibility-filtered response."
   (let ((omnigent-server-url "https://server.example")
-        (omnigent-transport--archived-view nil)
         (omnigent-sessions nil)
         (omnigent-sessions-updates nil)
         (omnigent-sessions--buffers nil)
@@ -292,22 +291,20 @@
       (funcall (cdar requests) 200 '((data . [((id . "mine"))])))
       (should (equal (alist-get 'id (car omnigent-sessions)) "mine"))
       (omnigent-session-refresh)
-      (setq omnigent-transport--archived-view t)
       (omnigent-connect omnigent-server-url)
-      (should (string-suffix-p "visibility=archived" (caar requests)))
+      (should (string-suffix-p "visibility=mine" (caar requests)))
       (should-not omnigent-sessions)
       (funcall (cdr (nth 1 requests))
                200
                '((data . [((id . "stale"))])))
       (should-not omnigent-sessions)
-      (funcall (cdar requests) 200 '((data . [((id . "archived"))])))
+      (funcall (cdar requests) 200 '((data . [((id . "fresh"))])))
       (should
-       (equal (alist-get 'id (car omnigent-sessions)) "archived")))))
+       (equal (alist-get 'id (car omnigent-sessions)) "fresh")))))
 
 (ert-deftest omnigent-list-sessions-requests-most-recent ()
   "Request the most recently updated sessions owned by the current account."
-  (let ((omnigent-transport-session-limit 42)
-        (omnigent-transport--archived-view nil))
+  (let ((omnigent-transport-session-limit 42))
     (cl-letf
         (((symbol-function 'omnigent-transport--request)
           (lambda (_session-id method path callback &optional _data)
@@ -322,8 +319,8 @@
 (ert-deftest
     omnigent-list-sessions-honors-visibility-in-project-fetches
     ()
-  "Apply archived visibility to project-scoped requests."
-  (let ((omnigent-transport--archived-view t))
+  "Apply owned visibility to project-scoped requests."
+  (let ((omnigent-transport-session-limit 20))
     (cl-letf
         (((symbol-function 'omnigent-transport--request)
           (lambda (_session-id method path callback &optional _data)
@@ -331,39 +328,113 @@
             (should
              (equal
               path
-              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&expand_families=true&visibility=archived&project=Side%20Work"))
+              "/v1/sessions?limit=20&sort_by=updated_at&order=desc&expand_families=true&visibility=mine&project=Side%20Work"))
             (should (eq callback #'ignore)))))
       (omnigent-transport-list-sessions #'ignore "Side Work"))))
 
-(ert-deftest omnigent-session-toggle-archived-sessions-refreshes-list
-    ()
-  "Refresh the archived view and then return to the owned sessions view."
-  (let ((omnigent-transport--archived-view nil)
-        (omnigent-sessions
-         '(((id . "active")) ((id . "archived") (archived . t))))
-        (omnigent-sessions--project-lists
-         (make-hash-table :test 'equal))
-        views)
-    (puthash
-     'unassigned
-     (list 5 '(((id . "active"))))
-     omnigent-sessions--project-lists)
-    (cl-letf (((symbol-function 'omnigent-session-refresh)
-               (lambda ()
-                 (push (cons
-                        omnigent-transport--archived-view
-                        (mapcar
-                         (lambda (row)
-                           (alist-get 'id row))
-                         (omnigent-sessions-visible)))
-                       views))))
-      (omnigent-session-toggle-archived-sessions)
-      (omnigent-session-toggle-archived-sessions))
+(ert-deftest omnigent-archived-search-refreshes-current-query-only ()
+  "Ignore late replies and show transcript matches in the same picker."
+  (let ((minibuffer-setup-hook nil)
+        requests
+        refreshed)
     (should
-     (= 5
-        (car (gethash 'unassigned omnigent-sessions--project-lists))))
-    (should
-     (equal (nreverse views) '((t "archived") (nil "active"))))))
+     (eq
+      (lookup-key omnigent-session-mode-map (kbd "A"))
+      #'omnigent-session-search-archived))
+    (cl-letf (((symbol-function 'run-at-time)
+               (lambda (_delay _repeat fn &rest args)
+                 (apply fn args)
+                 nil))
+              ((symbol-function 'omnigent-transport-search-archived)
+               (lambda (_query _after callback)
+                 (push callback requests)))
+              ((symbol-function 'omnigent--path-minibuffer-refresh)
+               (lambda (_) (setq refreshed (1+ (or refreshed 0)))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (with-temp-buffer
+                   (setq-local post-command-hook nil)
+                   (run-hooks 'minibuffer-setup-hook)
+                   (insert "first")
+                   (run-hooks 'post-command-hook)
+                   (erase-buffer)
+                   (insert "needle")
+                   (run-hooks 'post-command-hook)
+                   (funcall (car requests)
+                            200
+                            '((data
+                               .
+                               [((id . "new")
+                                 (archived . t)
+                                 (title . "Review")
+                                 (search_snippet . "needle"))])))
+                   (funcall (cadr requests) 200 '((data . [])))
+                   (should
+                    (equal
+                     (all-completions "needle" table)
+                     '("Review [new]  needle")))
+                   "Review [new]  needle"))))
+      (should
+       (equal
+        (alist-get 'id (omnigent--read-archived-session)) "new"))
+      (should (= refreshed 1)))))
+
+(ert-deftest omnigent-archived-search-pages-by-message ()
+  "Keep server matches beyond the first page and exclude active sessions."
+  (let (requests
+        results)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &rest _)
+                 (should (equal method "GET"))
+                 (should (string-match-p "visibility=archived" path))
+                 (should (string-match-p "search_query=a%26b" path))
+                 (push (cons path callback) requests))))
+      (omnigent-sessions-search-archived
+       "a&b" #'always
+       (lambda (rows) (setq results rows)))
+      (funcall (cdar requests)
+               200
+               '((data . [((id . "active"))])
+                 (has_more . t)
+                 (last_id . "x y")))
+      (should (string-suffix-p "&after=x%20y" (caar requests)))
+      (funcall (cdar requests)
+               200
+               '((data
+                  .
+                  [((id . "old")
+                    (title . "Review")
+                    (archived . t)
+                    (search_snippet . "a&b"))])))
+      (should
+       (equal
+        (mapcar
+         (lambda (row) (alist-get 'id row)) results)
+        '("old"))))))
+
+(ert-deftest omnigent-archived-search-confirms-before-opening ()
+  "Only open the selected session after a confirmed successful restore."
+  (let (confirm
+        response
+        opened)
+    (cl-letf (((symbol-function 'omnigent--read-archived-session)
+               (lambda () '((id . "old") (title . "Review"))))
+              ((symbol-function 'y-or-n-p) (lambda (&rest _) confirm))
+              ((symbol-function 'omnigent-sessions--write-archive)
+               (lambda (id archived callback)
+                 (should (equal id "old"))
+                 (should-not archived)
+                 (setq response callback)))
+              ((symbol-function 'omnigent-session-refresh) #'ignore)
+              ((symbol-function 'omnigent--open)
+               (lambda (&rest args) (setq opened args))))
+      (omnigent-session-search-archived)
+      (should-not response)
+      (setq confirm t)
+      (omnigent-session-search-archived)
+      (should-not opened)
+      (funcall response 200 nil nil)
+      (should (equal opened '("old" "Review"))))))
 
 (ert-deftest omnigent-conversation-archive-closes-only-when-archived
     ()
@@ -661,7 +732,6 @@
         (omnigent-sessions--project-catalog nil)
         (omnigent-sessions--project-lists (make-hash-table :test 'equal))
         (omnigent-sessions--children (make-hash-table :test 'equal))
-        (omnigent-transport--archived-view nil)
         (omnigent-completion-frontend nil)
         opened)
     (puthash "parent"

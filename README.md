@@ -148,7 +148,7 @@ periodically.
 | `/` | `omnigent-session-find-project` | Find a project. |
 | `s` | `omnigent-session-search` | Search loaded session titles. Press `TAB` for project and parent context. |
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
-| `A` | `omnigent-session-toggle-archived-sessions` | Switch between your sessions and archived sessions. |
+| `A` | `omnigent-session-search-archived` | Search archived titles and messages. Confirm to unarchive and open a match. |
 | `d` | `omnigent-session-diff-at-point` | Open the workspace or PR diff at point. |
 
 Customize `omnigent-session-actions`, `omnigent-session-project-actions`, and

@@ -23,9 +23,6 @@
 (require 'url-util)
 (require 'omnigent-options)
 
-(defvar omnigent-transport--archived-view nil
-  "Non-nil when session list requests should return archived sessions only.")
-
 (defvar omnigent-transport--generation 0
   "Generation of the current server connection.")
 (defvar omnigent-transport--streams nil
@@ -459,18 +456,27 @@ Use HEADERS when supplied."
      ((path
        (concat
         (format
-         "/v1/sessions?limit=%d&sort_by=updated_at&order=desc&expand_families=true&visibility=%s"
+         "/v1/sessions?limit=%d&sort_by=updated_at&order=desc&expand_families=true&visibility=mine"
          (max 1
-              (min 1000 (or limit omnigent-transport-session-limit)))
-         (if omnigent-transport--archived-view
-             "archived"
-           "mine"))
+              (min 1000 (or limit omnigent-transport-session-limit))))
         (when project
           (concat "&project=" (url-hexify-string project))))))
    (if headers-p
        (omnigent-transport--request
         nil "GET" path callback nil headers)
      (omnigent-transport-request "GET" path callback))))
+
+(defun omnigent-transport-search-archived (query after callback)
+  "Search archived titles and messages for QUERY after AFTER and call CALLBACK."
+  (omnigent-transport-request
+   "GET"
+   (concat
+    "/v1/sessions?visibility=archived&include_archived=true&sort_by=updated_at&order=desc&limit=50"
+    "&search_query="
+    (url-hexify-string query)
+    (when after
+      (concat "&after=" (url-hexify-string after))))
+   callback))
 
 (defun omnigent-transport-set-session-archived
     (session-id archived callback &optional delete-worktree)

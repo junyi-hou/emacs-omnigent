@@ -195,8 +195,7 @@ The menu filters built-in changes by PR state and workspace permissions."
      map (kbd "+") #'omnigent-session-increase-session-limit)
     (define-key
      map (kbd "-") #'omnigent-session-decrease-session-limit)
-    (define-key
-     map (kbd "A") #'omnigent-session-toggle-archived-sessions)
+    (define-key map (kbd "A") #'omnigent-session-search-archived)
     (define-key map (kbd "c") #'omnigent-sessions-create)
     (define-key map (kbd "C") #'omnigent-session-create-project)
     (define-key map (kbd "d") #'omnigent-session-diff-at-point)

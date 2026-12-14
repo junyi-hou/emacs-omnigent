@@ -37,6 +37,29 @@
                fields)
               session))))))
 
+(defun omnigent-integration--restore-archive (id query)
+  "Find ID by message QUERY, restore it, and return to the session tree."
+  (let (match)
+    (omnigent-sessions-search-archived
+     query #'always
+     (lambda (rows)
+       (setq match
+             (seq-find
+              (lambda (row) (equal id (alist-get 'id row))) rows))))
+    (omnigent-integration--wait (lambda () match))
+    (cl-letf (((symbol-function 'omnigent--read-archived-session)
+               (lambda () match))
+              ((symbol-function 'y-or-n-p) #'always))
+      (omnigent-session-search-archived))
+    (omnigent-integration--wait
+     (lambda ()
+       (when-let* ((buffer (omnigent-sessions-buffer id)))
+         (get-buffer-window buffer))))
+    (select-window (get-buffer-window "*omnigent-sessions*"))
+    (omnigent-integration--wait
+     (lambda () (omnigent-integration--session-row id)))))
+
+
 (defun omnigent-integration--management-get-status (path)
   "Return the HTTP status for a GET of PATH."
   (let (result)
@@ -53,7 +76,6 @@
           (omnigent-integration-run-server-url run))
          (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect t)
-         (omnigent-transport--archived-view nil)
          (omnigent-transport-session-limit 20)
          (omnigent--create-draft nil)
          (project "Inbox")
@@ -232,24 +254,15 @@
                  (omnigent-integration--wait
                   (lambda ()
                     (not (omnigent-integration--session-row id))))
-                 (funcall #'omnigent-session-toggle-archived-sessions)
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (memq
-                     'omnigent-session-archived
-                     (ensure-list
-                      (omnigent-integration--session-row-face id)))))
                  (funcall #'omnigent-session-undo-action)
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
                  (funcall #'omnigent-session-redo-action)
                  (omnigent-integration--session-fields
                   id '((archived . t)))
-                 (goto-char (omnigent-integration--session-row id))
-                 (funcall #'omnigent-session-archive-at-point)
+                 (funcall #'omnigent-session-undo-action)
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
-                 (funcall #'omnigent-session-toggle-archived-sessions)
                  (omnigent-integration--wait
                   (lambda () (omnigent-integration--session-row id)))
                  (let ((conversation
@@ -275,17 +288,7 @@
                     (lambda () (not (buffer-live-p conversation)))))
                  (select-window
                   (get-buffer-window "*omnigent-sessions*"))
-                 (funcall #'omnigent-session-toggle-archived-sessions)
-                 (ert-info
-                  ((format "Selecting session %s in %s"
-                           id
-                           (buffer-name)))
-                  (goto-char
-                   (omnigent-integration--wait
-                    (lambda
-                      ()
-                      (omnigent-integration--session-row id)))))
-                 (funcall #'omnigent-session-archive-at-point)
+                 (omnigent-integration--restore-archive id prompt)
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
                  (goto-char
@@ -301,6 +304,7 @@
                       renamed-project))))
                  (omnigent-integration--session-fields
                   id '((archived . t) (project_id . :null)))
+                 (omnigent-integration--restore-archive id prompt)
                  (ert-info
                   ((format "Selecting session %s in %s"
                            id
@@ -324,7 +328,6 @@
                   (= 404
                      (omnigent-integration--management-get-status
                       (concat "/v1/projects/" project-id))))
-                 (funcall #'omnigent-session-toggle-archived-sessions)
                  ;; Create from a file and delete from its conversation.
                  (let* ((file
                          (expand-file-name "management.txt"

@@ -38,10 +38,43 @@
       'unassigned)))
 
 (defun omnigent-sessions--archive-visible-p (row)
-  "Return non-nil if ROW matches the current archive filter."
-  (eq
-   omnigent-transport--archived-view
-   (eq (alist-get 'archived row) t)))
+  "Return non-nil if ROW belongs in the active session tree."
+  (not (eq (alist-get 'archived row) t)))
+
+(defun omnigent-sessions-search-archived (query current receive)
+  "Pass each page of archived QUERY matches to RECEIVE while CURRENT returns true."
+  (let (cursors)
+    (cl-labels
+     ((fetch
+       ()
+       (omnigent-transport-search-archived
+        query (car cursors)
+        (lambda (status body)
+          (when (funcall current)
+            (cond
+             ((not (omnigent-transport-success-p status))
+              (message "%s"
+                       (omnigent-transport-error-message
+                        "Search archive" status body)))
+             ((not (omnigent-sessions--rows-p body 'data 'id))
+              (message "Invalid archive search response"))
+             (t
+              (funcall receive
+                       (seq-filter
+                        (lambda (row)
+                          (eq t (alist-get 'archived row)))
+                        (alist-get 'data body)))
+              (when (eq t (alist-get 'has_more body))
+                (let ((cursor (alist-get 'last_id body)))
+                  (if (and (stringp cursor)
+                           (not (string-empty-p cursor))
+                           (not (member cursor cursors)))
+                      (progn
+                        (push cursor cursors)
+                        (fetch))
+                    (message
+                     "Invalid archive search cursor")))))))))))
+     (fetch))))
 
 (defun omnigent-sessions-visible ()
   "Return global session rows with project fetches applied."
@@ -90,7 +123,6 @@
            (and (> limit 0) (cadr old))
            (and (> limit 0) (nth 2 old))
            (and (> limit 0) (make-hash-table :test 'equal))))
-         (archived omnigent-transport--archived-view)
          (generation omnigent-sessions--project-generation))
     (when name
       (puthash key entry omnigent-sessions--project-lists)
@@ -104,8 +136,8 @@
                          omnigent-sessions--project-generation)
                       (eq
                        entry
-                       (gethash key omnigent-sessions--project-lists))
-                      (eq archived omnigent-transport--archived-view))
+                       (gethash
+                        key omnigent-sessions--project-lists)))
              (let ((patches (nth 3 entry)))
                (setf (nth 3 entry) nil)
                (cond
@@ -414,15 +446,13 @@ Nil BUFFER requests reconciliation of a retained child list."
             :key #'omnigent-sessions-project-key
             :test #'equal))
           (number omnigent-sessions--refresh-number)
-          (checks omnigent-sessions--project-more)
-          (archived omnigent-transport--archived-view))
+          (checks omnigent-sessions--project-more))
       (when (> limit 0)
         (puthash key 'pending omnigent-sessions--project-more)
         (omnigent-transport-list-sessions
          (lambda (status body)
            (when (and (= number omnigent-sessions--refresh-number)
-                      (eq checks omnigent-sessions--project-more)
-                      (eq archived omnigent-transport--archived-view))
+                      (eq checks omnigent-sessions--project-more))
              (if (and (omnigent-transport-success-p status)
                       (eq (alist-get 'has_more body) t))
                  (progn

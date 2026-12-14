@@ -15,8 +15,7 @@
          (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect nil)
          (omnigent--create-draft nil)
-         (omnigent--create-draft-agent-overrides nil)
-         (omnigent-transport--archived-view t))
+         (omnigent--create-draft-agent-overrides nil))
      (save-window-excursion
        (unwind-protect
            (progn
