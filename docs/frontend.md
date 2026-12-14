@@ -338,11 +338,10 @@ Show progress in the echo area during the fetch. Show a message if the fetch
 succeeds with an empty patch.
 
 On a full PR diff with both revision IDs, select source lines on one side
-of one hunk and press `C-c C-c` to edit a comment in a bordered posframe.
-If Emacs cannot show a posframe, edit the comment below the selected lines.
+of one hunk and press `C-c C-c` to edit a comment in a posframe.
 Press `C-c C-c` to save the comment or `C-c C-k` to discard the draft.
 When point enters a commented range, highlight the range and show the
-saved comments as Markdown in a bordered posframe. Place it below and to the right
+saved comments as Markdown in a posframe. Place it below and to the right
 of point if it fits. Otherwise, place it above and to the left. Hide the
 posframe when point leaves the range.
 Check server capability before editing or saving PR comments. Use the

@@ -43,8 +43,6 @@
   (setq buffer-read-only t)
   (buffer-disable-undo)
   (setq-local diff-update-on-the-fly nil)
-  (setq-local font-lock-fontify-region-function
-              #'omnigent-diff--fontify-region)
   (add-hook 'post-command-hook #'omnigent-diff--preview nil t)
   (add-hook 'window-selection-change-functions
             (lambda (_window) (omnigent-diff--clear-preview))
@@ -304,41 +302,13 @@
                                              nil
                                              (point-max))))))))
 
-(defun omnigent-diff--fontify-region (begin end &optional loudly)
-  "Fontify the patch between BEGIN and END, then apply draft Markdown.
-Pass LOUDLY to the default fontifier."
-  (let ((bounds (font-lock-default-fontify-region begin end loudly)))
-    (when omnigent-diff--editor
-      (let ((start (overlay-start omnigent-diff--editor))
-            (finish (overlay-end omnigent-diff--editor)))
-        (when (and (< start finish) (< start end) (> finish begin))
-          (with-silent-modifications
-            (omnigent-conversation--markdown-apply
-             start finish nil)))))
-    bounds))
-
-(defun omnigent-diff--draft-changed (_begin _end _old-length)
-  "Request fontification of the whole draft after an edit."
-  (font-lock-flush
-   (overlay-start omnigent-diff--editor)
-   (overlay-end omnigent-diff--editor)))
-
-(defun omnigent-diff--highlight-review-lines ()
-  "Highlight the reviewed patch lines while point is in the draft."
-  (overlay-put
-   (overlay-get omnigent-diff--editor 'review-lines) 'face
-   (when (<= (overlay-start omnigent-diff--editor)
-             (point)
-             (overlay-end omnigent-diff--editor))
-     'region)))
-
 (defun omnigent-diff--open-draft (editor)
   "Display EDITOR in a focused child frame."
   (omnigent-diff--clear-preview)
   (let ((draft (generate-new-buffer " *Omnigent review draft*"))
         (source (current-buffer)))
     (overlay-put editor 'draft draft)
-    (overlay-put (overlay-get editor 'review-lines) 'face 'highlight)
+    (overlay-put editor 'face 'highlight)
     (with-current-buffer draft
       (use-local-map
        (let ((map (make-sparse-keymap)))
@@ -350,7 +320,6 @@ Pass LOUDLY to the default fontifier."
                 (lambda ()
                   (when (overlay-buffer editor)
                     (with-current-buffer source
-                      (delete-overlay (overlay-get editor 'review-lines))
                       (delete-overlay editor)
                       (setq omnigent-diff--editor nil))))
                 nil t))
@@ -366,83 +335,32 @@ Pass LOUDLY to the default fontifier."
   (when-let* ((side (alist-get 'side anchor))
               (line (alist-get 'line anchor))
               (pos (omnigent-diff--line-position file side line)))
-    (let ((inhibit-read-only t)
-          (popup (and (eq (window-buffer) (current-buffer))
-                      (omnigent-diff--preview-available-p))))
-      (goto-char pos)
-      (end-of-line)
-      (unless popup
-        (insert (propertize "\n" 'rear-nonsticky t))
-        (with-silent-modifications
-          (put-text-property (point-min) (point) 'read-only t)
-          (put-text-property (point) (point-max) 'read-only t)))
-      (setq omnigent-diff--editor
-            (make-overlay (point) (point) nil nil (not popup)))
-      (overlay-put omnigent-diff--editor 'file file)
-      (overlay-put omnigent-diff--editor 'anchor anchor)
-      (overlay-put
-       omnigent-diff--editor 'review-lines
-       (make-overlay
-        (or (omnigent-diff--line-position
-             file side
-             (alist-get 'start_line anchor))
-            pos)
-        (point)))
-      (deactivate-mark)
-      (if popup
-          (omnigent-diff--open-draft omnigent-diff--editor)
-        (overlay-put
-         omnigent-diff--editor 'before-string
-         (propertize (format "Review draft (%s)\n"
-                             (omnigent-diff--label
-                              `((path . ,file)
-                                (anchor_metadata . ,anchor))))
-                     'face 'mode-line-inactive))
-        (overlay-put
-         omnigent-diff--editor 'after-string
-         (concat
-          "\n"
-          (propertize "End review draft" 'face 'mode-line-inactive)))
-        (add-hook 'after-change-functions #'omnigent-diff--draft-changed
-                  nil
-                  t)
-        (add-hook
-         'post-command-hook #'omnigent-diff--highlight-review-lines
-         nil t)
-        (omnigent-diff--highlight-review-lines)
-        (setq buffer-read-only nil)
-        (buffer-enable-undo))
-      (message "C-c C-c saves the comment. C-c C-k discards it."))))
+    (unless (omnigent-diff--preview-available-p)
+      (user-error "Review comments require a posframe"))
+    (goto-char pos)
+    (end-of-line)
+    (deactivate-mark)
+    (setq omnigent-diff--editor
+          (make-overlay
+           (or (omnigent-diff--line-position
+                file side (alist-get 'start_line anchor))
+               pos)
+           (point)))
+    (overlay-put omnigent-diff--editor 'file file)
+    (overlay-put omnigent-diff--editor 'anchor anchor)
+    (omnigent-diff--open-draft omnigent-diff--editor)
+    (message "C-c C-c saves the comment. C-c C-k discards it.")))
 
 (defun omnigent-diff--close-editor ()
-  "Discard the draft and restore the unified patch."
+  "Close the draft posframe and remove the source highlight."
   (let* ((editor omnigent-diff--editor)
-         (source (overlay-buffer editor))
-         (draft (overlay-get editor 'draft)))
+         (source (overlay-buffer editor)))
     (with-current-buffer source
-      (delete-overlay (overlay-get editor 'review-lines))
-      (unless draft
-        (remove-hook 'after-change-functions #'omnigent-diff--draft-changed
-                     t)
-        (remove-hook
-         'post-command-hook #'omnigent-diff--highlight-review-lines
-         t)
-        (let ((inhibit-read-only t))
-          (delete-region
-           (1- (overlay-start omnigent-diff--editor))
-           (overlay-end omnigent-diff--editor))
-          (with-silent-modifications
-            (remove-text-properties
-             (point-min) (point-max) '(read-only nil))))
-        (setq buffer-read-only t)
-        (buffer-disable-undo)
-        (set-buffer-modified-p nil))
       (delete-overlay editor)
       (setq omnigent-diff--editor nil)
-      (when draft
-        (when-let* ((window (get-buffer-window source t)))
-          (select-frame-set-input-focus (window-frame window)))
-        (posframe-delete draft)))))
+      (when-let* ((window (get-buffer-window source t)))
+        (select-frame-set-input-focus (window-frame window)))
+      (posframe-delete (overlay-get editor 'draft)))))
 
 (defun omnigent-diff--comment-at-point ()
   "Return the saved comment overlay at point, prompting for overlaps."
@@ -506,14 +424,11 @@ Pass LOUDLY to the default fontifier."
   "Save the current review draft."
   (let* ((editor omnigent-diff--editor)
          (source (overlay-buffer editor))
-         (draft (or (overlay-get editor 'draft) source))
+         (draft (overlay-get editor 'draft))
          (body
-          (string-trim
-           (with-current-buffer draft
-             (if (eq draft source)
-                 (buffer-substring-no-properties
-                  (overlay-start editor) (overlay-end editor))
-               (buffer-substring-no-properties (point-min) (point-max)))))))
+          (with-current-buffer draft
+            (string-trim
+             (buffer-substring-no-properties (point-min) (point-max))))))
     (when (overlay-get editor 'pending)
       (user-error "The comment is being saved"))
     (when (string-empty-p body)
@@ -594,8 +509,7 @@ Pass LOUDLY to the default fontifier."
 
 (defun omnigent-diff--delete-preview ()
   "Release the posframes when closing this diff."
-  (when (and omnigent-diff--editor
-             (overlay-get omnigent-diff--editor 'draft))
+  (when omnigent-diff--editor
     (omnigent-diff--close-editor))
   (when (buffer-live-p omnigent-diff--popup)
     (posframe-delete omnigent-diff--popup)))
