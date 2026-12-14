@@ -28,7 +28,7 @@
         '(10 . 30))))))
 
 (ert-deftest omnigent-diff-preview-range ()
-  "Show the comment inside its range and clear it on exit."
+  "Keep a dotted underline when point leaves the comment range."
   (with-temp-buffer
     (insert "+one\n+two\n+three\n")
     (let ((review (make-overlay 1 10))
@@ -48,11 +48,15 @@
               (goto-char 8)
               (omnigent-diff--preview)
               (should (equal shown "Review"))
-              (should (eq (overlay-get review 'face) 'highlight))
+              (should
+               (equal (overlay-get review 'face) '(:underline t)))
               (goto-char 12)
               (omnigent-diff--preview)
               (should hidden)
-              (should-not (overlay-get review 'face)))
+              (should
+               (equal
+                (overlay-get review 'face)
+                '(:underline (:style dots)))))
           (when (buffer-live-p omnigent-diff--popup)
             (kill-buffer omnigent-diff--popup)))))))
 
@@ -86,7 +90,7 @@
         (should (= (overlay-start editor)
                    (omnigent-diff--line-position "demo" "RIGHT" 4)))
         (should (= (overlay-end editor) (line-end-position)))
-        (should (eq (overlay-get editor 'face) 'highlight))
+        (should (equal (overlay-get editor 'face) '(:underline t)))
         (with-current-buffer draft
           (call-interactively #'omnigent-diff-cancel-comment))
         (should-not (buffer-live-p draft))
@@ -168,6 +172,10 @@
                (bold (string-match "First paragraph" display)))
           (should (= (length overlays) 1))
           (should-not (overlay-get (car overlays) 'after-string))
+          (should
+           (equal
+            (overlay-get (car overlays) 'face)
+            '(:underline (:style dots))))
           (should (string-match-p "Second paragraph" display))
           (should (get-text-property bold 'face display)))))))
 

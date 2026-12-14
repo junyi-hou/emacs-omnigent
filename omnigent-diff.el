@@ -308,7 +308,7 @@
   (let ((draft (generate-new-buffer " *Omnigent review draft*"))
         (source (current-buffer)))
     (overlay-put editor 'draft draft)
-    (overlay-put editor 'face 'highlight)
+    (overlay-put editor 'face '(:underline t))
     (with-current-buffer draft
       (use-local-map
        (let ((map (make-sparse-keymap)))
@@ -500,9 +500,9 @@
       (cons (max 0 (- x width)) (max 0 (- y height))))))
 
 (defun omnigent-diff--clear-preview ()
-  "Remove the comment highlights and hide the preview."
+  "Restore the dotted underlines and hide the preview."
   (dolist (review omnigent-diff--active-reviews)
-    (overlay-put review 'face nil))
+    (overlay-put review 'face '(:underline (:style dots))))
   (setq omnigent-diff--active-reviews nil)
   (when (buffer-live-p omnigent-diff--popup)
     (posframe-hide omnigent-diff--popup)))
@@ -526,7 +526,7 @@
       (omnigent-diff--clear-preview)
       (setq omnigent-diff--active-reviews reviews)
       (dolist (review reviews)
-        (overlay-put review 'face 'highlight)))
+        (overlay-put review 'face '(:underline t))))
     (when (and reviews (omnigent-diff--preview-available-p))
       (unless (buffer-live-p omnigent-diff--popup)
         (setq omnigent-diff--popup
@@ -586,6 +586,8 @@
                             pos))
                        (overlay (make-overlay start end)))
                   (overlay-put overlay 'review-comment comment)
+                  (overlay-put
+                   overlay 'face '(:underline (:style dots)))
                   (overlay-put
                    overlay 'review-text
                    (concat
