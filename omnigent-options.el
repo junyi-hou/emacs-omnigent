@@ -152,10 +152,24 @@ Nil leaves the conversation buffer undisplayed."
   '(("Open in browser" . omnigent-session-open-at-point)
     ("View diff" . omnigent-session-pull-request-diff)
     ("View commit diff" . omnigent-session-pr-commit-diff)
+    ("Close" . :close)
+    ("Reopen" . :reopen)
+    ("Mark as draft" . :draft)
+    ("Ready for review" . :ready)
     ("Unlink PR" . omnigent-session-unlink-pr)
     ("Compare with PR head" . omnigent-session-pr-compare))
-  "Action labels and interactive commands for linked PR rows."
-  :type '(alist :key-type string :value-type function)
+  "PR action labels paired with interactive commands or built-in changes.
+The menu filters built-in changes by PR state and workspace permissions."
+  :type
+  '(alist
+    :key-type string
+    :value-type
+    (choice
+     (const :close)
+     (const :reopen)
+     (const :draft)
+     (const :ready)
+     function))
   :group 'omnigent)
 
 (defcustom omnigent-session-mode-map
