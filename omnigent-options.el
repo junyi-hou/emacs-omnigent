@@ -130,6 +130,32 @@ Nil leaves the conversation buffer undisplayed."
   :type 'keymap
   :group 'omnigent)
 
+(defcustom omnigent-session-actions
+  '(("Rename" . omnigent-rename-session)
+    ("Generate title" . omnigent-generate-session-title)
+    ("Move" . omnigent-session-move-session)
+    ("Toggle archive" . omnigent-session-archive-at-point)
+    ("Delete" . omnigent-session-delete-at-point))
+  "Action labels and interactive commands for session rows."
+  :type '(alist :key-type string :value-type function)
+  :group 'omnigent)
+
+(defcustom omnigent-session-project-actions
+  '(("Rename" . omnigent-session-rename-project)
+    ("Delete" . omnigent-session-delete-project))
+  "Action labels and interactive commands for project headings."
+  :type '(alist :key-type string :value-type function)
+  :group 'omnigent)
+
+(defcustom omnigent-session-pr-actions
+  '(("Open in browser" . omnigent-session-open-at-point)
+    ("View diff" . omnigent-session-pull-request-diff)
+    ("View commit diff" . omnigent-session-pr-commit-diff)
+    ("Compare with PR head" . omnigent-session-pr-compare))
+  "Action labels and interactive commands for linked PR rows."
+  :type '(alist :key-type string :value-type function)
+  :group 'omnigent)
+
 (defcustom omnigent-session-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
@@ -137,7 +163,7 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "RET") #'omnigent-session-open-at-point)
     (define-key map (kbd "TAB") #'omnigent-session-toggle-tree)
     (define-key map (kbd "<tab>") #'omnigent-session-toggle-tree)
-    (define-key map (kbd "m") #'omnigent-session-move-session)
+    (define-key map (kbd "x") #'omnigent-session-action-at-point)
     (define-key map (kbd "u") #'omnigent-session-undo-action)
     (define-key map (kbd "C-r") #'omnigent-session-redo-action)
     (define-key map (kbd "/") #'omnigent-session-find-project)
@@ -151,9 +177,7 @@ Nil leaves the conversation buffer undisplayed."
      map (kbd "A") #'omnigent-session-toggle-archived-sessions)
     (define-key map (kbd "c") #'omnigent-sessions-create)
     (define-key map (kbd "C") #'omnigent-session-create-project)
-    (define-key map (kbd "a") #'omnigent-session-archive-at-point)
     (define-key map (kbd "d") #'omnigent-session-diff-at-point)
-    (define-key map (kbd "k") #'omnigent-session-delete-at-point)
     (define-key map (kbd "C-c C-n") #'omnigent-sessions-create)
     map)
   "Keymap for `omnigent-session-mode'."
