@@ -38,11 +38,31 @@
     map)
   "Keymap for reviewing unified patches.")
 
+(defvar-local omnigent-diff--active-hunk nil
+  "Hunk overlay at point, or nil outside a hunk.")
+
+(defun omnigent-diff--focus-hunk ()
+  "Restore the hunk at point and dim the previous hunk."
+  (let ((hunk
+         (seq-find
+          (lambda (overlay)
+            (overlay-get overlay 'omnigent-diff-hunk))
+          (overlays-at (point)))))
+    (unless (eq hunk omnigent-diff--active-hunk)
+      (when omnigent-diff--active-hunk
+        (overlay-put omnigent-diff--active-hunk 'face 'shadow))
+      (when hunk
+        (overlay-put hunk 'face nil))
+      (setq omnigent-diff--active-hunk hunk))))
+
 (define-derived-mode omnigent-diff-mode diff-mode "Omnigent Diff"
   "Display a unified server patch."
   (setq buffer-read-only t)
   (buffer-disable-undo)
   (setq-local diff-update-on-the-fly nil)
+  ;; Server patches need not have a local checkout.
+  (setq-local diff-font-lock-syntax 'hunk-only)
+  (add-hook 'post-command-hook #'omnigent-diff--focus-hunk nil t)
   (add-hook 'post-command-hook #'omnigent-diff--preview nil t)
   (add-hook 'window-selection-change-functions
             (lambda (_window) (omnigent-diff--clear-preview))
@@ -86,7 +106,14 @@
                 (cl-decf old-count))
               (when after
                 (cl-incf new)
-                (cl-decf new-count)))
+                (cl-decf new-count))
+              (when (and (zerop old-count) (zerop new-count))
+                (let ((overlay
+                       (make-overlay
+                        hunk (line-beginning-position 2))))
+                  (overlay-put overlay 'omnigent-diff-hunk t)
+                  (overlay-put overlay 'priority 1)
+                  (overlay-put overlay 'face 'shadow))))
              ((not (eq prefix ?\\))
               (setq
                old-count 0
