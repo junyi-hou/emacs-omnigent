@@ -184,21 +184,20 @@
                  (should-not
                   (omnigent-integration--pull-request-row created 42))
                  (goto-char
+                  (omnigent-integration--pull-request-row created 43))
+                 (let ((omnigent-session-pr-actions
+                        '(("Unlink PR"
+                           .
+                           omnigent-session-unlink-pr))))
+                   (cl-letf (((symbol-function 'completing-read)
+                              (lambda (_ choices &rest _)
+                                (should (assoc "Unlink PR" choices))
+                                "Unlink PR"))
+                             ((symbol-function 'y-or-n-p)
+                              (lambda (_) t)))
+                     (call-interactively (key-binding (kbd "x")))))
+                 (goto-char
                   (omnigent-integration--pull-request-row source 42))
-                 (let (status)
-                   (omnigent-transport-request
-                    "DELETE"
-                    (omnigent-transport--session-path
-                     created
-                     (concat
-                      "/pull-requests?url="
-                      (url-hexify-string
-                       (omnigent-integration--pr-url 43))))
-                    (lambda (code _body) (setq status code)))
-                   (should
-                    (omnigent-transport-success-p
-                     (omnigent-integration--wait
-                      (lambda () status)))))
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-session--refresh-resources t)
@@ -213,17 +212,23 @@
                (omnigent-integration--report-pull-requests created 43)
                (should-not
                 (omnigent-integration--pull-request-numbers created))
-               (omnigent-integration--post-json
-                (concat
-                 omnigent-server-url
-                 (omnigent-transport--session-path
-                  created "/resources/github/prs"))
-                `((action . "attach")
-                  (url . ,(omnigent-integration--pr-url 42))))
-               (should
-                (equal
-                 (omnigent-integration--pull-request-numbers created)
-                 '(42)))
+               (with-current-buffer "*omnigent-sessions*"
+                 (goto-char
+                  (omnigent-integration--session-row created))
+                 (cl-letf (((symbol-function 'completing-read)
+                            (lambda (_ choices &rest _)
+                              (should (assoc "Link PR" choices))
+                              "Link PR"))
+                           ((symbol-function 'read-string)
+                            (lambda (&rest _)
+                              (omnigent-integration--pr-url 42))))
+                   (call-interactively (key-binding (kbd "x")))))
+               (omnigent-integration--wait
+                (lambda ()
+                  (equal
+                   (omnigent-integration--pull-request-numbers
+                    created)
+                   '(42))))
                (with-current-buffer "*omnigent-sessions*"
                  (omnigent-session--refresh-resources t)
                  (goto-char
