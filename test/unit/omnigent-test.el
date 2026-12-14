@@ -316,6 +316,25 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(ert-deftest omnigent-disconnect-closes-conversation-windows ()
+  "Close both views of a conversation and keep the unrelated window."
+  (save-window-excursion
+    (delete-other-windows)
+    (with-temp-buffer
+      (let* ((omnigent-sessions--buffers
+              (list (cons "session" (current-buffer))))
+             (original (selected-window))
+             (first (split-window-below))
+             (second (split-window first nil 'right)))
+        (set-window-buffer first (current-buffer))
+        (set-window-buffer second (current-buffer))
+        (cl-letf (((symbol-function 'omnigent--stop-remote-hosts)
+                   #'ignore))
+          (omnigent-disconnect))
+        (should (window-live-p original))
+        (should-not (window-live-p first))
+        (should-not (window-live-p second))))))
+
 (ert-deftest omnigent-disconnect-stops-remote-hosts ()
   "Clear client state and stop every remote daemon, preserving the local one."
   (let ((omnigent-executable "/bin/omnigent")

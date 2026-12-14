@@ -780,13 +780,16 @@ is non-nil."
 
 ;;;###autoload
 (defun omnigent-disconnect ()
-  "Close client connections, side windows, and server-specific buffers.
+  "Close client connections, conversation and side windows, and server buffers.
 Stop this machine's remote host daemons.  Keep the local host and server
 running.  Unsent drafts are lost."
   (interactive)
   (mapc
    (lambda (entry)
      (when (buffer-live-p (cdr entry))
+       (dolist (window (get-buffer-window-list (cdr entry) nil t))
+         (when (eq (window-deletable-p window) t)
+           (delete-window window)))
        (kill-buffer (cdr entry))))
    (copy-sequence omnigent-sessions--buffers))
   (omnigent-sessions-reset)
