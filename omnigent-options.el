@@ -131,12 +131,12 @@ Nil leaves the conversation buffer undisplayed."
   :group 'omnigent)
 
 (defcustom omnigent-session-actions
-  '(("Rename" . omnigent-rename-session)
-    ("Generate title" . omnigent-generate-session-title)
-    ("Move" . omnigent-session-move-session)
+  '(("Move" . omnigent-session-move-session)
+    ("Delete" . omnigent-session-delete-at-point)
+    ("Archive" . omnigent-session-archive-at-point)
     ("Link PR" . omnigent-session-link-pr)
-    ("Toggle archive" . omnigent-session-archive-at-point)
-    ("Delete" . omnigent-session-delete-at-point))
+    ("Generate title" . omnigent-generate-session-title)
+    ("View workspace diff" . omnigent-workspace-diff))
   "Action labels and interactive commands for session rows."
   :type '(alist :key-type string :value-type function)
   :group 'omnigent)
@@ -149,18 +149,12 @@ Nil leaves the conversation buffer undisplayed."
   :group 'omnigent)
 
 (defcustom omnigent-session-pr-actions
-  '(("Open in browser" . omnigent-session-open-at-point)
-    ("View diff" . omnigent-session-pull-request-diff)
+  '(("View PR diff" . omnigent-session-pull-request-diff)
     ("View commit diff" . omnigent-session-pr-commit-diff)
-    ("Close" . :close)
-    ("Reopen" . :reopen)
-    ("Mark as draft" . :draft)
-    ("Ready for review" . :ready)
-    ("Merge" . :merge)
-    ("Add to merge queue" . :enqueue)
-    ("Remove from merge queue" . :dequeue)
-    ("Unlink PR" . omnigent-session-unlink-pr)
-    ("Compare with PR head" . omnigent-session-pr-compare))
+    ("View diff between commit and HEAD"
+     .
+     omnigent-session-pr-compare)
+    ("Unlink PR" . omnigent-session-unlink-pr))
   "PR action labels paired with interactive commands or built-in changes.
 The menu filters built-in changes by PR state and workspace permissions."
   :type
