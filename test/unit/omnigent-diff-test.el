@@ -35,7 +35,7 @@
           shown
           hidden)
       (overlay-put review 'review-comment t)
-      (overlay-put review 'after-string "\nReview")
+      (overlay-put review 'review-text "Review")
       (cl-letf (((symbol-function 'omnigent-diff--preview-available-p)
                  #'always)
                 ((symbol-function 'posframe-show)
@@ -178,9 +178,10 @@
          (= (alist-get 'line (alist-get 'anchor_metadata saved)) 4))
         (omnigent-diff--show-comments (current-buffer) (list saved))
         (let* ((overlays (overlays-in new context))
-               (display (overlay-get (car overlays) 'after-string))
+               (display (overlay-get (car overlays) 'review-text))
                (bold (string-match "First paragraph" display)))
           (should (= (length overlays) 1))
+          (should-not (overlay-get (car overlays) 'after-string))
           (should (string-match-p "Second paragraph" display))
           (should (get-text-property bold 'face display)))))))
 

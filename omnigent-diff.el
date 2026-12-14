@@ -449,9 +449,7 @@ Pass LOUDLY to the default fontifier."
 
 (defun omnigent-diff--preview-available-p ()
   "Return non-nil when this display supports comment previews."
-  (and (display-graphic-p)
-       (require 'posframe nil t)
-       (posframe-workable-p)))
+  (and (display-graphic-p) (require 'posframe) (posframe-workable-p)))
 
 (defun omnigent-diff--preview-position (info)
   "Place the preview below right of point or above left using INFO."
@@ -507,7 +505,7 @@ Pass LOUDLY to the default fontifier."
        :position (point)
        :string
        (mapconcat (lambda (review)
-                    (substring (overlay-get review 'after-string) 1))
+                    (overlay-get review 'review-text))
                   reviews
                   "\n\n")
        :max-width 72
@@ -556,9 +554,8 @@ Pass LOUDLY to the default fontifier."
                        (overlay (make-overlay start end)))
                   (overlay-put overlay 'review-comment comment)
                   (overlay-put
-                   overlay 'after-string
+                   overlay 'review-text
                    (concat
-                    "\n"
                     (propertize
                      (concat
                       "Review (" (omnigent-diff--label comment) ")\n")
