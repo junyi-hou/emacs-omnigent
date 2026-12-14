@@ -170,23 +170,42 @@ A project mute also applies to future sessions in the project."
                omnigent-session--last-visits))
     (omnigent-session-render)))
 
-(defun omnigent--action-target ()
-  "Return the current session ID and display title."
-  (let* ((id
-          (or (and (derived-mode-p 'omnigent-conversation-mode)
-                   omnigent-conversation-session-id)
-              (omnigent-session--session-id-at-point)))
-         (row (omnigent-sessions-row id)))
+(defun omnigent--action-target (&optional cleanup)
+  "Return the current session ID and display title as a pair.
+For CLEANUP, check write permission independently of conversation state."
+  (let* ((conversation (derived-mode-p 'omnigent-conversation-mode))
+         (id
+          (if conversation
+              omnigent-conversation-session-id
+            (omnigent-session--session-id-at-point)))
+         (row (omnigent-sessions-row id))
+         (buffer
+          (if conversation
+              (current-buffer)
+            (omnigent-sessions-buffer id))))
     (unless id
       (user-error "No session at point"))
-    (when (or (and (derived-mode-p 'omnigent-conversation-mode)
-                   (omnigent-conversation--write-blocked-p))
-              (equal (alist-get 'permission_level row) 1)
-              (when-let* ((buffer (omnigent-sessions-buffer id)))
-                (with-current-buffer buffer
-                  (omnigent-conversation--write-blocked-p))))
+    (when (or (equal (alist-get 'permission_level row) 1)
+              (and buffer
+                   (with-current-buffer buffer
+                     (if cleanup
+                         omnigent-conversation--permission-read-only
+                       (omnigent-conversation--write-blocked-p)))))
       (user-error "This session is read-only"))
     (cons id (or (alist-get 'title row) "Untitled"))))
+
+(defun omnigent--cleanup-warning (id)
+  "Return a warning if the conversation for ID may be out of date."
+  (when-let* ((buffer
+               (if (derived-mode-p 'omnigent-conversation-mode)
+                   (current-buffer)
+                 (omnigent-sessions-buffer id))))
+    (with-current-buffer buffer
+      (when (or omnigent-conversation--loading
+                (not omnigent-conversation--connected))
+        (concat
+         "Session status may be out of date. "
+         "The session may still be running or have unread messages. ")))))
 
 (defun omnigent--action-result (action title status body)
   "Report failed ACTION on TITLE with STATUS and BODY diagnostics."
@@ -6231,7 +6250,8 @@ With a prefix argument NO-REPOSITORY, create a project without a repository."
 (defun omnigent-archive ()
   "Toggle the selected session's archived state without deleting its history."
   (interactive)
-  (pcase-let* ((`(,id . ,title) (omnigent--action-target))
+  (pcase-let* ((`(,id . ,title) (omnigent--action-target t))
+               (warning (omnigent--cleanup-warning id))
                (buffer (current-buffer))
                (session (omnigent-sessions-row id))
                (next-id
@@ -6249,53 +6269,58 @@ With a prefix argument NO-REPOSITORY, create a project without a repository."
                           (forward-line -2)
                           (get-text-property
                            (point) 'omnigent-session-id)))))))
-    (if (derived-mode-p 'omnigent-session-mode)
-        (omnigent-session--run-action
-         "Toggle archive"
-         (lambda (done)
-           (omnigent-sessions-toggle-archive
-            id
-            (lambda (status body)
-              (when (and next-id
-                         (omnigent-transport-success-p status)
-                         (buffer-live-p buffer))
-                (with-current-buffer buffer
-                  (when (equal
-                         id (omnigent-session--session-id-at-point))
-                    (goto-char (point-min))
-                    (while
-                        (and
-                         (not (eobp))
-                         (not
-                          (equal
-                           next-id
-                           (omnigent-session--session-id-at-point))))
-                      (forward-line 1))
-                    (when (eobp)
-                      (goto-char (point-min))))))
-              (funcall done
-                       status
-                       (if (omnigent-transport-success-p status)
-                           (cons
-                            (apply-partially
-                             #'omnigent-sessions-restore-archive
-                             body)
-                            (apply-partially
-                             #'omnigent-sessions-restore-archive
-                             (mapcar
-                              (lambda (entry)
-                                (cons
-                                 (car entry)
-                                 (if (eq (cdr entry) t)
-                                     :json-false t)))
-                              body)))
-                         body)))
-            t)))
-      (omnigent-sessions-toggle-archive
-       id
-       (lambda (status body)
-         (omnigent--action-result
-          "Toggle archive" title status body))))))
+    (when (or (null warning)
+              (eq (alist-get 'archived session) t)
+              (y-or-n-p
+               (concat
+                warning (format "Archive session %s? " title))))
+      (if (derived-mode-p 'omnigent-session-mode)
+          (omnigent-session--run-action
+           "Toggle archive"
+           (lambda (done)
+             (omnigent-sessions-toggle-archive
+              id
+              (lambda (status body)
+                (when (and next-id
+                           (omnigent-transport-success-p status)
+                           (buffer-live-p buffer))
+                  (with-current-buffer buffer
+                    (when (equal
+                           id (omnigent-session--session-id-at-point))
+                      (goto-char (point-min))
+                      (while
+                          (and
+                           (not (eobp))
+                           (not
+                            (equal
+                             next-id
+                             (omnigent-session--session-id-at-point))))
+                        (forward-line 1))
+                      (when (eobp)
+                        (goto-char (point-min))))))
+                (funcall done
+                         status
+                         (if (omnigent-transport-success-p status)
+                             (cons
+                              (apply-partially
+                               #'omnigent-sessions-restore-archive
+                               body)
+                              (apply-partially
+                               #'omnigent-sessions-restore-archive
+                               (mapcar
+                                (lambda (entry)
+                                  (cons
+                                   (car entry)
+                                   (if (eq (cdr entry) t)
+                                       :json-false t)))
+                                body)))
+                           body)))
+              t)))
+        (omnigent-sessions-toggle-archive
+         id
+         (lambda (status body)
+           (omnigent--action-result
+            "Toggle archive" title status body)))))))
 
 (defun omnigent-rename-session ()
   "Change the title of the current session or the session at point."
@@ -6504,12 +6529,15 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
 (defun omnigent-delete ()
   "Delete the selected session and its descendants after confirmation."
   (interactive)
-  (pcase-let ((`(,id . ,title) (omnigent--action-target)))
+  (pcase-let* ((`(,id . ,title) (omnigent--action-target t))
+               (warning (omnigent--cleanup-warning id)))
     (when
         (y-or-n-p
-         (format
-          "Permanently delete session %s and all its child sessions? "
-          title))
+         (concat
+          warning
+          (format
+           "Permanently delete session %s and all its child sessions? "
+           title)))
       (omnigent-sessions-delete
        id
        (apply-partially #'omnigent--action-result "Delete" title)))))
