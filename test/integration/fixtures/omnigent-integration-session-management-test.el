@@ -54,7 +54,9 @@
     (omnigent-integration--wait
      (lambda ()
        (when-let* ((buffer (omnigent-sessions-buffer id)))
-         (get-buffer-window buffer))))
+         (and (get-buffer-window buffer)
+              (with-current-buffer buffer
+                (omnigent-conversation-ready-p))))))
     (select-window (get-buffer-window "*omnigent-sessions*"))
     (omnigent-integration--wait
      (lambda () (omnigent-integration--session-row id)))))
