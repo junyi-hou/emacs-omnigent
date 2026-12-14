@@ -976,6 +976,10 @@ Call the user's token function separately for each request."
          (process
           (make-pipe-process
            :name "omnigent-test-http"
+           :buffer buffer))
+         (other
+          (make-pipe-process
+           :name "omnigent-test-http-other"
            :buffer buffer)))
     (unwind-protect
         (cl-letf (((symbol-function 'url-retrieve)
@@ -984,7 +988,9 @@ Call the user's token function separately for each request."
            "GET" "/" #'ignore nil nil 0)
           (omnigent-transport-reset)
           (should-not (process-live-p process))
+          (should-not (process-live-p other))
           (should-not (buffer-live-p buffer)))
+      (delete-process other)
       (delete-process process)
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
