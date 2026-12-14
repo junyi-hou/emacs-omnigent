@@ -3,6 +3,59 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-diff-preview-placement ()
+  "Put the preview below right or above left when space runs out."
+  (cl-letf (((symbol-function 'posn-at-point)
+             (lambda (&rest _) '(nil 1 (30 . 40) 0)))
+            ((symbol-function 'window-inside-pixel-edges)
+             (lambda (&rest _) '(10 10 100 100))))
+    (let ((info
+           '(:position
+             1
+             :font-width 5
+             :font-height 10
+             :posframe-width 30
+             :posframe-height 20
+             :parent-frame-width 100
+             :parent-frame-height 100)))
+      (should
+       (equal (omnigent-diff--preview-position info) '(45 . 60)))
+      (should
+       (equal
+        (omnigent-diff--preview-position
+         (append
+          '(:parent-frame-width 70 :parent-frame-height 75) info))
+        '(10 . 30))))))
+
+(ert-deftest omnigent-diff-preview-range ()
+  "Show the comment inside its range and clear it on exit."
+  (with-temp-buffer
+    (insert "+one\n+two\n+three\n")
+    (let ((review (make-overlay 1 10))
+          shown
+          hidden)
+      (overlay-put review 'review-comment t)
+      (overlay-put review 'after-string "\nReview")
+      (cl-letf (((symbol-function 'omnigent-diff--preview-available-p)
+                 #'always)
+                ((symbol-function 'posframe-show)
+                 (lambda (_buffer &rest args)
+                   (setq shown (plist-get args :string))))
+                ((symbol-function 'posframe-hide)
+                 (lambda (_) (setq hidden t))))
+        (unwind-protect
+            (progn
+              (goto-char 8)
+              (omnigent-diff--preview)
+              (should (equal shown "Review"))
+              (should (eq (overlay-get review 'face) 'highlight))
+              (goto-char 12)
+              (omnigent-diff--preview)
+              (should hidden)
+              (should-not (overlay-get review 'face)))
+          (when (buffer-live-p omnigent-diff--popup)
+            (kill-buffer omnigent-diff--popup)))))))
+
 (ert-deftest omnigent-diff-review-draft-display ()
   "Show draft boundaries, Markdown, and the active source range."
   (with-temp-buffer
