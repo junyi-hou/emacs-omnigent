@@ -136,22 +136,24 @@ periodically.
 
 | Key | Command | Action |
 |---|---|---|
+| `x` | `omnigent-session-action-at-point` | Choose an action for the current row. |
 | `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |
 | `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff for the session at point. |
 | `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. Expand a session to look for saved side chats. |
 | `g` | `omnigent-session-refresh` | Refresh sessions and linked PRs. |
 | `c`, `C-c C-n` | `omnigent-sessions-create` | Create a session. |
 | `C` | `omnigent-session-create-project` | Create a project. |
-| `m` | `omnigent-session-move-session` | Move a session to a project. |
 | `u` | `omnigent-session-undo-action` | Undo a move or archive change. |
 | `C-r` | `omnigent-session-redo-action` | Redo a move or archive change. |
 | `/` | `omnigent-session-find-project` | Find a project. |
 | `s` | `omnigent-session-search` | Search loaded session titles. Press `TAB` for project and parent context. |
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
 | `A` | `omnigent-session-toggle-archived-sessions` | Switch between your sessions and archived sessions. |
-| `a` | `omnigent-session-archive-at-point` | Toggle archive on the selected session. |
 | `d` | `omnigent-session-diff-at-point` | Open the workspace or PR diff at point. |
-| `k` | `omnigent-session-delete-at-point` | Delete the selected session or project. |
+
+Customize `omnigent-session-actions`, `omnigent-session-project-actions`, and
+`omnigent-session-pr-actions` to change the actions for each row type. Each
+entry pairs a label with an interactive command that runs at point.
 
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.

@@ -3,6 +3,40 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-session-action-selects-row ()
+  "Offer only commands for the current row and reject changed targets."
+  (with-temp-buffer
+    (insert "row")
+    (let ((omnigent-session-pr-actions
+           '(("Custom" . beginning-of-line)))
+          (omnigent-session-actions '(("Session" . end-of-line)))
+          (omnigent-session-project-actions
+           '(("Project" . end-of-line)))
+          changed)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _)
+                   (when changed
+                     (erase-buffer))
+                   (caar choices))))
+        (put-text-property 1 4 'omnigent-session-id "s")
+        (goto-char 1)
+        (omnigent-session-action-at-point)
+        (should (eobp))
+        (put-text-property
+         1 4 'omnigent-session-resource '("s" . "url"))
+        (omnigent-session-action-at-point)
+        (should (bobp))
+        (set-text-properties 1 4 '(omnigent-session-project "p"))
+        (omnigent-session-action-at-point)
+        (should (eobp))
+        (setq changed t)
+        (should-error
+         (omnigent-session-action-at-point)
+         :type 'user-error)
+        (should-error
+         (omnigent-session-action-at-point)
+         :type 'user-error)))))
+
 (ert-deftest omnigent-connect-sets-server-url ()
   "Reset transport and load frontend data without selecting a session."
   (let ((omnigent-server-url "http://old.example")

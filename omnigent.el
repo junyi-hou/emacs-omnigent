@@ -5184,6 +5184,38 @@ When MODE is nil, prompt with the modes for the current agent."
    '(("type" . "interrupt"))
    #'omnigent-conversation--interrupted))
 
+(defun omnigent-session-pr-commit-diff ()
+  "Show a selected commit from the PR at point."
+  (interactive)
+  (omnigent-session-pull-request-diff '(4)))
+
+(defun omnigent-session-pr-compare ()
+  "Compare a selected commit with the PR head at point."
+  (interactive)
+  (omnigent-session-pull-request-diff '(16)))
+
+(defun omnigent-session-action-at-point ()
+  "Choose a command for the session, project or linked PR at point."
+  (interactive)
+  (let* ((row (omnigent-session--row-key))
+         (generation omnigent-transport--generation)
+         (actions
+          (pcase (car row)
+            ('session omnigent-session-actions)
+            ('project
+             (and (stringp (cdr row))
+                  omnigent-session-project-actions))
+            ('nil nil)
+            (_ omnigent-session-pr-actions))))
+    (unless actions
+      (user-error "No actions for this row"))
+    (let ((choice (completing-read "Action: " actions nil t)))
+      (unless (and (= generation omnigent-transport--generation)
+                   (equal row (omnigent-session--row-key)))
+        (user-error "The selected row changed"))
+      (when-let* ((command (cdr (assoc choice actions))))
+        (call-interactively command)))))
+
 (defun omnigent-session-open-at-point ()
   "Open the session or linked PR at point."
   (interactive)

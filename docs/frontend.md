@@ -52,12 +52,13 @@ children or linked PRs, it folds or unfolds the session's branch. Keep point
 on the row that the user toggles. Show session branches collapsed by
 default. Preserve the user's fold choice across refreshes and as more rows
 appear. Keep fold state independent of whether a conversation buffer is
-open. Press `m` on a session to select a destination
+open. Press `x` to choose an action for the row at point. On a session row,
+select Move to choose a destination
 with completion. Select `[Unassigned]` to remove the
 project assignment. Moving a session changes its server project
 membership. Its workspace stays the same. Follow Treemacs or Neotree
-conventions for other bindings where applicable. Use `a` to toggle archive and
-`k` to delete the project or session at point. Archiving preserves history. Ask for
+conventions for other bindings where applicable. Select Toggle archive or
+Delete from the action menu. Archiving preserves history. Ask for
 confirmation before permanent deletion with `y-or-n-p`. The conversation
 commands use `C-c C-a` to toggle archive and `C-c C-d` for Delete.
 
@@ -80,9 +81,8 @@ zero hides the group's session rows. Project fetches use the current
 session view.
 
 Use `c` or `C-c C-n` to create a session. On a project heading, the new session belongs
-to that project. Use `C` to create a project. On a session row, `d` deletes the session
-and `a` toggles archive. On a project heading, `d` deletes the project after
-confirmation. First, archive and unassign all of its sessions. If a session update
+to that project. Use `C` to create a project. On a project heading, select Delete and confirm.
+First, archive and unassign all of its sessions. If a session update
 fails, keep the project. The server has no project archive action.
 
 Use the `warning` face for a session row with `!` and its marker. Show a
