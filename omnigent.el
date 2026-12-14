@@ -5449,7 +5449,7 @@ When MODE is nil, prompt with the modes for the current agent."
             (cl-incf index)
             (dotimes (_ width)
               (push
-               (aref letters (% number (length letters))) fallback)
+               (nth (% number (length letters)) letters) fallback)
               (setq number (/ number (length letters)))))
           (list
            (if key
