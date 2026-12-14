@@ -3557,6 +3557,21 @@ GROUPED displays reasoning text directly in its parent fold."
 
 ;;; Inline request widgets
 
+(defun omnigent-conversation--style-request (id start end)
+  "Apply request ID and indentation from START to END."
+  (with-silent-modifications
+    (add-text-properties
+     start end
+     (list
+      'omnigent-conversation-request-id
+      id
+      'line-prefix
+      "   "
+      'wrap-prefix
+      "   "
+      'rear-nonsticky
+      t))))
+
 (defun omnigent-conversation--field-notify (widget &rest _ignored)
   "Store WIDGET's edited value in request state, not in transcript state."
   (let* ((id (widget-get widget :request-id))
@@ -3580,6 +3595,10 @@ GROUPED displays reasoning text directly in its parent fold."
                  (not (widget-get widget :required))))
         (remhash key draft)
       (puthash key value draft))
+    ;; Emacs replaces the button text when a selection changes.
+    (when (member type '("single" "multi"))
+      (omnigent-conversation--style-request
+       id (widget-get widget :from) (widget-get widget :to)))
     ;; Editing must not rebuild the form that owns the current widget.
     (let ((omnigent-conversation-elicitation-change-hook nil))
       (omnigent-conversation-elicitation-set-draft id draft))))
@@ -3873,17 +3892,7 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
       (when pending
         (insert "Submitting...")))
     (insert "\n\n")
-    (add-text-properties
-     start (point)
-     (list
-      'omnigent-conversation-request-id
-      id
-      'line-prefix
-      "   "
-      'wrap-prefix
-      "   "
-      'rear-nonsticky
-      t))))
+    (omnigent-conversation--style-request id start (point))))
 
 (defun omnigent-conversation--widget-before-change (start end)
   "Apply widget edit protection to request fields between START and END only."
