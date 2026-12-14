@@ -40,12 +40,14 @@
   "Stop connections and invalidate requests for the current server."
   (cl-incf omnigent-transport--generation)
   (clrhash omnigent-transport--logins)
+  (dolist (process (process-list))
+    (when (memq (process-buffer process) omnigent-transport--requests)
+      ;; Prevent url-http from retrying a canceled request.
+      (set-process-sentinel process #'ignore)
+      (delete-process process)))
   (dolist (buffer omnigent-transport--requests)
     (when (buffer-live-p buffer)
-      (when-let* ((process (get-buffer-process buffer)))
-        (delete-process process))
-      (when (buffer-live-p buffer)
-        (kill-buffer buffer))))
+      (kill-buffer buffer)))
   (setq omnigent-transport--requests nil)
   (mapc
    #'omnigent-transport-stop-session-stream
