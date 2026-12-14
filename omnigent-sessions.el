@@ -1451,6 +1451,13 @@ Show the ID for unnamed hosts and qualify duplicate names with IDs."
           id)))
      hosts)))
 
+(defun omnigent-sessions--disk-warning (host)
+  "Return a short disk warning for online HOST, if applicable."
+  (when (equal (alist-get 'status host) "online")
+    (pcase (alist-get 'level (alist-get 'disk_status host))
+      ("low" "Low disk space")
+      ("critical" "Disk almost full"))))
+
 (defun omnigent-sessions--select-host
     (generation
      callback
@@ -1488,7 +1495,15 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
            (choices
             (mapcar
              (lambda (host)
-               (rassoc (alist-get 'host_id host) labels))
+               (let ((entry (rassoc (alist-get 'host_id host) labels))
+                     (warning
+                      (and (cdr hosts)
+                           (omnigent-sessions--disk-warning host))))
+                 (if warning
+                     (cons
+                      (format "%s [%s]" (car entry) warning)
+                      (cdr entry))
+                   entry)))
              hosts)))
       (if (null choices)
           (omnigent-sessions--error
@@ -1505,7 +1520,18 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
                       (quit
                        nil))
                   (caar choices)))
-               (host-id (cdr (assoc choice choices))))
+               (host-id (cdr (assoc choice choices)))
+               (warning
+                (and (not (cdr hosts))
+                     (omnigent-sessions--disk-warning (car hosts))))
+               (finish
+                (lambda (target)
+                  (funcall callback target)
+                  (when (and target
+                             warning
+                             (= generation
+                                omnigent-transport--generation))
+                    (message "%s on %s" warning choice)))))
           (if (not choice)
               (funcall callback nil)
             (unless (= generation omnigent-transport--generation)
@@ -1513,16 +1539,16 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
                "Server changed during workspace selection"))
             (cond
              (host-only
-              (funcall callback host-id))
+              (funcall finish host-id))
              (fixed-workspace
-              (funcall callback (cons host-id fixed-workspace)))
+              (funcall finish (cons host-id fixed-workspace)))
              (t
               (message "Reading workspaces on %s..." choice)
               (omnigent-sessions--workspace-directories
                host-id ""
                (apply-partially
                 #'omnigent-sessions--select-workspace
-                generation host-id choice callback
+                generation host-id choice finish
                 (and (equal host-id (alist-get 'host_id session))
                      session))))))))))))
 
