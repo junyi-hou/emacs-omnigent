@@ -3,6 +3,39 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-session-pr-links-refresh-after-uncertain-write
+    ()
+  "Read the current links even when the server response is lost."
+  (let ((omnigent-session--pull-requests-pending
+         (make-hash-table :test 'equal))
+        requests
+        refreshed)
+    (puthash "s" 'stale omnigent-session--pull-requests-pending)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id method path callback &optional data)
+                 (push (list method path data) requests)
+                 (funcall callback nil nil)))
+              ((symbol-function
+                'omnigent-session--refresh-pull-requests)
+               (lambda (id)
+                 (should-not
+                  (gethash
+                   id omnigent-session--pull-requests-pending))
+                 (push id refreshed))))
+      (omnigent--change-pr-link "s" "https://example.org/1" t)
+      (should (equal (caar requests) "POST"))
+      (should
+       (equal
+        (alist-get 'url (nth 2 (car requests)))
+        "https://example.org/1"))
+      (omnigent--change-pr-link "s" "https://example.org/1" nil)
+      (should (equal (caar requests) "DELETE"))
+      (should
+       (string-suffix-p
+        "?url=https%3A%2F%2Fexample.org%2F1" (cadar requests)))
+      (should (equal refreshed '("s" "s")))
+      (should (= (length requests) 2)))))
+
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
   (with-temp-buffer
