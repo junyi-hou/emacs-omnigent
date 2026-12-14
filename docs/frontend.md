@@ -340,7 +340,10 @@ succeeds with an empty patch.
 On a full PR diff with both revision IDs, select source lines on one side
 of one hunk and press `C-c C-c` to edit a comment below those lines.
 Press `C-c C-c` to save the comment or `C-c C-k` to discard the draft.
-Display saved comments as Markdown in overlays below their source lines.
+When point enters a commented range, highlight the range and show the
+saved comments as Markdown in a posframe. Place it below and to the right
+of point if it fits. Otherwise, place it above and to the left. Hide the
+posframe when point leaves the range.
 Check server capability before editing or saving PR comments. Use the
 revisions and line numbers from the server patch so review works without
 a checkout or TRAMP.
