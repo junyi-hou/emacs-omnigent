@@ -37,6 +37,38 @@
          (omnigent-session-action-at-point)
          :type 'user-error)))))
 
+(ert-deftest omnigent-refresh-all-connections-restarts-live-updates ()
+  "Restart session updates and reconnect each open session."
+  (let ((omnigent-sessions-updates 'old-updates)
+        (first (generate-new-buffer " *omnigent-refresh-first*"))
+        (second (generate-new-buffer " *omnigent-refresh-second*"))
+        (draft (generate-new-buffer " *omnigent-refresh-draft*"))
+        calls)
+    (unwind-protect
+        (progn
+          (with-current-buffer first
+            (setq-local omnigent-conversation-session-id "first"))
+          (with-current-buffer second
+            (setq-local omnigent-conversation-session-id "second"))
+          (let ((omnigent-sessions--buffers
+                 (list (cons "first" first) (cons "second" second))))
+            (cl-letf (((symbol-function
+                        'omnigent-transport-stop-session-updates)
+                       (lambda (updates) (push updates calls)))
+                      ((symbol-function 'omnigent-sessions-start)
+                       (lambda () (push 'start calls)))
+                      ((symbol-function
+                        'omnigent-conversation-reconnect)
+                       (lambda () (push (current-buffer) calls))))
+              (with-current-buffer draft
+                (call-interactively
+                 #'omnigent-refresh-all-connections)
+                (should (eq (current-buffer) draft)))))
+          (should
+           (equal
+            (reverse calls) (list 'old-updates 'start first second))))
+      (mapc #'kill-buffer (list first second draft)))))
+
 (ert-deftest omnigent-connect-sets-server-url ()
   "Reset transport and load frontend data without selecting a session."
   (let ((omnigent-server-url "http://old.example")
