@@ -136,7 +136,7 @@ periodically.
 
 | Key | Command | Action |
 |---|---|---|
-| `x` | `omnigent-session-action-at-point` | Choose an action for the current row. |
+| `x` | `omnigent-session-action-at-point` | Open the Transient menu for the current row. |
 | `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |
 | `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff for the session at point. |
 | `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. Expand a session to look for saved side chats. |

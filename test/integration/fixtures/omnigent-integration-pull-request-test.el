@@ -189,10 +189,17 @@
                         '(("Unlink PR"
                            .
                            omnigent-session-unlink-pr))))
-                   (cl-letf (((symbol-function 'completing-read)
-                              (lambda (_ choices &rest _)
-                                (should (assoc "Unlink PR" choices))
-                                "Unlink PR"))
+                   (cl-letf (((symbol-function 'transient-setup)
+                              (lambda (_prefix
+                                       _layout _edit &rest args)
+                                (call-interactively
+                                 (nth
+                                  2
+                                  (seq-find
+                                   (lambda
+                                     (item)
+                                     (equal (cadr item) "Unlink PR"))
+                                   (plist-get args :scope))))))
                              ((symbol-function 'y-or-n-p)
                               (lambda (_) t)))
                      (call-interactively (key-binding (kbd "x")))))
@@ -215,10 +222,16 @@
                (with-current-buffer "*omnigent-sessions*"
                  (goto-char
                   (omnigent-integration--session-row created))
-                 (cl-letf (((symbol-function 'completing-read)
-                            (lambda (_ choices &rest _)
-                              (should (assoc "Link PR" choices))
-                              "Link PR"))
+                 (cl-letf (((symbol-function 'transient-setup)
+                            (lambda (_prefix _layout _edit &rest args)
+                              (call-interactively
+                               (nth
+                                2
+                                (seq-find
+                                 (lambda
+                                   (item)
+                                   (equal (cadr item) "Link PR"))
+                                 (plist-get args :scope))))))
                            ((symbol-function 'read-string)
                             (lambda (&rest _)
                               (omnigent-integration--pr-url 42))))
