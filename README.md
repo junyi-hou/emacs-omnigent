@@ -31,11 +31,16 @@ their execution hosts when you disconnect Emacs.
 - Open a private side chat with `/btw` or `/side`. Call the Emacs Lisp API
   `omnigent-side-chat-ask` for a one-shot answer without opening a buffer.
 
-### Show Diff/PR Linked to a Session
+### Workspace diffs and pull requests
 
 - Open a combined workspace diff from the session list or a conversation.
-- Open linked pull requests (PRs) in your browser or view their diffs from the
-  session list.
+  Syntax highlighting and dimmed inactive hunks help you read the changes.
+- Open a linked pull request (PR) in your browser or review it in Emacs.
+  View individual commits or compare a commit with the PR head.
+- Save comments on selected lines in the full PR diff. Attach selected
+  comments to a chat draft for the agent.
+- Use the PR action menu to change the PR status, merge the PR, or manage
+  its place in the merge queue when the repository permits these actions.
 
 ### Server connections
 
@@ -65,7 +70,7 @@ their execution hosts when you disconnect Emacs.
 ## Installation
 
 Use Emacs 29.1 or later (CI runs only on Emacs 30.2 and 31.1). The package requires
-`websocket`, `markdown-mode`, and `transient`. The package manager installs these
+`websocket`, `markdown-mode`, `transient`, and `posframe`. The package manager installs these
 dependencies. In addition to the Emacs dependencies, we need `curl` for session streams
 and `diff` to display workspace patches.
 
@@ -239,6 +244,18 @@ in Emacs. Press `C-u d` on a PR row to select a commit by short SHA and
 subject and view its diff. Press `C-u C-u d` to select a base commit and
 compare it to the pinned PR head. The picker labels commits that head
 related PRs when the server supplies this information.
+
+To write review comments, use graphical Emacs with a server that supports
+PR comments. Open the full PR diff and select lines on one side of a
+single hunk.
+
+| Key | Review action |
+|---|---|
+| `C-c C-c` | Start a comment on the selected lines. Press again in the editor to save it. |
+| `C-c C-k` | Discard the current draft. |
+| `C-c C-e` | Edit the saved comment at point. |
+| `C-c C-d` | Delete the saved comment at point after confirmation. |
+| `C-c C-a` | Choose saved comments to attach to the session's chat draft. |
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
