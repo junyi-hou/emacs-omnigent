@@ -93,8 +93,36 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
     (omnigent--open (alist-get 'id session)
                     (alist-get 'title session))))
 
+(defvar omnigent--focused-conversation nil
+  "Conversation buffer that last had focus, or nil.")
+
+(defun omnigent--conversation-focus ()
+  "Recover a disconnected stream or refresh an outdated snapshot."
+  (when (and omnigent-conversation--stream
+             (not omnigent-conversation--invalid)
+             (not omnigent-conversation--loading))
+    (if omnigent-conversation--connected
+        (when-let* ((snapshot
+                     (omnigent-session--update-time
+                      omnigent-conversation--workspace-context))
+                    (latest
+                     (omnigent-session--update-time
+                      (omnigent-sessions--cached-row
+                       omnigent-conversation-session-id)))
+                    ((time-less-p snapshot latest)))
+          (omnigent-transport-refresh-session-stream
+           omnigent-conversation--stream))
+      (when (and omnigent-conversation--stream-disconnected
+                 (not
+                  (omnigent-stream-timer
+                   omnigent-conversation--stream))
+                 (not
+                  (omnigent-stream-process
+                   omnigent-conversation--stream)))
+        (omnigent-conversation-reconnect)))))
+
 (defun omnigent--selection (&rest _ignored)
-  "Record when the user leaves a selected, visible conversation."
+  "Track conversation visits and recover the buffer when it gains focus."
   (unless omnigent--changing-windows
     (let* ((window (selected-window))
            (buffer (window-buffer window))
@@ -102,7 +130,16 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
             (when (eq (frame-visible-p (window-frame window)) t)
               (with-current-buffer buffer
                 (when (derived-mode-p 'omnigent-conversation-mode)
-                  omnigent-conversation-session-id)))))
+                  omnigent-conversation-session-id))))
+           (focused
+            (and id
+                 (frame-focus-state (window-frame window))
+                 buffer)))
+      (unless (eq focused omnigent--focused-conversation)
+        (setq omnigent--focused-conversation focused)
+        (when focused
+          (with-current-buffer focused
+            (omnigent--conversation-focus))))
       (unless (equal id omnigent-session--visiting)
         (when (and omnigent-session--visiting
                    (not (eq (gethash omnigent-session--visiting

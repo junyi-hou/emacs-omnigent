@@ -107,6 +107,58 @@
         "4w+"))
       (should (equal (omnigent--session-age "invalid") "n/a")))))
 
+(ert-deftest omnigent-selection-recovers-on-focus ()
+  "Reconnect a dropped stream or refresh a stale snapshot on focus."
+  (let ((omnigent-session--visiting nil)
+        (omnigent-session--last-visits (make-hash-table :test 'equal))
+        (omnigent--focused-conversation nil)
+        (focused t)
+        (updates 10)
+        calls)
+    (save-window-excursion
+      (with-temp-buffer
+        (setq-local major-mode 'omnigent-conversation-mode)
+        (setq-local omnigent-conversation-session-id "a")
+        (setq-local omnigent-conversation--stream
+                    (omnigent-transport--make-stream))
+        (setq-local omnigent-conversation--workspace-context
+                    '((updated_at . 10)))
+        (setq-local omnigent-conversation--connected t)
+        (set-window-buffer (selected-window) (current-buffer))
+        (cl-letf (((symbol-function 'frame-visible-p)
+                   (lambda (&optional _) t))
+                  ((symbol-function 'frame-focus-state)
+                   (lambda (&optional _) focused))
+                  ((symbol-function 'omnigent-sessions--cached-row)
+                   (lambda (_) `((updated_at . ,updates))))
+                  ((symbol-function 'omnigent-session-render)
+                   #'ignore)
+                  ((symbol-function
+                    'omnigent-transport-refresh-session-stream)
+                   (lambda (_) (push 'refresh calls)))
+                  ((symbol-function 'omnigent-conversation-reconnect)
+                   (lambda () (push 'reconnect calls))))
+          (omnigent--selection)
+          (setq updates 11)
+          (omnigent--selection)
+          (should-not calls)
+          (setq focused nil)
+          (omnigent--selection)
+          (setq focused t)
+          (omnigent--selection)
+          (should (equal calls '(refresh)))
+          (setq
+           omnigent-conversation--connected nil
+           omnigent-conversation--stream-disconnected t)
+          (let ((conversation (current-buffer)))
+            (with-temp-buffer
+              (set-window-buffer (selected-window) (current-buffer))
+              (omnigent--selection)
+              (set-window-buffer (selected-window) conversation)
+              (omnigent--selection)))
+          (omnigent--selection)
+          (should (equal calls '(reconnect refresh))))))))
+
 (ert-deftest omnigent-session-update-tracks-visible-revisits ()
   "Keep updates until the conversation is selected in a visible window."
   (let ((omnigent-session--visiting nil)
