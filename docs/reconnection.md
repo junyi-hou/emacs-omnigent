@@ -67,8 +67,9 @@ interactive loading of older history remains deferred.
 1. Detect a closed or stale connection. Retain the last known state and keep
    the composer editable.
 2. Retry automatically during an active turn with capped backoff. An idle
-   conversation reconnects when the user sends a prompt or invokes
-   `C-c C-r`. Show an animated indicator for prompt-triggered recovery and
+   conversation with a disconnected stream reconnects when its buffer gains
+   focus, the user sends a prompt, or the user invokes `C-c C-r`.
+   Show an animated indicator for prompt-triggered recovery and
    retain the draft if reconnection fails. Keep at most one active process
    and reconnect timer per stream handle.
 3. Start the session SSE request, then fetch session metadata and bounded committed
@@ -90,7 +91,20 @@ interactive loading of older history remains deferred.
 
 Each conversation recovers independently. A working WebSocket does not prove that
 its SSE streams work, or that their snapshots loaded successfully. Follow the frontend
-policy: do not add stale-state visual indicators in v1. Opening an existing conversation does not start recovery.
+policy: do not add stale-state visual indicators in v1.
+
+### Conversation focus
+
+Check the conversation when the user selects its buffer, reopens it from the
+session list, or returns focus to its frame. If SSE disconnected, restart the
+stream and load a fresh REST snapshot. Leave a pending retry or an active
+recovery alone. Keep the separate failure rules for invalid snapshots.
+
+If SSE is connected, keep the stream open. Refresh only the REST snapshot
+when the cached session row has a later `updated_at` than the last successful
+snapshot. Equal or missing timestamps do not trigger a read. This comparison
+can miss changes within the same second or changes that do not update the
+timestamp. Live events can also have delivered the changes already.
 
 ### Subscription readiness and overlap
 
