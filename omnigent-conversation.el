@@ -65,6 +65,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Timer for retrying a failed session snapshot.")
 (defvar-local omnigent-conversation--retry-count 0
   "Number of consecutive snapshot failures awaiting recovery.")
+(defvar-local omnigent-conversation--retry-wanted nil
+  "Non-nil after a snapshot failure that automatic recovery may retry.")
 (defvar-local omnigent-conversation--connected t)
 (defvar-local omnigent-conversation--stream-disconnected nil
   "Non-nil while recovering from a stream or snapshot failure.")
@@ -591,6 +593,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 (defun omnigent-conversation--freeze (&optional recoverable)
   "Stop recovery.  RECOVERABLE allows retrying on the next send."
   (setq
+   omnigent-conversation--retry-wanted nil
    omnigent-conversation--invalid t
    omnigent-conversation--stream-disconnected recoverable
    omnigent-conversation--loading nil
@@ -601,6 +604,22 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
   (omnigent-conversation--close)
   (omnigent-conversation--notify-submission-change))
 
+(defun omnigent-conversation--retry-p ()
+  "Return non-nil when this conversation may reconnect automatically.
+The server must be reachable: the session-updates WebSocket is connected,
+or no WebSocket exists.  The conversation must have an active turn or be
+shown in a window of a visible frame."
+  (and (or (not omnigent-sessions-updates)
+           (omnigent-session-updates-connected
+            omnigent-sessions-updates))
+       ;; Not `omnigent-conversation--busy-p': it is nil while frozen.
+       (or omnigent-conversation--response-id
+           (member omnigent-conversation--status '("running" "waiting"))
+           (seq-some
+            (lambda (window)
+              (eq (frame-visible-p (window-frame window)) t))
+            (get-buffer-window-list nil 'no-minibuf t)))))
+
 (defun omnigent-conversation--invalidate (status body)
   "Freeze this buffer after snapshot failure STATUS and BODY and report recovery."
   (unless omnigent-conversation--invalid
@@ -610,27 +629,33 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
         (omnigent-sessions--frame
          `((type . "removed")
            (ids . ,(vector omnigent-conversation-session-id)))))
-      (if (and (not sending)
-               omnigent-conversation-auto-recovery
-               (not
-                (member
-                 body
-                 '("Invalid session snapshot"
-                   "Snapshot event buffer overflow")))
-               (or (null status)
-                   (consp status)
-                   (memq status '(408 429 500 502 503 504))))
-          (let ((buffer (current-buffer)))
-            (cl-incf omnigent-conversation--retry-count)
-            (setq omnigent-conversation--retry-timer
-                  (run-at-time
-                   (omnigent-transport--reconnect-delay
-                    omnigent-conversation--retry-count)
-                   nil
-                   (lambda ()
-                     (when (buffer-live-p buffer)
-                       (with-current-buffer buffer
-                         (omnigent-conversation-reconnect)))))))
+      (setq omnigent-conversation--retry-wanted
+            (and (not sending)
+                 omnigent-conversation-auto-recovery
+                 (not
+                  (member
+                   body
+                   '("Invalid session snapshot"
+                     "Snapshot event buffer overflow")))
+                 (or (null status)
+                     (consp status)
+                     (memq status '(408 429 500 502 503 504)))))
+      (if omnigent-conversation--retry-wanted
+          (when (omnigent-conversation--retry-p)
+            (let ((buffer (current-buffer)))
+              (cl-incf omnigent-conversation--retry-count)
+              (setq omnigent-conversation--retry-timer
+                    (run-at-time
+                     (omnigent-transport--reconnect-delay
+                      omnigent-conversation--retry-count)
+                     nil
+                     (lambda ()
+                       (when (buffer-live-p buffer)
+                         (with-current-buffer buffer
+                           (setq omnigent-conversation--retry-timer
+                                 nil)
+                           (when (omnigent-conversation--retry-p)
+                             (omnigent-conversation-reconnect)))))))))
         (message
          "%s. %s"
          (omnigent-transport-error-message

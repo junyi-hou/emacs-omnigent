@@ -189,6 +189,8 @@
   "Hook called with an error description string.")
 (defvar omnigent-sessions-open-hook nil
   "Hook called with a newly created session alist so a frontend can open it.")
+(defvar omnigent-sessions-connect-hook nil
+  "Hook called each time the session-updates WebSocket opens.")
 (defvar omnigent-sessions--refresh-number 0)
 (defvar omnigent-sessions--refresh-state nil
   "Active root request number paired with a pending refresh flag.")
@@ -1280,7 +1282,9 @@ Pass the status and response body to CALLBACK when supplied."
   (omnigent-transport-start-session-updates
    #'omnigent-sessions--frame
    (lambda (error) (omnigent-sessions--error "Session updates" error))
-   #'omnigent-session-refresh))
+   (lambda ()
+     (omnigent-session-refresh)
+     (run-hooks 'omnigent-sessions-connect-hook))))
 
 (defun omnigent-sessions-start ()
   "Fetch the session list and start live session updates."

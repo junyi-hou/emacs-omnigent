@@ -111,29 +111,42 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
     buffers))
 
 (defun omnigent--conversation-focus ()
-  "Recover a disconnected stream or refresh an outdated snapshot."
+  "Recover a disconnected stream or refresh an outdated snapshot.
+Do nothing unless `omnigent-conversation--retry-p' allows it."
   (when (and omnigent-conversation--stream
-             (not omnigent-conversation--invalid)
-             (not omnigent-conversation--loading))
-    (if omnigent-conversation--connected
-        (when-let* ((snapshot
-                     (omnigent-session--update-time
-                      omnigent-conversation--workspace-context))
-                    (latest
-                     (omnigent-session--update-time
-                      (omnigent-sessions--cached-row
-                       omnigent-conversation-session-id)))
-                    ((time-less-p snapshot latest)))
-          (omnigent-transport-refresh-session-stream
-           omnigent-conversation--stream))
-      (when (and omnigent-conversation--stream-disconnected
-                 (not
-                  (omnigent-stream-timer
-                   omnigent-conversation--stream))
-                 (not
-                  (omnigent-stream-process
-                   omnigent-conversation--stream)))
-        (omnigent-conversation-reconnect)))))
+             (not omnigent-conversation--loading)
+             (omnigent-conversation--retry-p))
+    (cond
+     (omnigent-conversation--invalid
+      (when (and omnigent-conversation--retry-wanted
+                 (not omnigent-conversation--retry-timer))
+        (omnigent-conversation-reconnect)))
+     (omnigent-conversation--connected
+      (when-let* ((snapshot
+                   (omnigent-session--update-time
+                    omnigent-conversation--workspace-context))
+                  (latest
+                   (omnigent-session--update-time
+                    (omnigent-sessions--cached-row
+                     omnigent-conversation-session-id)))
+                  ((time-less-p snapshot latest)))
+        (omnigent-transport-refresh-session-stream
+         omnigent-conversation--stream)))
+     ((and omnigent-conversation--stream-disconnected
+           (not
+            (omnigent-stream-timer
+             omnigent-conversation--stream))
+           (not
+            (omnigent-stream-process
+             omnigent-conversation--stream)))
+      (omnigent-conversation-reconnect)))))
+
+(defun omnigent--recover-conversations ()
+  "Recover each open conversation that the retry rule allows."
+  (dolist (entry omnigent-sessions--buffers)
+    (when (buffer-live-p (cdr entry))
+      (with-current-buffer (cdr entry)
+        (omnigent--conversation-focus)))))
 
 (defun omnigent--selection (&rest _ignored)
   "Track conversation visits and recover buffers when they become visible."
@@ -321,6 +334,7 @@ For CLEANUP, check write permission independently of conversation state."
  :after after-focus-change-function #'omnigent--selection)
 
 (add-hook 'omnigent-sessions-open-hook #'omnigent--created)
+(add-hook 'omnigent-sessions-connect-hook #'omnigent--recover-conversations)
 
 (defun omnigent--conversation-follow-session-link (url)
   "Open the session in URL through the current server connection."
@@ -3903,9 +3917,8 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
       omnigent--conversation-skip-history
       (lambda ()
         (and (buffer-live-p buffer)
-             (or (memq buffer (omnigent--visible-conversations))
-                 (with-current-buffer buffer
-                   (omnigent-conversation--busy-p)))))))
+             (with-current-buffer buffer
+               (omnigent-conversation--retry-p))))))
     ;; A synchronous snapshot setup failure can arrive before the handle is assigned.
     (when omnigent-conversation--invalid
       (omnigent-transport-stop-session-stream

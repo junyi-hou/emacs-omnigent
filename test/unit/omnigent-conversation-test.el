@@ -1812,7 +1812,9 @@
     ()
   "Retry temporary failures in place while preserving the composer draft."
   (with-temp-buffer
-    (setq omnigent-conversation-session-id "retry")
+    (setq
+     omnigent-conversation-session-id "retry"
+     omnigent-conversation--status "running")
     (insert "draft")
     (let (retry
           connected)
@@ -1830,6 +1832,87 @@
         (should omnigent-conversation--loading)
         (should-not buffer-read-only)
         (should (equal (buffer-string) "draft"))))))
+
+(ert-deftest omnigent-conversation-retry-rule ()
+  "Retry only when the server is reachable and the turn is active or shown."
+  (let ((omnigent-sessions-updates nil)
+        (visibility t))
+    (save-window-excursion
+      (with-temp-buffer
+        (cl-letf (((symbol-function 'frame-visible-p)
+                   (lambda (&optional _) visibility)))
+          (should-not (omnigent-conversation--retry-p))
+          (setq omnigent-conversation--status "running")
+          (should (omnigent-conversation--retry-p))
+          (setq omnigent-conversation--status "idle")
+          (should-not (omnigent-conversation--retry-p))
+          (set-window-buffer (selected-window) (current-buffer))
+          (should (omnigent-conversation--retry-p))
+          (setq visibility 'icon)
+          (should-not (omnigent-conversation--retry-p))
+          (setq
+           visibility t
+           omnigent-sessions-updates
+           (omnigent-transport--make-session-updates))
+          (should-not (omnigent-conversation--retry-p))
+          (setf (omnigent-session-updates-connected
+                 omnigent-sessions-updates)
+                t)
+          (should (omnigent-conversation--retry-p)))))))
+
+(ert-deftest omnigent-conversation-defers-snapshot-retry ()
+  "Hold a temporary snapshot failure until the retry rule allows it."
+  (let ((omnigent-sessions-updates
+         (omnigent-transport--make-session-updates))
+        (omnigent-sessions--buffers nil)
+        connected)
+    (with-temp-buffer
+      (setq
+       omnigent-conversation-session-id "retry"
+       omnigent-conversation--status "running"
+       omnigent-conversation--stream
+       (omnigent-transport--make-stream)
+       omnigent-sessions--buffers
+       (list (cons "retry" (current-buffer))))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (_delay _repeat callback &rest _) callback))
+                ((symbol-function 'omnigent--conversation-connect)
+                 (lambda () (setq connected t))))
+        (ert-info ("Wait while the server is unreachable")
+          (omnigent-conversation--invalidate 503 nil)
+          (should omnigent-conversation--invalid)
+          (should-not omnigent-conversation--retry-timer)
+          (omnigent--recover-conversations)
+          (should-not connected))
+        (ert-info ("Retry when the WebSocket opens")
+          (setf (omnigent-session-updates-connected
+                 omnigent-sessions-updates)
+                t)
+          (omnigent--recover-conversations)
+          (should connected)
+          (should-not omnigent-conversation--invalid))
+        (ert-info ("Check the rule again when the timer fires")
+          (setq connected nil)
+          (omnigent-conversation--invalidate 503 nil)
+          (should omnigent-conversation--retry-timer)
+          (setf (omnigent-session-updates-connected
+                 omnigent-sessions-updates)
+                nil)
+          (funcall omnigent-conversation--retry-timer)
+          (should-not connected)
+          (should-not omnigent-conversation--retry-timer)
+          (setf (omnigent-session-updates-connected
+                 omnigent-sessions-updates)
+                t)
+          (omnigent--recover-conversations)
+          (should connected))
+        (ert-info ("Never retry a failure that is not temporary")
+          (setq connected nil)
+          (omnigent-conversation--invalidate
+           nil "Invalid session snapshot")
+          (should-not omnigent-conversation--retry-timer)
+          (omnigent--recover-conversations)
+          (should-not connected))))))
 
 (ert-deftest
     omnigent-conversation-recovery-failure-freezes-and-rejects-late-work

@@ -159,8 +159,8 @@
 
 (ert-deftest omnigent-conversation-retries-visible-streams ()
   "Reconnect a closed stream while its buffer is visible or busy."
-  (let ((visibility t)
-        (busy nil)
+  (let ((omnigent-sessions-updates nil)
+        (visibility t)
         predicate)
     (save-window-excursion
       (with-temp-buffer
@@ -171,8 +171,6 @@
                    (lambda (&rest args)
                      (setq predicate (nth 7 args))
                      nil))
-                  ((symbol-function 'omnigent-conversation--busy-p)
-                   (lambda () busy))
                   ((symbol-function 'frame-visible-p)
                    (lambda (&optional _) visibility)))
           (omnigent--conversation-connect)
@@ -181,7 +179,7 @@
           (should (funcall predicate))
           (setq visibility 'icon)
           (should-not (funcall predicate))
-          (setq busy t)
+          (setq-local omnigent-conversation--status "running")
           (should (funcall predicate)))))))
 
 (ert-deftest omnigent-session-update-tracks-visible-revisits ()
