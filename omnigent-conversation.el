@@ -2151,7 +2151,9 @@ GROUPED displays reasoning text directly in its parent fold."
              (equal (alist-get 'role item) "user")
              (omnigent-conversation--sub-agent-p item)))
        nil)
-      ("reasoning" (if grouped
+      ("reasoning"
+       (setq text (string-trim-right text))
+       (if grouped
            (insert
             (propertize text
                         'face
