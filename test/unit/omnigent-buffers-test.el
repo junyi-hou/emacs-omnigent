@@ -159,6 +159,43 @@
           (omnigent--selection)
           (should (equal calls '(reconnect refresh))))))))
 
+(ert-deftest omnigent-recover-visible-conversations ()
+  "Check each visible conversation once and skip hidden frames."
+  (let ((window-min-height 1)
+        (window-min-width 1)
+        (visibility t)
+        (a (generate-new-buffer " *omnigent-a*"))
+        (b (generate-new-buffer " *omnigent-b*"))
+        (other (generate-new-buffer " *omnigent-other*"))
+        calls)
+    (unwind-protect
+        (save-window-excursion
+          (dolist (buffer (list a b))
+            (with-current-buffer buffer
+              (setq-local major-mode 'omnigent-conversation-mode)))
+          (delete-other-windows)
+          (set-window-buffer (selected-window) a)
+          (set-window-buffer (split-window) a)
+          (set-window-buffer (split-window) b)
+          (set-window-buffer (split-window) other)
+          (cl-letf (((symbol-function 'frame-visible-p)
+                     (lambda (&optional _) visibility))
+                    ((symbol-function 'omnigent--conversation-focus)
+                     (lambda () (push (current-buffer) calls))))
+            (omnigent--recover-visible-conversations)
+            (should
+             (equal
+              (sort calls
+                    (lambda (x y)
+                      (string< (buffer-name x) (buffer-name y))))
+              (list a b)))
+            (setq
+             calls nil
+             visibility 'icon)
+            (omnigent--recover-visible-conversations)
+            (should-not calls)))
+      (mapc #'kill-buffer (list a b other)))))
+
 (ert-deftest omnigent-session-update-tracks-visible-revisits ()
   "Keep updates until the conversation is selected in a visible window."
   (let ((omnigent-session--visiting nil)

@@ -68,7 +68,8 @@ interactive loading of older history remains deferred.
    the composer editable.
 2. Retry automatically during an active turn with capped backoff. An idle
    conversation with a disconnected stream reconnects when its buffer gains
-   focus, the user sends a prompt, or the user invokes `C-c C-r`.
+   focus, when Emacs becomes idle while its buffer is visible, when the user
+   sends a prompt, or when the user invokes `C-c C-r`.
    Show an animated indicator for prompt-triggered recovery and
    retain the draft if reconnection fails. Keep at most one active process
    and reconnect timer per stream handle.
@@ -99,6 +100,11 @@ Check the conversation when the user selects its buffer, reopens it from the
 session list, or returns focus to its frame. If SSE disconnected, restart the
 stream and load a fresh REST snapshot. Leave a pending retry or an active
 recovery alone. Keep the separate failure rules for invalid snapshots.
+
+Do the same check for each conversation buffer in a window of a visible
+frame after Emacs is idle for two seconds. The buffer does not need focus.
+The check runs once for each idle period, so a failed reconnect waits for
+the next idle period.
 
 If SSE is connected, keep the stream open. Refresh only the REST snapshot
 when the cached session row has a later `updated_at` than the last successful

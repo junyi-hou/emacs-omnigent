@@ -121,6 +121,23 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
                    omnigent-conversation--stream)))
         (omnigent-conversation-reconnect)))))
 
+(defun omnigent--recover-visible-conversations ()
+  "Recover each conversation buffer shown in a visible frame."
+  (let (buffers)
+    (dolist (frame (frame-list))
+      (when (eq (frame-visible-p frame) t)
+        (dolist (window (window-list frame 'no-minibuf))
+          (let ((buffer (window-buffer window)))
+            (unless (memq buffer buffers)
+              (push buffer buffers)
+              (with-current-buffer buffer
+                (when (derived-mode-p 'omnigent-conversation-mode)
+                  (omnigent--conversation-focus))))))))))
+
+(defvar omnigent--recovery-timer
+  (run-with-idle-timer 2 t #'omnigent--recover-visible-conversations)
+  "Idle timer that recovers visible conversation buffers.")
+
 (defun omnigent--selection (&rest _ignored)
   "Track conversation visits and recover the buffer when it gains focus."
   (unless omnigent--changing-windows

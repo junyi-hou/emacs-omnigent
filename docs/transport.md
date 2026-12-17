@@ -84,7 +84,8 @@ after live traffic and report failures before the stream receives traffic.
 Treat a `[DONE]` frame and a curl process exit as a connection close. A
 conversation with an active turn reconnects with a one-second minimum delay
 and capped backoff for failed connects. Idle conversations wait for buffer
-focus, a prompt, or a manual reconnect. The snapshot callback runs after
+focus, an idle period while the buffer is visible, a prompt, or a manual
+reconnect. The snapshot callback runs after
 each connection starts. The conversation layer reconciles snapshot items
 and stream events.
 
