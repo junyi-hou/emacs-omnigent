@@ -82,12 +82,11 @@ before the gateway cuts the stream at about 300 seconds. Suppress curl errors
 after live traffic and report failures before the stream receives traffic.
 
 Treat a `[DONE]` frame and a curl process exit as a connection close. A
-conversation with an active turn reconnects with a one-second minimum delay
-and capped backoff for failed connects. Idle conversations wait for buffer
-focus, an idle period while the buffer is visible, a prompt, or a manual
-reconnect. The snapshot callback runs after
-each connection starts. The conversation layer reconciles snapshot items
-and stream events.
+conversation with an active turn or a visible buffer reconnects with a
+one-second minimum delay and capped backoff for failed connects. Hidden idle
+conversations wait until the buffer becomes visible, a prompt, or a manual
+reconnect. The snapshot callback runs after each connection starts. The
+conversation layer reconciles snapshot items and stream events.
 
 The transport builds the session snapshot in this order:
 

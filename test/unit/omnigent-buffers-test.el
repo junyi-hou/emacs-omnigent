@@ -107,12 +107,12 @@
         "4w+"))
       (should (equal (omnigent--session-age "invalid") "n/a")))))
 
-(ert-deftest omnigent-selection-recovers-on-focus ()
-  "Reconnect a dropped stream or refresh a stale snapshot on focus."
+(ert-deftest omnigent-selection-recovers-when-visible ()
+  "Reconnect a dropped stream or refresh a stale snapshot when shown."
   (let ((omnigent-session--visiting nil)
         (omnigent-session--last-visits (make-hash-table :test 'equal))
-        (omnigent--focused-conversation nil)
-        (focused t)
+        (omnigent--visible-conversations nil)
+        (visibility t)
         (updates 10)
         calls)
     (save-window-excursion
@@ -126,9 +126,7 @@
         (setq-local omnigent-conversation--connected t)
         (set-window-buffer (selected-window) (current-buffer))
         (cl-letf (((symbol-function 'frame-visible-p)
-                   (lambda (&optional _) t))
-                  ((symbol-function 'frame-focus-state)
-                   (lambda (&optional _) focused))
+                   (lambda (&optional _) visibility))
                   ((symbol-function 'omnigent-sessions--cached-row)
                    (lambda (_) `((updated_at . ,updates))))
                   ((symbol-function 'omnigent-session-render)
@@ -142,9 +140,9 @@
           (setq updates 11)
           (omnigent--selection)
           (should-not calls)
-          (setq focused nil)
+          (setq visibility 'icon)
           (omnigent--selection)
-          (setq focused t)
+          (setq visibility t)
           (omnigent--selection)
           (should (equal calls '(refresh)))
           (setq
@@ -159,42 +157,32 @@
           (omnigent--selection)
           (should (equal calls '(reconnect refresh))))))))
 
-(ert-deftest omnigent-recover-visible-conversations ()
-  "Check each visible conversation once and skip hidden frames."
-  (let ((window-min-height 1)
-        (window-min-width 1)
-        (visibility t)
-        (a (generate-new-buffer " *omnigent-a*"))
-        (b (generate-new-buffer " *omnigent-b*"))
-        (other (generate-new-buffer " *omnigent-other*"))
-        calls)
-    (unwind-protect
-        (save-window-excursion
-          (dolist (buffer (list a b))
-            (with-current-buffer buffer
-              (setq-local major-mode 'omnigent-conversation-mode)))
-          (delete-other-windows)
-          (set-window-buffer (selected-window) a)
-          (set-window-buffer (split-window) a)
-          (set-window-buffer (split-window) b)
-          (set-window-buffer (split-window) other)
-          (cl-letf (((symbol-function 'frame-visible-p)
-                     (lambda (&optional _) visibility))
-                    ((symbol-function 'omnigent--conversation-focus)
-                     (lambda () (push (current-buffer) calls))))
-            (omnigent--recover-visible-conversations)
-            (should
-             (equal
-              (sort calls
-                    (lambda (x y)
-                      (string< (buffer-name x) (buffer-name y))))
-              (list a b)))
-            (setq
-             calls nil
-             visibility 'icon)
-            (omnigent--recover-visible-conversations)
-            (should-not calls)))
-      (mapc #'kill-buffer (list a b other)))))
+(ert-deftest omnigent-conversation-retries-visible-streams ()
+  "Reconnect a closed stream while its buffer is visible or busy."
+  (let ((visibility t)
+        (busy nil)
+        predicate)
+    (save-window-excursion
+      (with-temp-buffer
+        (setq-local major-mode 'omnigent-conversation-mode)
+        (setq-local omnigent-conversation-session-id "a")
+        (cl-letf (((symbol-function
+                    'omnigent-transport-start-session-stream)
+                   (lambda (&rest args)
+                     (setq predicate (nth 7 args))
+                     nil))
+                  ((symbol-function 'omnigent-conversation--busy-p)
+                   (lambda () busy))
+                  ((symbol-function 'frame-visible-p)
+                   (lambda (&optional _) visibility)))
+          (omnigent--conversation-connect)
+          (should-not (funcall predicate))
+          (set-window-buffer (selected-window) (current-buffer))
+          (should (funcall predicate))
+          (setq visibility 'icon)
+          (should-not (funcall predicate))
+          (setq busy t)
+          (should (funcall predicate)))))))
 
 (ert-deftest omnigent-session-update-tracks-visible-revisits ()
   "Keep updates until the conversation is selected in a visible window."

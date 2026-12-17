@@ -93,8 +93,22 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
     (omnigent--open (alist-get 'id session)
                     (alist-get 'title session))))
 
-(defvar omnigent--focused-conversation nil
-  "Conversation buffer that last had focus, or nil.")
+(defvar omnigent--visible-conversations nil
+  "Conversation buffers shown in visible frames at the last check.")
+
+(defun omnigent--visible-conversations ()
+  "Return conversation buffers shown in windows of visible frames."
+  (let (buffers)
+    (dolist (frame (frame-list))
+      (when (eq (frame-visible-p frame) t)
+        (dolist (window (window-list frame 'no-minibuf))
+          (let ((buffer (window-buffer window)))
+            (when (and (not (memq buffer buffers))
+                       (with-current-buffer buffer
+                         (derived-mode-p
+                          'omnigent-conversation-mode)))
+              (push buffer buffers))))))
+    buffers))
 
 (defun omnigent--conversation-focus ()
   "Recover a disconnected stream or refresh an outdated snapshot."
@@ -121,25 +135,8 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
                    omnigent-conversation--stream)))
         (omnigent-conversation-reconnect)))))
 
-(defun omnigent--recover-visible-conversations ()
-  "Recover each conversation buffer shown in a visible frame."
-  (let (buffers)
-    (dolist (frame (frame-list))
-      (when (eq (frame-visible-p frame) t)
-        (dolist (window (window-list frame 'no-minibuf))
-          (let ((buffer (window-buffer window)))
-            (unless (memq buffer buffers)
-              (push buffer buffers)
-              (with-current-buffer buffer
-                (when (derived-mode-p 'omnigent-conversation-mode)
-                  (omnigent--conversation-focus))))))))))
-
-(defvar omnigent--recovery-timer
-  (run-with-idle-timer 2 t #'omnigent--recover-visible-conversations)
-  "Idle timer that recovers visible conversation buffers.")
-
 (defun omnigent--selection (&rest _ignored)
-  "Track conversation visits and recover the buffer when it gains focus."
+  "Track conversation visits and recover buffers when they become visible."
   (unless omnigent--changing-windows
     (let* ((window (selected-window))
            (buffer (window-buffer window))
@@ -148,14 +145,12 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
               (with-current-buffer buffer
                 (when (derived-mode-p 'omnigent-conversation-mode)
                   omnigent-conversation-session-id))))
-           (focused
-            (and id
-                 (frame-focus-state (window-frame window))
-                 buffer)))
-      (unless (eq focused omnigent--focused-conversation)
-        (setq omnigent--focused-conversation focused)
-        (when focused
-          (with-current-buffer focused
+           (previous omnigent--visible-conversations))
+      (setq omnigent--visible-conversations
+            (omnigent--visible-conversations))
+      (dolist (visible omnigent--visible-conversations)
+        (unless (memq visible previous)
+          (with-current-buffer visible
             (omnigent--conversation-focus))))
       (unless (equal id omnigent-session--visiting)
         (when (and omnigent-session--visiting
@@ -3908,8 +3903,9 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
       omnigent--conversation-skip-history
       (lambda ()
         (and (buffer-live-p buffer)
-             (with-current-buffer buffer
-               (omnigent-conversation--busy-p))))))
+             (or (memq buffer (omnigent--visible-conversations))
+                 (with-current-buffer buffer
+                   (omnigent-conversation--busy-p)))))))
     ;; A synchronous snapshot setup failure can arrive before the handle is assigned.
     (when omnigent-conversation--invalid
       (omnigent-transport-stop-session-stream
