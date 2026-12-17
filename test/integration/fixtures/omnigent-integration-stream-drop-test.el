@@ -37,7 +37,7 @@
       (alist-get 'data page)))))
 
 (ert-deftest omnigent-integration-stream-drop ()
-  "Reconnect on send after an idle drop and recover history during a turn."
+  "Reconnect visible idle drops, hidden ones on send, and turns in progress."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -85,15 +85,33 @@
                          (eq
                           (omnigent-integration--session-row-face id)
                           'omnigent-session-idle))))
-                 (let ((idle-stream omnigent-conversation--stream))
-                   (when-let* ((process
-                                (omnigent-stream-process
-                                 idle-stream)))
-                     (delete-process process))
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (not (omnigent-stream-process idle-stream))))
-                   (should-not (omnigent-stream-timer idle-stream))
+                 (let ((idle-stream omnigent-conversation--stream)
+                       (conversation (current-buffer)))
+                   (ert-info
+                    ("Reconnect a visible idle conversation after a drop")
+                    (let ((attempt
+                           (omnigent-stream-attempt idle-stream)))
+                      (delete-process
+                       (omnigent-stream-process idle-stream))
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (and (> (omnigent-stream-attempt idle-stream)
+                                 attempt)
+                              (process-live-p
+                               (omnigent-stream-process idle-stream))
+                              (not omnigent-conversation--loading))))))
+                   (ert-info
+                    ("Wait for a prompt after a hidden idle drop")
+                    (dolist (window
+                             (get-buffer-window-list conversation nil t))
+                      (set-window-buffer
+                       window (get-buffer-create "*scratch*")))
+                    (delete-process
+                     (omnigent-stream-process idle-stream))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (not (omnigent-stream-process idle-stream))))
+                    (should-not (omnigent-stream-timer idle-stream)))
                    (should-not buffer-read-only)
                    (goto-char (point-max))
                    (insert second-prompt)
