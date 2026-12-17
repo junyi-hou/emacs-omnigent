@@ -1319,6 +1319,35 @@
              "▶ Thinking\n\n▶ Thinking\n\n")
            "You:\nhello\n\nError:\nfailed\n\n")))))))
 
+(ert-deftest omnigent-conversation-reasoning-trims-trailing-newlines
+    ()
+  "Do not add blank lines after reasoning text that ends in newlines."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items
+        .
+        [((id . "alone")
+          (type . "reasoning")
+          (content . "lone thought\n\n"))
+         ((id . "grouped")
+          (type . "reasoning")
+          (response_id . "response")
+          (content . "grouped thought\n\n"))
+         ((id . "call")
+          (type . "function_call")
+          (response_id . "response")
+          (name . "shell")
+          (arguments . "pwd"))])
+       (pending_inputs . []) (pending_elicitations . [])))
+    (puthash "alone" t omnigent-conversation--folds)
+    (puthash "grouped" t omnigent-conversation--folds)
+    (omnigent-conversation--transcript)
+    (let ((text (buffer-string)))
+      (should (string-search "lone thought\n\n▼" text))
+      (should (string-search "grouped thought\n\n" text))
+      (should-not (string-search "thought\n\n\n" text)))))
+
 (ert-deftest
     omnigent-conversation-closed-tool-group-ends-before-separator
     ()
