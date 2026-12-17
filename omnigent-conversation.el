@@ -277,7 +277,17 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                      (and
                       (not (string-empty-p suffix))
                       (string-suffix-p
-                       suffix (omnigent-conversation--text item))))))
+                       suffix (omnigent-conversation--text item)))))
+              ;; A native final item can use a different response ID
+              ;; than the status that started its full preview.
+              (and (not added)
+                   (not (alist-get 'omnigent-missing-prefix active))
+                   (let ((prefix
+                          (omnigent-conversation--text active)))
+                     (and
+                      (not (string-empty-p prefix))
+                      (string-prefix-p
+                       prefix (omnigent-conversation--text item))))))
              omnigent-conversation--section-id))))))
     (unless (and added
                  (alist-get

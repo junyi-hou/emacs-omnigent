@@ -1126,6 +1126,34 @@
       "second"))))
 
 (ert-deftest
+    omnigent-conversation-finalizes-full-preview-with-other-response-id
+    ()
+  "Replace a full preview when the final item has a different response ID."
+  (with-temp-buffer
+    (setq omnigent-conversation--items (make-hash-table :test 'equal))
+    (omnigent-conversation--event
+     "session.status"
+     '((status . "running") (response_id . "server-response")))
+    (omnigent-conversation--event
+     "response.output_text.delta"
+     '((message_id . "preview") (index . 0) (delta . "Complete")))
+    (omnigent-conversation--event
+     "response.output_item.done"
+     '((item
+        .
+        ((id . "persisted")
+         (response_id . "native-response")
+         (type . "message")
+         (role . "assistant")
+         (content . "Complete reply")))))
+    (should (equal omnigent-conversation--order '("persisted")))
+    (should
+     (equal
+      (omnigent-conversation--text
+       (gethash "persisted" omnigent-conversation--items))
+      "Complete reply"))))
+
+(ert-deftest
     omnigent-conversation-finalizes-native-preview-after-reconnect
     ()
   "Replace a resumed preview when the final item has a different response ID."
