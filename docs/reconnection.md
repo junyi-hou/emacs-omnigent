@@ -66,11 +66,10 @@ interactive loading of older history remains deferred.
 
 1. Detect a closed or stale connection. Retain the last known state and keep
    the composer editable.
-2. Retry automatically with capped backoff during an active turn or while
-   the conversation buffer is visible. A hidden idle conversation with a
-   disconnected stream reconnects when its buffer becomes visible, the user
-   sends a prompt, or the user invokes `C-c C-r`.
-   Show an animated indicator for prompt-triggered recovery and
+2. Retry automatically with capped backoff when the
+   [retry rule](#retry-rule) allows it. Otherwise, reconnect when the rule
+   allows it again, when the user sends a prompt, or when the user invokes
+   `C-c C-r`. Show an animated indicator for prompt-triggered recovery and
    retain the draft if reconnection fails. Keep at most one active process
    and reconnect timer per stream handle.
 3. Start the session SSE request, then fetch session metadata and bounded committed
@@ -86,28 +85,45 @@ interactive loading of older history remains deferred.
    snapshot confirms write access.
 5. If any snapshot read or validation fails, invalidate the conversation as described
    below. Retry connection errors, timeouts, HTTP 408 and 429, and temporary server
-   errors (500, 502, 503, and 504). Preserve drafts during each retry.
+   errors (500, 502, 503, and 504) when the retry rule allows it. Preserve drafts
+   during each retry.
 6. Report stream failures. Restore the WebSocket watch set and refresh the session list
    when its connection opens.
 
-Each conversation recovers independently. A working WebSocket does not prove that
-its SSE streams work, or that their snapshots loaded successfully. Follow the frontend
-policy: do not add stale-state visual indicators in v1.
+Each conversation recovers independently. Follow the frontend policy: do not
+add stale-state visual indicators in v1.
+
+### Retry rule
+
+One rule controls each automatic reconnect of a conversation. A
+conversation may reconnect automatically only when both conditions are
+true:
+
+1. The server is reachable. The session-updates WebSocket is connected, or
+   no WebSocket exists. While the WebSocket is down, its own reconnect loop
+   is the only retry loop.
+2. The conversation has an active turn, or a window of a visible frame
+   shows its buffer. The frame does not need focus.
+
+Apply the rule when the SSE stream closes (including the planned close
+after 270 seconds), when a snapshot read fails with a temporary error, and
+again when a scheduled snapshot retry fires. A hidden idle conversation
+does not reconnect, to save resources.
+
+When the rule stops a retry, resume recovery when the rule can become true
+again: when the WebSocket opens, check each open conversation; when a
+buffer becomes visible, check that conversation. Explicit user actions
+(`C-c C-r`, a send, `omnigent-refresh-all-connections`) always try once.
 
 ### Conversation visibility
 
-Keep the content of each visible conversation current. A buffer is visible
-when a window of a visible frame shows it. The frame does not need focus.
-When the stream of a visible conversation closes, including the planned
-close after 270 seconds, reconnect it as during an active turn. A hidden
-idle conversation does not reconnect, to save resources.
-
 Check the conversation when its buffer becomes visible, for example when
 the user switches to it, reopens it from the session list, or restores its
-frame. If SSE disconnected, restart the stream and load a fresh REST
-snapshot. The snapshot keeps point, so the user can find the new content
-after it. Leave a pending retry or an active recovery alone. Keep the
-separate failure rules for invalid snapshots.
+frame. If SSE disconnected, or a temporary snapshot failure is waiting
+for the retry rule, restart the stream and load a fresh REST snapshot.
+The snapshot keeps point, so the user can find the new content after it.
+Leave a pending retry or an active recovery alone. Do not retry a snapshot
+failure that is not temporary.
 
 If SSE is connected, keep the stream open. Refresh only the REST snapshot
 when the cached session row has a later `updated_at` than the last successful
