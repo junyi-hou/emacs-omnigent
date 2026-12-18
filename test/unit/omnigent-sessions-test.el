@@ -157,15 +157,15 @@
          omnigent-conversation-session-id "source"
          omnigent-conversation-host-id "host"
          omnigent-conversation-header-data '((workspace . "/repo")))
-        (cl-letf (((symbol-function 'omnigent--fork-menu) #'ignore)
-                  ((symbol-function 'read-string)
-                   (lambda (&rest _) "feature")))
+        (cl-letf (((symbol-function 'omnigent--create-menu) #'ignore))
           (omnigent-conversation-fork t)
           (should-not requests)
-          (omnigent--fork-branch)
-          (setf (alist-get 'up_to_response_id omnigent--fork-draft)
-                "resp")
-          (omnigent--fork-submit)))
+          (setf
+           (alist-get
+            'worktree_selection (cdr omnigent--create-draft))
+           '("/repo" (branch_name . "feature") (base_branch . "main"))
+           (alist-get 'up_to_response_id (cdr omnigent--create-draft)) "resp")
+          (omnigent--create-submit)))
       (setq requests (nreverse requests))
       (should (equal (cadar requests) "/v1/sessions/source/fork"))
       (should
@@ -177,7 +177,7 @@
         (nth 2 (cadr requests))
         '(("session_id" . "fork")
           ("workspace" . "/repo")
-          ("git" ("branch_name" . "feature")))))
+          ("git" (branch_name . "feature") (base_branch . "main")))))
       (should (equal (alist-get 'id opened) "fork")))))
 
 (ert-deftest omnigent-sessions-managed-quick-fork-reuses-workspace ()
@@ -220,7 +220,7 @@
               ((symbol-function 'omnigent-sessions-launch-fork)
                (lambda (&rest _)
                  (ert-fail "Managed fork launched a host runner")))
-              ((symbol-function 'omnigent--fork-menu) #'ignore)
+              ((symbol-function 'omnigent--create-menu) #'ignore)
               ((symbol-function 'omnigent-session-refresh) #'ignore)
               ((symbol-function 'omnigent--created)
                (lambda (session) (setq opened session))))
@@ -230,7 +230,7 @@
          omnigent-conversation-session-id "source"
          omnigent-conversation--managed t)
         (omnigent-conversation-fork t)
-        (omnigent--fork-submit))
+        (omnigent--create-submit))
       (should (equal options '(("host_type" . "managed"))))
       (should (equal (alist-get 'id opened) "fork"))
       (should
@@ -238,6 +238,74 @@
         (alist-get
          'stage (alist-get 'sandbox_status opened))
         "provisioning")))))
+
+(ert-deftest omnigent-sessions-fork-uses-create-menu ()
+  "Open the creation menu with fork defaults and fork-only choices."
+  (let (menu)
+    (cl-letf (((symbol-function 'omnigent--create-menu)
+               (lambda () (setq menu t)))
+              ((symbol-function 'completing-read)
+               (lambda (prompt choices &rest _)
+                 (should (equal prompt "Fork through response: "))
+                 (should (equal choices '("Full history" "resp")))
+                 "resp")))
+      (with-temp-buffer
+        (setq
+         major-mode 'omnigent-conversation-mode
+         omnigent-conversation-session-id "source"
+         omnigent-conversation-host-id "host"
+         omnigent-conversation-header-data '((workspace . "/repo"))
+         omnigent-conversation--items (make-hash-table :test 'equal))
+        (puthash
+         "item"
+         '((response_id . "resp"))
+         omnigent-conversation--items)
+        (omnigent-conversation-fork t)
+        (should menu)
+        (should (omnigent--create-fork-p))
+        (should
+         (equal
+          (alist-get
+           'worktree_selection (cdr omnigent--create-draft))
+          '("/repo")))
+        (should
+         (equal
+          (omnigent--create-label
+           'model_override "Model ID")
+          "Model ID (Inherit)"))
+        (should
+         (equal
+          (omnigent--create-label 'title "Title")
+          "Title (Server default)"))
+        (omnigent--create-history)
+        (should
+         (equal
+          (alist-get
+           'up_to_response_id (cdr omnigent--create-draft))
+          "resp"))))))
+
+(ert-deftest omnigent-sessions-fork-agent-can-inherit ()
+  "Clear the fork agent and its overrides when the source agent is chosen."
+  (let ((omnigent--create-draft
+         (cons
+          omnigent-transport--generation
+          '((fork_source . "source")
+            (agent_id . "other")
+            (model_override . "model")
+            (host_id . "host")
+            (workspace . "/repo")))))
+    (cl-letf (((symbol-function 'omnigent--create-open-menu) #'ignore)
+              ((symbol-function 'omnigent-sessions--read-agent)
+               (lambda (_generation callback inherit &rest _)
+                 (should (equal inherit "Source agent"))
+                 (funcall callback 'inherit))))
+      (omnigent--create-agent))
+    (should-not (alist-get 'agent_id (cdr omnigent--create-draft)))
+    (should-not
+     (alist-get 'model_override (cdr omnigent--create-draft)))
+    (should
+     (equal
+      (alist-get 'host_id (cdr omnigent--create-draft)) "host"))))
 
 (ert-deftest omnigent-sessions-fork-launch-failure ()
   "Report the created fork ID when runner launch fails."

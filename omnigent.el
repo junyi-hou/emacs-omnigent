@@ -986,6 +986,21 @@ The CLI runs asynchronously; saved remote-server defaults are not used."
   (equal
    (alist-get 'host_type (cdr omnigent--create-draft)) "managed"))
 
+(defun omnigent--create-fork-p ()
+  "Return non-nil when the creation draft forks an existing session."
+  (alist-get 'fork_source (cdr omnigent--create-draft)))
+
+(defun omnigent--create-unset-label (field)
+  "Describe an unset FIELD in the creation draft.
+A fork inherits the agent, model, effort and launch arguments."
+  (if (and (omnigent--create-fork-p)
+           (memq
+            field
+            '(agent_id
+              model_override reasoning_effort terminal_launch_args)))
+      "Inherit"
+    "Server default"))
+
 (defvar omnigent--create-draft-agent-overrides nil
   "Pair of the current creation draft and its captured agent overrides.")
 
@@ -1431,7 +1446,9 @@ When MENU is non-nil, restore the draft after a failed request."
 (defun omnigent--create-submit ()
   "Submit the active creation draft."
   (interactive)
-  (omnigent--create-resolve omnigent--create-draft nil t))
+  (if (omnigent--create-fork-p)
+      (omnigent--fork-resolve omnigent--create-draft)
+    (omnigent--create-resolve omnigent--create-draft nil t)))
 
 (defun omnigent--create-host ()
   "Choose a connected execution host for this draft."
@@ -1550,23 +1567,33 @@ When MENU is non-nil, restore the draft after a failed request."
      (lambda (agent)
        (when (eq draft omnigent--create-draft)
          (when agent
-           (unless (equal
-                    (alist-get 'id agent)
-                    (alist-get 'agent_id (cdr draft)))
-             (dolist (field
-                      '(model_override
-                        reasoning_effort terminal_launch_args))
-               (setf (alist-get field (cdr draft)) nil)))
-           (omnigent--create-apply-agent draft agent))
+           (let ((id
+                  (unless (eq agent 'inherit)
+                    (alist-get 'id agent))))
+             (unless (equal id (alist-get 'agent_id (cdr draft)))
+               (dolist (field
+                        '(model_override
+                          reasoning_effort terminal_launch_args))
+                 (setf (alist-get field (cdr draft)) nil)))
+             (cond
+              ;; A fork keeps its location, so skip agent overrides.
+              ((alist-get 'fork_source (cdr draft))
+               (setf (alist-get 'agent_id (cdr draft)) id))
+              (id
+               (omnigent--create-apply-agent draft agent)))))
          (omnigent--create-open-menu)))
-     nil nil t)))
+     (when (omnigent--create-fork-p)
+       "Source agent")
+     nil t)))
 
 (defun omnigent--create-edit-field
     (field label &optional choices parse)
   "Edit FIELD using LABEL, optional CHOICES and optional PARSE function."
-  (let ((current (alist-get field (cdr omnigent--create-draft))))
+  (let ((current (alist-get field (cdr omnigent--create-draft)))
+        (unset (omnigent--create-unset-label field)))
     (condition-case nil
-        (let* ((prompt (concat label " (empty for server default): "))
+        (let* ((prompt
+                (format "%s (empty for %s): " label (downcase unset)))
                (input
                 (if choices
                     (completing-read prompt choices
@@ -1574,7 +1601,7 @@ When MENU is non-nil, restore the draft after a failed request."
                                      t
                                      nil
                                      nil
-                                     "Server default")
+                                     unset)
                   (read-string prompt
                                (if (and parse
                                         (sequencep current)
@@ -1584,7 +1611,7 @@ When MENU is non-nil, restore the draft after a failed request."
                                     " ")
                                  current))))
                (value
-                (unless (member input '("" "Server default"))
+                (unless (member input (list "" unset))
                   (if parse
                       (funcall parse input)
                     input))))
@@ -1616,7 +1643,7 @@ When MENU is non-nil, restore the draft after a failed request."
               (and (eq field 'agent_id)
                    (alist-get
                     'agent_reference (cdr omnigent--create-draft)))
-              "Server default")))
+              (omnigent--create-unset-label field))))
 
 (defun omnigent--create-host-type ()
   "Toggle the execution host type for this session."
@@ -1627,17 +1654,12 @@ When MENU is non-nil, restore the draft after a failed request."
           "managed"))
   (omnigent--create-open-menu))
 
-(defvar omnigent--fork-draft nil
-  "Active fork settings, including the sandbox draft for a managed fork.")
-
 (defun omnigent--create-discover (draft path callback)
   "Fetch PATH for DRAFT and call CALLBACK with status and data."
   (omnigent-transport-request
    "GET" path
    (lambda (status body)
-     (when (and (or (eq draft omnigent--create-draft)
-                    (eq
-                     draft (alist-get 'sandbox omnigent--fork-draft)))
+     (when (and (eq draft omnigent--create-draft)
                 (= (car draft) omnigent-transport--generation))
        (funcall callback status body)))))
 
@@ -1814,16 +1836,14 @@ Call CANCEL when required selection does not complete."
 (defun omnigent--create-effort ()
   "Set the reasoning effort for this session."
   (interactive)
-  (omnigent--create-edit-field 'reasoning_effort "Reasoning effort"
-                               '("Server default"
-                                 "none"
-                                 "minimal"
-                                 "low"
-                                 "medium"
-                                 "high"
-                                 "xhigh"
-                                 "max"
-                                 "ultra")))
+  (omnigent--create-edit-field
+   'reasoning_effort "Reasoning effort"
+   `(,(omnigent--create-unset-label 'reasoning_effort)
+     ;; A fork resets to the agent default.
+     ,@
+     (when (omnigent--create-fork-p)
+       '("default"))
+     "none" "minimal" "low" "medium" "high" "xhigh" "max" "ultra")))
 
 (defun omnigent--create-title ()
   "Set the title for this session."
@@ -2104,11 +2124,13 @@ Call CANCEL after reporting a worktree lookup failure."
       (omnigent--create-label
        'sandbox_profile_id "Sandbox profile ID")))
    ("r" omnigent--create-repository
+    :if-not omnigent--create-fork-p
     :inapt-if-not omnigent--create-managed-p
     :description
     (lambda ()
       (omnigent--create-label 'workspaces "Git repositories")))]]
  ["Session" ("p" omnigent--create-parent
+   :if-not omnigent--create-fork-p
    :description
    (lambda ()
      (format "Parent session (%s)"
@@ -2116,6 +2138,7 @@ Call CANCEL after reporting a worktree lookup failure."
                   'parent_session_id (cdr omnigent--create-draft))
                  "None"))))
   ("P" omnigent--create-project
+   :if-not omnigent--create-fork-p
    :description
    (lambda ()
      (let* ((id (alist-get 'project_id (cdr omnigent--create-draft)))
@@ -2137,6 +2160,14 @@ Call CANCEL after reporting a worktree lookup failure."
   ("a"
    omnigent--create-agent
    :description (lambda () (omnigent--create-label 'agent_id "Agent")))
+  ("H" omnigent--create-history
+   :if omnigent--create-fork-p
+   :description
+   (lambda ()
+     (format "History (%s)"
+             (or (alist-get
+                  'up_to_response_id (cdr omnigent--create-draft))
+                 "Full history"))))
   ("m"
    omnigent--create-model
    :description (lambda () (omnigent--create-label 'model_override "Model ID")))
@@ -2152,7 +2183,12 @@ Call CANCEL after reporting a worktree lookup failure."
    (lambda ()
      (omnigent--create-label
       'terminal_launch_args "Native launch arguments")))]
- ["Actions" ("RET" "Create session" omnigent--create-submit)])
+ ["Actions" ("RET" omnigent--create-submit
+   :description
+   (lambda ()
+     (if (omnigent--create-fork-p)
+         "Fork session"
+       "Create session")))])
 
 (defvar omnigent--move-draft nil
   "Destination and source session for the active host menu.")
@@ -2468,8 +2504,9 @@ repository.  Keep the session ID and the unsent composer draft."
                (alist-get 'id session))
        status body))))
 
-(defun omnigent--fork-created (host workspace branch status session)
-  "Launch SESSION on HOST in WORKSPACE with optional BRANCH after STATUS."
+(defun omnigent--fork-created (host workspace git status session)
+  "Launch SESSION on HOST in WORKSPACE with optional GIT after STATUS.
+GIT holds the worktree options from the creation draft."
   (cond
    ((not (omnigent-transport-success-p status))
     (omnigent-sessions--error "Fork session" status session))
@@ -2485,42 +2522,24 @@ repository.  Keep the session ID and the unsent composer draft."
      (alist-get 'id session)
      host
      workspace
-     branch
+     git
      (apply-partially #'omnigent--fork-launched session)))))
 
-(defun omnigent--fork-managed-p ()
-  "Return non-nil when the active fork requests a managed sandbox."
-  (equal (alist-get 'host_type omnigent--fork-draft) "managed"))
-
-(defun omnigent--fork-send (draft &optional menu)
-  "Resolve and create the fork described by DRAFT.
-When MENU is non-nil, return to it if profile selection is canceled."
-  (unless (= (alist-get 'generation draft)
-             omnigent-transport--generation)
-    (user-error "Server changed during fork setup"))
-  (let ((sandbox (alist-get 'sandbox draft)))
-    (if (and (equal (alist-get 'host_type draft) "managed")
-             (not (alist-get 'sandbox_profile_id (cdr sandbox))))
-        (omnigent--create-read-profile sandbox
-                                       (lambda ()
-                                         (omnigent--fork-request
-                                          draft))
-                                       nil
-                                       (when menu
-                                         #'omnigent--fork-menu))
-      (omnigent--fork-request draft))))
-
+;; A fork uses the creation draft and menu.  The `fork_source' field
+;; marks the draft as a fork of that session.
 (defun omnigent--fork-request (draft)
   "Create the fork in DRAFT and attach an external runner when required."
-  (let* ((generation (alist-get 'generation draft))
-         (host (alist-get 'host_id draft))
-         (workspace (alist-get 'workspace draft))
-         (branch (alist-get 'branch draft))
-         (managed (equal (alist-get 'host_type draft) "managed"))
-         (fields
-          (if managed
-              (append (cdr (alist-get 'sandbox draft)) draft)
-            draft))
+  (let* ((generation (car draft))
+         (fields (cdr draft))
+         (selection (alist-get 'worktree_selection fields))
+         (host (alist-get 'host_id fields))
+         (workspace
+          (or (car selection) (alist-get 'workspace fields)))
+         (git
+          (if selection
+              (cdr selection)
+            (alist-get 'git fields)))
+         (managed (equal (alist-get 'host_type fields) "managed"))
          options)
     (unless (= generation omnigent-transport--generation)
       (user-error "Server changed during fork setup"))
@@ -2533,7 +2552,11 @@ When MENU is non-nil, return to it if profile selection is canceled."
     (dolist (field
              (append
               '(agent_id
-                up_to_response_id model_override reasoning_effort)
+                up_to_response_id
+                model_override
+                reasoning_effort
+                title
+                terminal_launch_args)
               (when managed
                 '(host_type
                   sandbox_provider
@@ -2543,7 +2566,7 @@ When MENU is non-nil, return to it if profile selection is canceled."
         (push (cons (symbol-name field) value) options)))
     (message "Forking session...")
     (omnigent-sessions-fork
-     (alist-get 'source draft) options
+     (alist-get 'fork_source fields) (nreverse options)
      (lambda (status session)
        (when (= generation omnigent-transport--generation)
          (if (and managed
@@ -2556,12 +2579,31 @@ When MENU is non-nil, return to it if profile selection is canceled."
               status
               nil)
            (omnigent--fork-created
-            host workspace branch status session)))))))
+            host workspace git status session)))))))
+
+(defun omnigent--fork-resolve (draft)
+  "Resolve the sandbox profile or worktree for fork DRAFT, then create it.
+Return to the creation menu if the user cancels a required choice."
+  (unless (= (car draft) omnigent-transport--generation)
+    (user-error "Server changed during fork setup"))
+  (if (omnigent--create-managed-p)
+      (if (alist-get 'sandbox_profile_id (cdr draft))
+          (omnigent--fork-request draft)
+        (omnigent--create-read-profile draft
+                                       (lambda ()
+                                         (omnigent--fork-request
+                                          draft))
+                                       nil #'omnigent--create-menu))
+    (omnigent--create-default-worktree draft
+                                       (lambda ()
+                                         (omnigent--fork-request
+                                          draft))
+                                       #'omnigent--create-menu)))
 
 ;;;###autoload
 (defun omnigent-conversation-fork (edit)
   "Fork the current session on its host and workspace.
-With prefix argument EDIT, open the fork menu."
+With prefix argument EDIT, open the session creation menu for the fork."
   (interactive "P")
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "No Omnigent conversation in this buffer"))
@@ -2573,236 +2615,47 @@ With prefix argument EDIT, open the fork menu."
            (when (stringp id)
              (push id responses))))
        omnigent-conversation--items))
-    (let ((draft
-           `((source . ,omnigent-conversation-session-id)
-             (generation . ,omnigent-transport--generation)
+    (let*
+        ((workspace
+          (alist-get 'workspace omnigent-conversation-header-data))
+         (draft
+          (cons
+           omnigent-transport--generation
+           `((fork_source . ,omnigent-conversation-session-id)
+             (fork_responses . ,(delete-dups responses))
              (host_type
               .
-              ,(when (and edit omnigent-conversation--managed)
-                 "managed"))
-             (sandbox . ,(list omnigent-transport--generation))
+              ,(if (and edit omnigent-conversation--managed)
+                   "managed"
+                 "external"))
              (host_id . ,omnigent-conversation-host-id)
-             (workspace
-              .
-              ,(alist-get
-                'workspace omnigent-conversation-header-data))
-             (responses . ,(delete-dups responses)))))
-      (setq omnigent--fork-draft draft)
+             (workspace . ,workspace)
+             ;; Keep the source checkout until the user picks another.
+             (worktree_selection . ,(list workspace))))))
+      (setq omnigent--create-draft draft)
       (if edit
-          (omnigent--fork-menu)
-        (omnigent--fork-submit)))))
+          (omnigent--create-menu)
+        (omnigent--fork-request draft)))))
 
-(defun omnigent--fork-submit ()
-  "Submit the connected-host fork draft."
+(defun omnigent--create-history ()
+  "Choose the last response to include in the fork."
   (interactive)
-  (omnigent--fork-send omnigent--fork-draft t))
-
-(defun omnigent--fork-location ()
-  "Choose a connected host and workspace for the fork."
-  (interactive)
-  (let ((draft omnigent--fork-draft))
-    (unless (= (alist-get 'generation draft)
-               omnigent-transport--generation)
-      (user-error "Server changed during fork setup"))
-    (omnigent-sessions--read-workspace
-     (lambda (target)
-       (when (and (eq draft omnigent--fork-draft)
-                  (= (alist-get 'generation draft)
-                     omnigent-transport--generation))
-         (when target
-           (unless (and (equal
-                         (car target) (alist-get 'host_id draft))
-                        (equal
-                         (cdr target) (alist-get 'workspace draft)))
-             (setf (alist-get 'branch omnigent--fork-draft) nil))
-           (setf
-            (alist-get 'host_id omnigent--fork-draft) (car target)
-            (alist-get 'workspace omnigent--fork-draft) (cdr target)))
-         (omnigent--fork-menu)))
-     draft)))
-
-(defun omnigent--fork-agent ()
-  "Choose a registered agent for the fork."
-  (interactive)
-  (let ((draft omnigent--fork-draft))
-    (unless (= (alist-get 'generation draft)
-               omnigent-transport--generation)
-      (user-error "Server changed during fork setup"))
-    (omnigent-sessions--read-agent
-     (alist-get 'generation draft)
-     (lambda (agent)
-       (when (and (eq draft omnigent--fork-draft)
-                  (= (alist-get 'generation draft)
-                     omnigent-transport--generation))
-         (when agent
-           (when (eq agent 'inherit)
-             (setq agent nil))
-           (unless (equal agent (alist-get 'agent_id draft))
-             (setf
-              (alist-get 'model_override omnigent--fork-draft) nil
-              (alist-get 'reasoning_effort omnigent--fork-draft) nil))
-           (setf (alist-get 'agent_id omnigent--fork-draft) agent))
-         (omnigent--fork-menu)))
-     "Source agent")))
-
-(defun omnigent--fork-read-field
-    (field prompt &optional choices default)
-  "Set fork FIELD using PROMPT, optional CHOICES and DEFAULT."
   (condition-case nil
       (let ((value
-             (if choices
-                 (completing-read prompt choices
-                                  nil
-                                  t
-                                  nil
-                                  nil
-                                  default)
-               (read-string prompt
-                            (alist-get field omnigent--fork-draft)))))
-        (setf (alist-get field omnigent--fork-draft)
-              (unless (or (string-empty-p value)
-                          (equal value default))
+             (completing-read
+              "Fork through response: "
+              (cons
+               "Full history"
+               (alist-get
+                'fork_responses (cdr omnigent--create-draft)))
+              nil t nil nil "Full history")))
+        (setf (alist-get
+               'up_to_response_id (cdr omnigent--create-draft))
+              (unless (equal value "Full history")
                 value)))
     (quit
      nil))
-  (omnigent--fork-menu))
-
-(defun omnigent--fork-branch ()
-  "Set the new worktree branch for the fork."
-  (interactive)
-  (omnigent--fork-read-field
-   'branch "New branch (empty for no worktree): "))
-
-(defun omnigent--fork-response ()
-  "Choose the last response to include in the fork."
-  (interactive)
-  (omnigent--fork-read-field
-   'up_to_response_id
-   "Fork through response: "
-   (cons "Full history" (alist-get 'responses omnigent--fork-draft))
-   "Full history"))
-
-(defun omnigent--fork-model ()
-  "Set a model ID, inherit the source model, or reset to the agent default."
-  (interactive)
-  (omnigent--fork-read-field
-   'model_override "Model ID (empty to inherit, default to reset): "))
-
-(defun omnigent--fork-effort ()
-  "Set reasoning effort, inherit the source effort, or reset it."
-  (interactive)
-  (omnigent--fork-read-field 'reasoning_effort "Reasoning effort: "
-                             '("Inherit"
-                               "default"
-                               "none"
-                               "minimal"
-                               "low"
-                               "medium"
-                               "high"
-                               "xhigh"
-                               "max"
-                               "ultra")
-                             "Inherit"))
-
-(defun omnigent--fork-host-type ()
-  "Choose a connected execution host or a new managed sandbox."
-  (interactive)
-  (omnigent--fork-read-field 'host_type "Execution host type: "
-                             '("external" "managed")
-                             "external"))
-
-(defun omnigent--fork-provider ()
-  "Choose a provider for the new fork sandbox."
-  (interactive)
-  (let* ((draft (alist-get 'sandbox omnigent--fork-draft))
-         (fields (cdr draft)))
-    (omnigent--create-discover
-     draft "/v1/info"
-     (lambda (status body)
-       (if (omnigent-transport-success-p status)
-           (condition-case nil
-               (let* ((selection
-                       (completing-read
-                        "Sandbox provider: "
-                        (cons
-                         "Server default"
-                         (append
-                          (alist-get 'sandbox_providers body) nil))
-                        nil t nil nil "Server default"))
-                      (provider
-                       (unless (equal selection "Server default")
-                         selection)))
-                 (unless (equal
-                          provider
-                          (alist-get 'sandbox_provider fields))
-                   (setf
-                    (alist-get 'sandbox_provider (cdr draft)) provider
-                    (alist-get 'sandbox_profile_id (cdr draft)) nil
-                    (alist-get 'sandbox_profile_revision (cdr draft)) nil)))
-             (quit
-              nil))
-         (omnigent-sessions--error
-          "List sandbox providers" status body))
-       (omnigent--fork-menu)))))
-
-(defun omnigent--fork-profile ()
-  "Choose an authorized profile for the new fork sandbox."
-  (interactive)
-  (omnigent--create-read-profile (alist-get
-                                  'sandbox omnigent--fork-draft)
-                                 #'omnigent--fork-menu
-                                 t))
-
-(defun omnigent--fork-label (field label default)
-  "Show fork FIELD under LABEL, with DEFAULT when unset."
-  (format "%s (%s)"
-          label
-          (or (alist-get field omnigent--fork-draft) default)))
-
-(transient-define-prefix
- omnigent--fork-menu () "Review the location and settings for a fork."
- ["Location" ("h" omnigent--fork-host-type
-   :description
-   (lambda ()
-     (omnigent--fork-label
-      'host_type "Execution host type" "external")))
-  ("w" omnigent--fork-location
-   :if-not omnigent--fork-managed-p
-   :description
-   (lambda ()
-     (format "Host and workspace (%s %s)"
-             (or (alist-get 'host_id omnigent--fork-draft)
-                 "Choose host")
-             (or (alist-get 'workspace omnigent--fork-draft) ""))))
-  ("g"
-   omnigent--fork-branch
-   :if-not omnigent--fork-managed-p
-   :description
-   (lambda () (omnigent--fork-label 'branch "Worktree" "In place")))]
- ["Managed sandbox"
-  :if
-  omnigent--fork-managed-p
-  ("s" "Sandbox provider" omnigent--fork-provider)
-  ("i" "Sandbox profile" omnigent--fork-profile)]
- ["Session" ("a" omnigent--fork-agent
-   :description
-   (lambda ()
-     (omnigent--fork-label 'agent_id "Agent" "Source agent")))
-  ("r" omnigent--fork-response
-   :description
-   (lambda ()
-     (omnigent--fork-label
-      'up_to_response_id "History" "Full history")))
-  ("m" omnigent--fork-model
-   :description
-   (lambda ()
-     (omnigent--fork-label 'model_override "Model" "Inherit")))
-  ("e" omnigent--fork-effort
-   :description
-   (lambda ()
-     (omnigent--fork-label
-      'reasoning_effort "Reasoning effort" "Inherit")))]
- ["Actions" ("RET" "Fork session" omnigent--fork-submit)])
+  (omnigent--create-menu))
 
 ;;;###autoload
 (defun omnigent-conversation-archive ()

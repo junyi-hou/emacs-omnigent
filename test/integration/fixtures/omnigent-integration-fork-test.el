@@ -69,7 +69,7 @@
                          (alist-get 'response_id first-answer)))
                    (should (stringp response-id))
                    ;; Call the fork commands without opening the menu in batch Emacs.
-                   (cl-letf (((symbol-function 'omnigent--fork-menu)
+                   (cl-letf (((symbol-function 'omnigent--create-menu)
                               #'ignore)
                              ((symbol-function 'completing-read)
                               (lambda (prompt choices &rest _)
@@ -79,8 +79,8 @@
                                 (should (member response-id choices))
                                 response-id)))
                      (funcall #'omnigent-conversation-fork t)
-                     (funcall #'omnigent--fork-response)
-                     (funcall #'omnigent--fork-submit))))
+                     (funcall #'omnigent--create-history)
+                     (funcall #'omnigent--create-submit))))
                (let ((fork
                       (omnigent-integration--wait
                        (lambda ()
