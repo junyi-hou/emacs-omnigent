@@ -293,26 +293,29 @@ and opens the fork after launch succeeds.
 
 ### Fork menu
 
-Keep the quick fork on the source host and workspace, including when the
-source uses a managed sandbox. Use
-`C-u C-c C-f` to open a Fork Transient with those values filled in.
-Use the same async host and workspace picker as session creation.
-Allow the user to choose a new worktree branch. Use the source agent
-and full history by default. The response picker lists response IDs
-from the loaded conversation. For model and reasoning effort, distinguish inheritance
-from a reset to the selected agent's defaults.
+Keep the quick fork on the source host and workspace, including when the source uses a
+managed sandbox. Use `C-u C-c C-f` to open the session creation menu for the fork. The
+draft holds the source session in `fork_source` and starts with the source host type,
+host, and workspace. The menu uses the same host, workspace, worktree, sandbox, agent,
+model, effort, title, and launch argument commands as session creation. It hides the
+parent, project, and repository commands, because a fork does not use them. It adds a
+history command. The response picker lists response IDs from the loaded conversation.
 
-Resolve the host and workspace before creating the fork. Send the history
-and agent options in the fork request. After the server creates the fork,
-launch its runner on the selected host. If launch fails, report the fork ID
-so the user can find the session that already exists. Keep the fork request
-separate from runner launch.
+A fork uses the source agent and full history by default. The menu shows unset agent,
+model, effort, and launch arguments as `Inherit`. The effort picker adds `default`,
+which resets the effort to the agent default. A fork does not apply
+`omnigent-session-agent-overrides`.
 
-To provision a new managed sandbox, use the managed host type in the fork
-menu. The server inherits the source repositories. The client can
-select a provider and profile through the same discovery requests as
-creation. The fork request leaves host and workspace binding to the
-server.
+Resolve the host, workspace, and worktree before creating the fork. Send the history,
+agent, and session options in the fork request. After the server creates the fork,
+launch its runner on the selected host with the selected worktree options. If launch
+fails, report the fork ID so the user can find the session that already exists. Keep the
+fork request separate from runner launch.
+
+To provision a new managed sandbox, use the managed host type in the menu. The server
+inherits the source repositories. The client selects a provider and profile through the
+same discovery requests as creation.  The fork request leaves host and workspace binding
+to the server.
 
 ## References
 

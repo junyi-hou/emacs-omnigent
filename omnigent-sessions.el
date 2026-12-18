@@ -1945,10 +1945,9 @@ OPTIONS is an alist of server fork options, or nil for the defaults."
    (concat (omnigent-transport--session-path id) "/fork") callback
    (or options (make-hash-table :test 'equal))))
 
-(defun omnigent-sessions-launch-fork
-    (id host workspace branch callback)
+(defun omnigent-sessions-launch-fork (id host workspace git callback)
   "Launch fork ID on HOST in WORKSPACE and call CALLBACK with status and body.
-When BRANCH is non-nil, create a worktree with that new branch."
+When GIT is non-nil, send it as the worktree options alist."
   (omnigent-transport--request
    id
    "POST"
@@ -1956,8 +1955,8 @@ When BRANCH is non-nil, create a worktree with that new branch."
    callback
    (append
     `(("session_id" . ,id) ("workspace" . ,workspace))
-    (when branch
-      `(("git" . (("branch_name" . ,branch))))))))
+    (when git
+      `(("git" . ,git))))))
 
 (defun omnigent-sessions-move-host
     (session host workspace provider callback)
