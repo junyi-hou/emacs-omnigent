@@ -3592,23 +3592,23 @@ fetch the session once and return SENDER until the title arrives."
   "Render submitted input between request forms and the editable composer."
   (when (and omnigent-conversation--pending-start
              (not omnigent-conversation--rendering))
-    (let ((omnigent-conversation--rendering t)
-          (inhibit-read-only t)
-          (inhibit-modification-hooks t)
-          (buffer-undo-list t)
-          (queued
-           (get-text-property (point) 'omnigent-conversation-queue-entry))
-          (offset
-           (when queued
-             (- (point)
-                (or (previous-single-property-change
-                     (1+ (point)) 'omnigent-conversation-queue-entry)
-                    (point-min)))))
-          (position (copy-marker (point) t))
-          (request-start
-           (marker-position omnigent-conversation--request-start))
-          (start
-           (marker-position omnigent-conversation--pending-start)))
+    (let* ((omnigent-conversation--rendering t)
+           (inhibit-read-only t)
+           (inhibit-modification-hooks t)
+           (buffer-undo-list t)
+           (queued
+            (get-text-property (point) 'omnigent-conversation-queue-entry))
+           (offset
+            (when queued
+              (- (point)
+                 (or (previous-single-property-change
+                      (1+ (point)) 'omnigent-conversation-queue-entry)
+                     (point-min)))))
+           (position (copy-marker (point) t))
+           (request-start
+            (marker-position omnigent-conversation--request-start))
+           (start
+            (marker-position omnigent-conversation--pending-start)))
       (delete-region start omnigent-conversation--composer-label)
       (goto-char start)
       (dolist (input omnigent-conversation--pending-inputs)
