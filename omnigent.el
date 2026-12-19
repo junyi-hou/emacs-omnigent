@@ -5117,12 +5117,8 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
  "Major mode for editing a queued message.
 \\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it.")
 
-(declare-function posframe-show "posframe")
-(declare-function posframe-delete "posframe")
-(declare-function posframe-workable-p "posframe" ())
-
 (defun omnigent-conversation-queue-edit ()
-  "Edit the queued message at point in a posframe.
+  "Edit the queued message at point in a separate buffer.
 The message and every message after it wait until the edit ends."
   (interactive)
   (let ((entry (omnigent--conversation-queue-entry-at-point))
@@ -5131,12 +5127,9 @@ The message and every message after it wait until the edit ends."
                       (eq (alist-get 'state queued) 'editing))
                     omnigent-conversation--queue)
       (user-error "Another queued message is being edited"))
-    (unless (and (display-graphic-p) (require 'posframe nil t)
-                 (posframe-workable-p))
-      (user-error "Editing a queued message requires a posframe"))
     (setf (alist-get 'state entry) 'editing)
     (omnigent-conversation--notify-input-change)
-    (let ((edit (generate-new-buffer " *Omnigent queued message*")))
+    (let ((edit (generate-new-buffer "*omnigent-queued-message*")))
       (with-current-buffer edit
         (omnigent-queue-edit-mode)
         (insert (or (alist-get 'prompt entry) (alist-get 'text entry)))
@@ -5144,11 +5137,7 @@ The message and every message after it wait until the edit ends."
         (setq omnigent-queue-edit--source source
               omnigent-queue-edit--entry entry)
         (add-hook 'kill-buffer-hook #'omnigent--queue-edit-release nil t))
-      (select-frame-set-input-focus
-       (posframe-show
-        edit :position (point) :accept-focus t
-        :width 72 :height 8 :border-width 1
-        :border-color (face-foreground 'default nil t)))
+      (pop-to-buffer edit)
       (message "C-c C-c saves the message. C-c C-k discards the edit."))))
 
 (defun omnigent--queue-edit-release ()
@@ -5163,14 +5152,11 @@ The message and every message after it wait until the edit ends."
         (omnigent--conversation-queue-drain)))))
 
 (defun omnigent--queue-edit-finish ()
-  "Close the queue edit posframe and return focus to its conversation."
-  (let ((edit (current-buffer))
-        (source omnigent-queue-edit--source))
+  "Release the queued message and kill the edit buffer and its window."
+  (let ((edit (current-buffer)))
     (omnigent--queue-edit-release)
-    (when-let* (((buffer-live-p source))
-                (window (get-buffer-window source t)))
-      (select-frame-set-input-focus (window-frame window)))
-    (posframe-delete edit)
+    (when-let* ((window (get-buffer-window edit)))
+      (quit-window t window))
     (when (buffer-live-p edit)
       (kill-buffer edit))))
 
