@@ -4139,13 +4139,6 @@ Refresh the session list and preserve conversation drafts."
 (defvar-local omnigent-quote-edit--source nil
   "Conversation buffer that a quote edit buffer belongs to.")
 
-(defvar-local omnigent-quote-edit--posframe nil
-  "Non-nil when this quote edit buffer is shown in a posframe.")
-
-(declare-function posframe-show "posframe")
-(declare-function posframe-delete "posframe")
-(declare-function posframe-poshandler-window-bottom-center "posframe")
-
 (defun omnigent--composer-insert-block (text)
   "Insert TEXT in the composer before attachments, after a blank line."
   (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
@@ -4196,38 +4189,8 @@ Display and select the buffer when DISPLAY is non-nil."
           ?\n)))
       (insert quote))
     (if display
-        (omnigent--quote-edit-display buffer source)
+        (pop-to-buffer buffer)
       (message "Quoted into %s" (buffer-name buffer)))))
-
-(defun omnigent--quote-edit-display (buffer source)
-  "Display quote edit BUFFER for SOURCE and select it.
-Use a focused child frame over the conversation window when posframes
-work, so the conversation stays visible and scrollable.  Otherwise pop
-to BUFFER."
-  (let ((window (or (get-buffer-window source) (selected-window))))
-    (with-current-buffer buffer
-      (setq-local other-window-scroll-buffer source))
-    (if (omnigent-diff--preview-available-p)
-        (progn
-          (with-current-buffer buffer
-            (setq-local omnigent-quote-edit--posframe t))
-          (select-frame-set-input-focus
-           (posframe-show
-            buffer
-            :parent-window window
-            :accept-focus t
-            :cursor t
-            :width (max 40 (- (window-body-width window) 4))
-            :height 10
-            :border-width 1
-            :border-color (face-foreground 'default nil t)
-            :poshandler #'posframe-poshandler-window-bottom-center))
-          (message
-           (substitute-command-keys
-            "\\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] \
-inserts, \\[omnigent-quote-edit-discard] discards, \\[omnigent-quote-edit-scroll-up] \
-scrolls the conversation")))
-      (pop-to-buffer buffer))))
 
 (defun omnigent-conversation-quote-response
     (start end &optional edit)
@@ -4276,27 +4239,11 @@ and display it.  While that buffer exists, later quotes go to it too."
     (user-error "The conversation buffer no longer exists")))
 
 (defun omnigent--quote-edit-finish ()
-  "Kill the current quote edit buffer and close its window or posframe."
-  (let ((edit (current-buffer))
-        (source omnigent-quote-edit--source))
-    (if omnigent-quote-edit--posframe
-        (progn
-          (when-let* ((window (and (buffer-live-p source)
-                                   (get-buffer-window source t))))
-            (select-frame-set-input-focus (window-frame window))
-            (select-window window))
-          (posframe-delete edit))
-      (quit-window t))
+  "Kill the current quote edit buffer and restore its window."
+  (let ((edit (current-buffer)))
+    (quit-window t)
     (when (buffer-live-p edit)
       (kill-buffer edit))))
-
-(defun omnigent--quote-edit-scroll (function)
-  "Call scroll FUNCTION in the conversation window of this quote edit."
-  (let* ((source (omnigent--quote-edit-source))
-         (window (or (get-buffer-window source t)
-                     (user-error "The conversation is not visible"))))
-    (with-selected-window window
-      (funcall function))))
 
 (defun omnigent-quote-edit-commit ()
   "Put the edit buffer text in the composer of its conversation."
@@ -4332,16 +4279,6 @@ and display it.  While that buffer exists, later quotes go to it too."
            (message "%s"
                     (omnigent-transport-error-message
                      "Open side chat" status body))))))))
-
-(defun omnigent-quote-edit-scroll-up ()
-  "Scroll the conversation of this quote edit forward one screen."
-  (interactive)
-  (omnigent--quote-edit-scroll #'scroll-up-command))
-
-(defun omnigent-quote-edit-scroll-down ()
-  "Scroll the conversation of this quote edit back one screen."
-  (interactive)
-  (omnigent--quote-edit-scroll #'scroll-down-command))
 
 (defun omnigent-quote-edit-discard ()
   "Discard the edit buffer and its quotes."

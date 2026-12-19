@@ -27,18 +27,5 @@
 (advice-add 'evil-paste-before :around #'omnigent-evil--paste)
 (advice-add 'evil-paste-after :around #'omnigent-evil--paste)
 
-(declare-function evil-set-initial-state "evil-core")
-(declare-function evil-define-key* "evil-core")
-
-;; Start quote edits ready for typing.  In normal state, keep the
-;; conversation scrollable from the quote edit posframe and provide the
-;; usual Evil keys to finish the edit.
-(evil-set-initial-state 'omnigent-quote-edit-mode 'insert)
-(evil-define-key* 'normal omnigent-quote-edit-mode-map
-  (kbd "C-f") #'omnigent-quote-edit-scroll-up
-  (kbd "C-b") #'omnigent-quote-edit-scroll-down
-  "ZZ" #'omnigent-quote-edit-commit
-  "ZQ" #'omnigent-quote-edit-discard)
-
 (provide 'omnigent-evil)
 ;;; omnigent-evil.el ends here
