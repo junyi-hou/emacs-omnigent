@@ -1349,6 +1349,51 @@
              "▶ Thinking\n\n▶ Thinking\n\n")
            "You:\nhello\n\nError:\nfailed\n\n")))))))
 
+(ert-deftest omnigent-conversation-expanded-skill-folds ()
+  "Show the command once and fold its expansion at two levels."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items
+        .
+        [((id . "cmd")
+          (type . "slash_command") (kind . "skill") (name . "review")
+          (arguments . "check this"))
+         ((id . "expanded")
+          (type . "message") (role . "user")
+          (content
+           .
+           "<skill>\n<name>review</name>\n<path>/tmp/SKILL.md</path>\nRead carefully.\n</skill>\n\n<user_request>\ncheck this\n</user_request>"))
+         ((id . "call") (type . "function_call") (name . "shell"))])
+       (pending_inputs . []) (pending_elicitations . [])))
+    (should (= 1 (how-many "You:" (point-min) (point-max))))
+    (goto-char (point-min))
+    (search-forward "/review check this")
+    (search-forward "used 1 skill")
+    (should
+     (invisible-p
+      (save-excursion
+        (search-forward "review")
+        (1- (point)))))
+    (omnigent-conversation-fold-at-point t)
+    (goto-char (point-min))
+    (search-forward "▶ review")
+    (should-not (invisible-p (1- (point))))
+    (should
+     (invisible-p
+      (save-excursion
+        (search-forward "Read carefully")
+        (1- (point)))))
+    (omnigent-conversation-fold-at-point t)
+    (goto-char (point-min))
+    (search-forward "▼ review")
+    (dolist (detail
+             '("cwd: /tmp/SKILL.md"
+               "skills:\nRead carefully."
+               "additional prompt:\ncheck this"))
+      (search-forward detail)
+      (should-not (invisible-p (1- (point)))))))
+
 (ert-deftest omnigent-conversation-reasoning-trims-trailing-newlines
     ()
   "Do not add blank lines after reasoning text that ends in newlines."
