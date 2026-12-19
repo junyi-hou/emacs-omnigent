@@ -2700,6 +2700,10 @@ Use `omnigent-conversation-open' to create a conversation buffer."
    omnigent-conversation--prompt-start (copy-marker (point-min))
    omnigent-conversation--prompt-end (copy-marker (point-max) t))
   (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
+  (add-hook 'kill-buffer-query-functions
+            #'omnigent--conversation-kill-query nil t)
+  (add-hook 'omnigent-conversation-change-hook
+            #'omnigent--conversation-queue-drain t t)
   (add-hook 'completion-at-point-functions
             #'omnigent--conversation-command-capf
             nil
@@ -4294,6 +4298,9 @@ and display it.  While that buffer exists, later quotes go to it too."
           omnigent-conversation--prompt-start (point-max)))
     (delete-region omnigent-conversation--prompt-start (point-max))))
 
+(defvar omnigent--conversation-queue-entry nil
+  "Queued entry being sent, bound while the queue posts it.")
+
 (defun omnigent--conversation-submit (text event)
   "Submit TEXT using session EVENT and the normal pending message flow."
   (let ((entry
@@ -4306,7 +4313,8 @@ and display it.  While that buffer exists, later quotes go to it too."
              ,(cdr
                (assoc "initial_message" (cdr (assoc "data" event)))))
             (pending_id . nil)
-            (consumed-pending-ids . nil))))
+            (consumed-pending-ids . nil)
+            (queue-entry . ,omnigent--conversation-queue-entry))))
         (buffer (current-buffer)))
     (setq
      omnigent-conversation--sending entry
@@ -4984,9 +4992,245 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
             (omnigent--conversation-message message-text)))
       (omnigent--conversation-dispatch text))))
 
-(defun omnigent-conversation-send ()
-  "Send the composer text after reconnecting the stream if needed."
+(defun omnigent--conversation-queue-p (invert)
+  "Return non-nil when a send should be queued.
+INVERT selects the mode other than `omnigent-conversation-default-delivery'."
+  (and (omnigent-conversation--turn-running-p)
+       (not (eq (eq omnigent-conversation-default-delivery 'queue)
+                (and invert t)))))
+
+(defun omnigent--conversation-queue-steer-all ()
+  "Mark every queued message before the hold to be steered now."
+  (let ((count 0))
+    (dolist (entry omnigent-conversation--queue)
+      (unless (omnigent-conversation--queue-held entry)
+        (setf (alist-get 'steer entry) t)
+        (setq count (1+ count))))
+    (when (zerop count)
+      (user-error "No queued messages can be steered"))
+    (omnigent--conversation-queue-drain)))
+
+(defun omnigent--conversation-queue-next ()
+  "Return the queued entry to send now, or nil."
+  (or (seq-find
+       (lambda (entry)
+         (and (alist-get 'steer entry)
+              (not (omnigent-conversation--queue-held entry))))
+       omnigent-conversation--queue)
+      (let ((head (car omnigent-conversation--queue)))
+        (and head
+             (not omnigent-conversation--queue-paused)
+             (not omnigent-conversation--queue-awaiting-turn)
+             (not (omnigent-conversation--turn-running-p))
+             (not (omnigent-conversation--queue-held head))
+             head))))
+
+(defun omnigent--conversation-queue-turn-started ()
+  "Stop waiting for a queued message's turn once one starts."
+  (when (and omnigent-conversation--queue-awaiting-turn
+             (or (member omnigent-conversation--status '("running" "waiting"))
+                 omnigent-conversation--response-id))
+    (cancel-timer omnigent-conversation--queue-awaiting-turn)
+    (setq omnigent-conversation--queue-awaiting-turn nil)))
+
+(defun omnigent--conversation-queue-wait-expired (buffer)
+  "Resume the queue in BUFFER when a posted message started no turn."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq omnigent-conversation--queue-awaiting-turn nil)
+      (omnigent--conversation-queue-drain))))
+
+(defvar-local omnigent--conversation-queue-draining nil
+  "Non-nil while the queue posts a message.")
+
+(defun omnigent--conversation-queue-drain ()
+  "Post the next queued message when the session can take it."
+  (omnigent--conversation-queue-turn-started)
+  (when-let* (((not omnigent--conversation-queue-draining))
+              ((not omnigent-conversation--sending))
+              ((not omnigent-conversation--reconnecting-send))
+              ((not (omnigent-conversation--write-blocked-p)))
+              (entry (omnigent--conversation-queue-next)))
+    (let ((omnigent--conversation-queue-draining t)
+          (omnigent--conversation-queue-entry entry))
+      (setq omnigent-conversation--queue
+            (delq entry omnigent-conversation--queue))
+      (setf (alist-get 'steer entry) nil)
+      (unless (omnigent-conversation--turn-running-p)
+        (setq omnigent-conversation--queue-awaiting-turn
+              (run-at-time 5 nil #'omnigent--conversation-queue-wait-expired
+                           (current-buffer))))
+      (condition-case err
+          (omnigent--conversation-send-input
+           (alist-get 'text entry)
+           (alist-get 'paths entry)
+           (alist-get 'prompt entry))
+        (error
+         (unless (memq entry omnigent-conversation--queue)
+           (push entry omnigent-conversation--queue))
+         (setq omnigent-conversation--queue-paused t)
+         (message "Queued message not sent: %s"
+                  (error-message-string err))))
+      (omnigent-conversation--notify-input-change))))
+
+(defun omnigent--conversation-queue-entry-at-point ()
+  "Return the queued message at point or signal a user error."
+  (or (get-text-property (point) 'omnigent-conversation-queue-entry)
+      (user-error "No queued message at point")))
+
+(defun omnigent-conversation-queue-delete ()
+  "Delete the queued message at point."
   (interactive)
+  (let ((entry (omnigent--conversation-queue-entry-at-point)))
+    (when (eq (alist-get 'state entry) 'editing)
+      (user-error "Finish editing this message first"))
+    (setq omnigent-conversation--queue
+          (delq entry omnigent-conversation--queue))
+    (omnigent-conversation--notify-input-change)))
+
+(defun omnigent-conversation-queue-steer ()
+  "Steer the queued message at point into the running turn now."
+  (interactive)
+  (let ((entry (omnigent--conversation-queue-entry-at-point)))
+    (when (omnigent-conversation--queue-held entry)
+      (user-error "This message is held while a queued message is edited"))
+    (setf (alist-get 'steer entry) t)
+    (omnigent--conversation-queue-drain)))
+
+(defun omnigent-conversation-queue-resume ()
+  "Resume a queue paused by an interrupt or failure."
+  (interactive)
+  (omnigent--conversation-queue-entry-at-point)
+  (setq omnigent-conversation--queue-paused nil)
+  (omnigent-conversation--notify-input-change)
+  (omnigent--conversation-queue-drain))
+
+(defvar-local omnigent-queue-edit--source nil
+  "Conversation buffer of the current queue edit buffer.")
+(defvar-local omnigent-queue-edit--entry nil
+  "Queued entry edited in the current queue edit buffer.")
+
+(define-derived-mode
+ omnigent-queue-edit-mode
+ text-mode
+ "Omnigent Queue"
+ "Major mode for editing a queued message.
+\\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it.")
+
+(declare-function posframe-show "posframe")
+(declare-function posframe-delete "posframe")
+(declare-function posframe-workable-p "posframe" ())
+
+(defun omnigent-conversation-queue-edit ()
+  "Edit the queued message at point in a posframe.
+The message and every message after it wait until the edit ends."
+  (interactive)
+  (let ((entry (omnigent--conversation-queue-entry-at-point))
+        (source (current-buffer)))
+    (when (seq-find (lambda (queued)
+                      (eq (alist-get 'state queued) 'editing))
+                    omnigent-conversation--queue)
+      (user-error "Another queued message is being edited"))
+    (unless (and (display-graphic-p) (require 'posframe nil t)
+                 (posframe-workable-p))
+      (user-error "Editing a queued message requires a posframe"))
+    (setf (alist-get 'state entry) 'editing)
+    (omnigent-conversation--notify-input-change)
+    (let ((edit (generate-new-buffer " *Omnigent queued message*")))
+      (with-current-buffer edit
+        (omnigent-queue-edit-mode)
+        (insert (or (alist-get 'prompt entry) (alist-get 'text entry)))
+        (goto-char (point-min))
+        (setq omnigent-queue-edit--source source
+              omnigent-queue-edit--entry entry)
+        (add-hook 'kill-buffer-hook #'omnigent--queue-edit-release nil t))
+      (select-frame-set-input-focus
+       (posframe-show
+        edit :position (point) :accept-focus t
+        :width 72 :height 8 :border-width 1
+        :border-color (face-foreground 'default nil t)))
+      (message "C-c C-c saves the message. C-c C-k discards the edit."))))
+
+(defun omnigent--queue-edit-release ()
+  "Release the hold of the queued message edited in this buffer."
+  (let ((entry omnigent-queue-edit--entry)
+        (source omnigent-queue-edit--source))
+    (setq omnigent-queue-edit--entry nil)
+    (when (and entry (buffer-live-p source))
+      (with-current-buffer source
+        (setf (alist-get 'state entry) 'queued)
+        (omnigent-conversation--notify-input-change)
+        (omnigent--conversation-queue-drain)))))
+
+(defun omnigent--queue-edit-finish ()
+  "Close the queue edit posframe and return focus to its conversation."
+  (let ((edit (current-buffer))
+        (source omnigent-queue-edit--source))
+    (omnigent--queue-edit-release)
+    (when-let* (((buffer-live-p source))
+                (window (get-buffer-window source t)))
+      (select-frame-set-input-focus (window-frame window)))
+    (posframe-delete edit)
+    (when (buffer-live-p edit)
+      (kill-buffer edit))))
+
+(defun omnigent-queue-edit-commit ()
+  "Save the edited text in its queued message and release the hold."
+  (interactive)
+  (let ((entry omnigent-queue-edit--entry)
+        (text (buffer-substring-no-properties (point-min) (point-max))))
+    (when (string-blank-p text)
+      (user-error "The message is empty"))
+    (when entry
+      (let ((prompt (alist-get 'prompt entry)))
+        (if prompt
+            (setf (alist-get 'text entry)
+                  (concat text
+                          (substring (alist-get 'text entry) (length prompt)))
+                  (alist-get 'prompt entry) text)
+          (setf (alist-get 'text entry) text))))
+    (omnigent--queue-edit-finish)))
+
+(defun omnigent-queue-edit-discard ()
+  "Discard the edit and keep the queued message unchanged."
+  (interactive)
+  (omnigent--queue-edit-finish))
+
+(defun omnigent--conversation-kill-query ()
+  "Ask before killing a conversation with a draft or queued messages."
+  (or noninteractive
+      (not (derived-mode-p 'omnigent-conversation-mode))
+      (not (or omnigent-conversation--queue
+               (and omnigent-conversation--prompt-start
+                    (not (string-blank-p
+                          (buffer-substring-no-properties
+                           omnigent-conversation--prompt-start
+                           (point-max)))))))
+      (y-or-n-p "Discard the draft and queued messages? ")))
+
+(defun omnigent-conversation-send (&optional invert)
+  "Send the composer text after reconnecting the stream if needed.
+During a running turn, steer or queue it as
+`omnigent-conversation-default-delivery' says.  With a prefix argument
+INVERT, use the other mode.  With a prefix argument and an empty
+composer, steer every queued message that is not held."
+  (interactive "P")
+  (setq omnigent-conversation--queue-paused nil)
+  (when (and invert
+             omnigent-conversation--queue
+             (string-blank-p
+              (buffer-substring-no-properties
+               omnigent-conversation--prompt-start (point-max))))
+    (omnigent--conversation-queue-steer-all))
+  (unless (and invert
+               omnigent-conversation--queue
+               (string-blank-p
+                (buffer-substring-no-properties
+                 omnigent-conversation--prompt-start (point-max))))
+    (omnigent--conversation-send-composer invert)))
+
+(defun omnigent--conversation-send-composer (invert)
+  "Send or queue the composer text; INVERT the default delivery mode."
   (when (and omnigent-conversation--invalid
              (not omnigent-conversation--stream-disconnected))
     (user-error "This session is unavailable"))
@@ -5011,6 +5255,16 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
     (when (string-blank-p text)
       (user-error "The message is empty"))
     (cond
+     ((omnigent--conversation-queue-p invert)
+      (setq omnigent-conversation--queue
+            (append omnigent-conversation--queue
+                    (list (list (cons 'state 'queued)
+                                (cons 'text text)
+                                (cons 'paths paths)
+                                (cons 'prompt prompt)))))
+      (let ((inhibit-read-only t))
+        (delete-region omnigent-conversation--prompt-start (point-max)))
+      (omnigent-conversation--notify-input-change))
      ((and omnigent-conversation--loading
            (or omnigent-conversation--connected
                omnigent-conversation--stream))

@@ -130,6 +130,37 @@ Nil leaves the conversation buffer undisplayed."
   :type 'keymap
   :group 'omnigent)
 
+(defcustom omnigent-conversation-default-delivery 'steer
+  "How `omnigent-conversation-send' delivers a message during a running turn.
+`steer' sends it to the server now, and the agent reads it at its next
+checkpoint.  `queue' holds it in the buffer until the turn ends.  A prefix
+argument to `omnigent-conversation-send' uses the other mode."
+  :type '(choice (const :tag "Steer into the running turn" steer)
+                 (const :tag "Queue until the turn ends" queue))
+  :group 'omnigent)
+
+(defcustom omnigent-conversation-queue-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "e") #'omnigent-conversation-queue-edit)
+    (define-key map (kbd "d") #'omnigent-conversation-queue-delete)
+    (define-key map (kbd "s") #'omnigent-conversation-queue-steer)
+    (define-key map (kbd "r") #'omnigent-conversation-queue-resume)
+    map)
+  "Keymap active while point is on a queued message."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-queue-edit-mode-map
+  (let ((map (make-sparse-keymap)))
+    (require 'text-mode)
+    (set-keymap-parent map text-mode-map)
+    (define-key map (kbd "C-c C-c") #'omnigent-queue-edit-commit)
+    (define-key map (kbd "C-c C-k") #'omnigent-queue-edit-discard)
+    map)
+  "Keymap for `omnigent-queue-edit-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
 (defcustom omnigent-quote-edit-mode-map
   (let ((map (make-sparse-keymap)))
     (require 'text-mode)

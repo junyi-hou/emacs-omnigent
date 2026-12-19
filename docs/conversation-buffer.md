@@ -7,9 +7,12 @@ server connections, and [session-tree.md](session-tree.md) owns session manageme
 
 ## Scope and requirements
 
-Send the prompt to the server as the user enters it. The server decides what to do:
-start a turn, or queue the message behind the running one. Show pending messages in the
-conversation buffer. Submitted messages are read-only.
+Each send uses one of two delivery modes. A steered message goes to the server
+immediately: the server starts a turn or delivers the message to the running turn at
+its next checkpoint. A queued message stays in the buffer until the running turn ends;
+see [Queued messages](#queued-messages). Show steered and queued messages in the
+conversation buffer. Steered messages are read-only. Queued messages can be edited,
+steered, or deleted until they are sent.
 
 ## What the server offers
 
@@ -37,8 +40,9 @@ Facts come from the server API document and the installed server.
 - `POST /v1/sessions/{id}/events` with `{"type":"message",...}` returns 202
   `{"queued":true}`. While the session is `running`, the server queues the message
   behind the current turn and consumes it at the next iteration checkpoint. No separate
-  steer event exists. The client displays server-reported input state; it does not
-  schedule or manage the queue.
+  steer event exists. The client displays server-reported input state for steered
+  messages. Like the web client, Emacs holds queued messages itself and posts each
+  one when the turn ends.
 
 ## Buffer and mode
 
@@ -174,13 +178,13 @@ composer or transcript to open the session. Press Backspace immediately after a 
 in the composer to delete it. On send, the agent receives the session ID and a tool
 hint. The transcript hides the hint. Server access rules still apply.
 
-- **Send** posts `{"type":"message",...}` through
+- **Send** steers or queues the composer text; see [Queued messages](#queued-messages).
+  A steer posts `{"type":"message",...}` through
   `omnigent-transport-post-session-event` without checking session status. The server
-  accepts or rejects the request and owns the queue. Report a rejection and keep the
-  draft.
+  accepts or rejects the request. Report a rejection and keep the draft.
 - **Accepted messages** remain visible after the server confirms acceptance. Trust the
   server response and its identifiers: render a committed item as history, or show a
-  pending input with a `[queued]` label. A `queued: true` response can also include an
+  pending input with a `[steering]` label. A `queued: true` response can also include an
   already-persisted `item_id`, so the flag alone does not distinguish these states. A
   successful HTTP response can report denial; do not treat that as acceptance. Do not
   infer message state from session status.
@@ -194,7 +198,7 @@ hint. The transcript hides the hint. Server access rules still apply.
   without a pending ID, use the web frontend's FIFO fallback for eligible user messages;
   do not remove a pending message for a system marker or an unsent draft. Render the
   event's committed item in read-only history, deduplicated by `item_id`, and remove the
-  `[queued]` label. Do not poll or POST to check consumption. Keep submission order in
+  `[steering]` label. Do not poll or POST to check consumption. Keep submission order in
   the buffer-local pending state; no separate temporary ID is required. The POST
   callback retains a stable item reference and must not recreate an item already
   consumed before the response arrived. Do not infer consumption from an interrupt or a
@@ -204,8 +208,8 @@ hint. The transcript hides the hint. Server access rules still apply.
   successful snapshot refresh, replace committed history and pending-input data
   with server state, then reconcile buffered live events. Update displayed
   transcript blocks by item ID; replacing data state does not require
-  replacing unchanged text. Render snapshot pending inputs with `[queued]`
-  labels in server order. Do not merge unmatched local submission records back
+  replacing unchanged text. Render snapshot pending inputs with `[steering]`
+  labels in server order. A refresh does not change queued messages. Do not merge unmatched local submission records back
   into the recovered queue. A previously queued message can appear as
   committed history or be absent from the recovered state. Full recovery of
   earlier client state is not required. Preserve composer text across
@@ -226,6 +230,41 @@ stream and includes pending inputs in snapshots. The stream has no history repla
 refresh the snapshot after reconnect and after interrupt; buffer live events during the
 snapshot as described above. Check the exact identifiers and interrupt behavior for each
 supported harness before implementation.
+
+### Queued messages
+
+`omnigent-conversation-default-delivery` selects `steer` (the default) or `queue` for
+`C-c C-c`. `C-u C-c C-c` uses the other mode for one message. When the session has no
+running turn, both modes send immediately. A session has a running turn while its
+status is `running` or `waiting`, while it has an active response, or while a steered
+message is still pending on the server.
+
+The queue lives in the buffer, in send order. It is not sent to the server, so other
+clients do not see it and it is lost with the buffer. Killing the buffer asks with
+`y-or-n-p` when the composer or the queue is not empty. A queued entry keeps the
+composer text, attachment paths, and attachment-free prompt; sending it later uses the
+same dispatch as the composer, including slash commands.
+
+When the turn ends, send the first queued message as a steer. Send the next one only
+after that turn ends. Each queued message shows a `[queued]` label and these keys,
+active only while point is on the message:
+
+- `e` opens the message in a posframe edit buffer. `C-c C-c` saves the edit and
+  `C-c C-k` discards it. The message keeps its place in the queue. Attachments are kept;
+  only the prompt text is edited.
+- `d` deletes the message.
+- `s` steers the message immediately.
+- `r` resumes a paused queue.
+
+While a message is open for editing, it shows `[editing]` and every message after it
+shows `[held]`. Messages before it are still sent as turns end. Saving or discarding
+the edit releases the hold. `C-u C-c C-c` with an empty composer steers every message
+before the hold. An interrupt, a failed response, or a failed session pauses the queue
+and shows `[paused]`. `r` on a queued message or any new send resumes it.
+
+The server acknowledges a queued message only when the client posts it. The label shows
+the mode: `[queued]` while the buffer holds the message, then `[steering]` from the
+server's response, then committed history.
 
 ## Side chat
 
@@ -284,8 +323,7 @@ See [elicitation.md](elicitation.md) for request state and resolution.
 - No editing or resending past messages.
 - No client-side event replay or recovery of history absent from the snapshot.
   Comparing rendering inputs to preserve unchanged blocks is presentation work.
-- No full queue manager: do not add reordering or cancellation unless separately
-  designed.
+- No reordering of queued messages and no cancellation of steered messages.
 
 ## References
 

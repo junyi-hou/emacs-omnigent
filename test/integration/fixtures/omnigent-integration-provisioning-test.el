@@ -116,7 +116,7 @@
                   (lambda ()
                     (and (omnigent-conversation-ready-p)
                          (omnigent-integration--message-position
-                          (concat "[queued] > " prompt)))))
+                          (concat "[steering] > " prompt)))))
                  (let ((session
                         (omnigent-integration--get-json
                          (omnigent-transport--session-path id))))
@@ -159,7 +159,7 @@
                       (omnigent-integration--message-position reply)
                       (not
                        (omnigent-integration--message-position
-                        (concat "[queued] > " prompt)))))))
+                        (concat "[steering] > " prompt)))))))
                  (should
                   (string-suffix-p
                    (concat "> " draft) (buffer-string))))

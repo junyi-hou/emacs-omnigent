@@ -79,6 +79,15 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 (defvar-local omnigent-conversation--sending nil)
 (defvar-local omnigent-conversation--pending-inputs nil
   "Submitted inputs in queue order, separate from committed transcript items.")
+(defvar-local omnigent-conversation--queue nil
+  "Queued messages held by this buffer, in send order.
+Each entry is an alist with `text', `paths', `prompt', and `state'.  The
+state is `queued' or `editing'.  A non-nil `steer' asks to send the entry
+without waiting for the turn to end.")
+(defvar-local omnigent-conversation--queue-paused nil
+  "Non-nil when an interrupt or failure paused the queue.")
+(defvar-local omnigent-conversation--queue-awaiting-turn nil
+  "Timer set after posting a queued message until its turn starts.")
 (defvar-local omnigent-conversation--response-id nil)
 (defvar-local omnigent-conversation--status nil
   "Status from the session snapshot or event stream.")
@@ -535,6 +544,13 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
         (when omnigent-conversation--stream
           (omnigent-transport-refresh-session-stream
            omnigent-conversation--stream)))
+      (when (and omnigent-conversation--queue
+                 (or (member name '("session.interrupted"
+                                    "response.failed"
+                                    "response.error"))
+                     (and (equal name "session.status")
+                          (equal (alist-get 'status data) "failed"))))
+        (setq omnigent-conversation--queue-paused t))
       (run-hook-with-args 'omnigent-conversation-event-hook name data)
       (run-hooks 'omnigent-conversation-change-hook))))
 
@@ -551,6 +567,32 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
       omnigent-conversation--invalid
       (not omnigent-conversation--connected)
       omnigent-conversation--loading))
+
+(defun omnigent-conversation--turn-running-p ()
+  "Return non-nil while the session has a running turn or pending steer."
+  (or (member omnigent-conversation--status '("running" "waiting"))
+      omnigent-conversation--response-id
+      omnigent-conversation--pending-inputs
+      omnigent-conversation--sending))
+
+(defun omnigent-conversation--queue-held (entry)
+  "Return non-nil when queued ENTRY is being edited or follows one that is."
+  (let ((held nil)
+        (found nil))
+    (dolist (queued omnigent-conversation--queue)
+      (when (eq (alist-get 'state queued) 'editing)
+        (setq held t))
+      (when (and (not found) (eq queued entry))
+        (setq found held)))
+    found))
+
+(defun omnigent-conversation--queue-label (entry)
+  "Return the display label for queued ENTRY."
+  (cond
+   ((eq (alist-get 'state entry) 'editing) "editing")
+   ((omnigent-conversation--queue-held entry) "held")
+   (omnigent-conversation--queue-paused "paused")
+   (t "queued")))
 
 (defun omnigent-conversation-ready-p ()
   "Return non-nil when the current conversation can submit composer text."
@@ -888,7 +930,8 @@ shown in a window of a visible frame."
                       omnigent-conversation--prompt-start
                       (point-max)))
                     (inhibit-read-only t))
-                (when (string-prefix-p text draft)
+                (when (and (not (alist-get 'queue-entry entry))
+                           (string-prefix-p text draft))
                   (delete-region
                    omnigent-conversation--prompt-start
                    (+ omnigent-conversation--prompt-start
@@ -925,6 +968,12 @@ shown in a window of a visible frame."
                              (eq (alist-get 'queued data) t))
                          'queued
                        'accepted)))))))
+          (when-let* ((queued (alist-get 'queue-entry entry)))
+            ;; The composer does not hold queued text, so keep it in the queue.
+            (when (or (eq (alist-get 'denied data) t)
+                      (and (integerp status) (<= 400 status 499)))
+              (push queued omnigent-conversation--queue)
+              (setq omnigent-conversation--queue-paused t)))
           (if (or (eq (alist-get 'denied data) t)
                   (and (integerp status) (<= 400 status 499)))
               (setq omnigent-conversation--pending-inputs
@@ -3130,7 +3179,10 @@ GROUPED displays reasoning text directly in its parent fold."
                (omnigent-conversation--user-display-text
                 (omnigent-conversation--text input))))
           (insert
-           (propertize (format "[%s] > " (alist-get 'state input))
+           (propertize (format "[%s] > "
+                               (if (eq (alist-get 'state input) 'unconfirmed)
+                                   "unconfirmed"
+                                 "steering"))
                        'face 'omnigent-conversation-user)
            (propertize text 'omnigent-conversation-markdown t) "\n")
           (when (eq (alist-get 'state input) 'unconfirmed)
@@ -3149,6 +3201,31 @@ GROUPED displays reasoning text directly in its parent fold."
              "   "
              wrap-prefix
              "   "))))
+      (dolist (entry omnigent-conversation--queue)
+        (let ((begin (point)))
+          (insert
+           (propertize (format "[%s] > "
+                               (omnigent-conversation--queue-label entry))
+                       'face 'omnigent-conversation-user)
+           (propertize
+            (omnigent-conversation--user-display-text
+             (alist-get 'text entry))
+            'omnigent-conversation-markdown t)
+           "\n\n")
+          (add-text-properties
+           begin (point)
+           `(read-only
+             t
+             rear-nonsticky
+             t
+             line-prefix
+             "   "
+             wrap-prefix
+             "   "
+             keymap ,omnigent-conversation-queue-map
+             omnigent-conversation-queue-entry ,entry
+             help-echo
+             "e: edit, d: delete, s: steer now, r: resume"))))
       (set-marker omnigent-conversation--pending-start start)
       (set-marker omnigent-conversation--request-start request-start)
       (goto-char position)
