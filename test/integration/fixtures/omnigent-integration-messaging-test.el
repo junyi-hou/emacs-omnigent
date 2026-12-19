@@ -152,8 +152,9 @@
      (let ((queued
             (omnigent-integration--wait
              (lambda ()
-               (omnigent-integration--message-position
-                (concat "[steering] > " queued-prompt))))))
+               (and (string-suffix-p "\n\n> " (buffer-string))
+                    (omnigent-integration--message-position
+                     (concat "[steering] > " queued-prompt)))))))
        (should (get-text-property queued 'read-only))
        (should
         (< (omnigent-integration--message-position
