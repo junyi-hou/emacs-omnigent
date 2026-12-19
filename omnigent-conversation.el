@@ -3534,6 +3534,14 @@ fetch the session once and return SENDER until the title arrives."
           (inhibit-read-only t)
           (inhibit-modification-hooks t)
           (buffer-undo-list t)
+          (queued
+           (get-text-property (point) 'omnigent-conversation-queue-entry))
+          (offset
+           (when queued
+             (- (point)
+                (or (previous-single-property-change
+                     (1+ (point)) 'omnigent-conversation-queue-entry)
+                    (point-min)))))
           (position (copy-marker (point) t))
           (request-start
            (marker-position omnigent-conversation--request-start))
@@ -3582,6 +3590,8 @@ fetch the session once and return SENDER until the title arrives."
                         (alist-get 'text entry))
                        'omnigent-conversation-markdown t)
            "\n\n")
+          (when (eq entry queued)
+            (set-marker position (min (+ begin offset) (1- (point)))))
           (add-text-properties
            begin (point)
            `(read-only
