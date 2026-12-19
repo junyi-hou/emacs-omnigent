@@ -2870,7 +2870,10 @@ Return non-nil if the region contains an image link."
             (let ((bytes
                    (gethash path omnigent-conversation--images)))
               (unless bytes
-                (omnigent-conversation--image-fetch path))
+                (omnigent-conversation--image-fetch path)
+                ;; A read can complete before the fetch returns.
+                (setq bytes
+                      (gethash path omnigent-conversation--images)))
               (when-let* (((stringp bytes))
                           (image
                            (omnigent-conversation--image-create
