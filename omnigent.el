@@ -2710,7 +2710,9 @@ Use `omnigent-conversation-open' to create a conversation buffer."
    omnigent-conversation--connected nil
    omnigent-conversation--prompt-start (copy-marker (point-min))
    omnigent-conversation--prompt-end (copy-marker (point-max) t))
-  (add-hook 'post-command-hook #'omnigent--conversation-queue-echo-help nil t)
+  (add-hook
+   'post-command-hook #'omnigent--conversation-queue-echo-help
+   nil t)
   (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
   (add-hook
    'kill-buffer-query-functions #'omnigent--conversation-kill-query
