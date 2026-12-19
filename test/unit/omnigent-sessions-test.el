@@ -7,7 +7,8 @@
   (let ((omnigent-sessions--children (make-hash-table :test 'equal))
         (omnigent-sessions--side-chats (make-hash-table :test 'equal))
         (omnigent-session--family-members nil)
-        (omnigent-session--pull-requests (make-hash-table :test 'equal))
+        (omnigent-session--pull-requests
+         (make-hash-table :test 'equal))
         (parent '((id . "parent")))
         (chat '((id . "chat") (omnigent-side-chat . t)))
         (shared '((url . "a/pull/1") (number . 1)))
@@ -15,18 +16,26 @@
     (puthash "parent" '(((id . "child"))) omnigent-sessions--children)
     (puthash "child" (list chat) omnigent-sessions--side-chats)
     (puthash "child" '(((id . "nested"))) omnigent-sessions--children)
-    (puthash "parent" (list shared other) omnigent-session--pull-requests)
-    (puthash "chat" (list shared other) omnigent-session--pull-requests)
+    (puthash
+     "parent" (list shared other) omnigent-session--pull-requests)
+    (puthash
+     "chat" (list shared other) omnigent-session--pull-requests)
     (should-not (omnigent-session--display-pull-requests chat))
     (should-not (omnigent-session--session-branch-p "chat"))
-    (puthash "nested" (list (cons '(state . "open") shared))
-             omnigent-session--pull-requests)
-    (should (equal (omnigent-session--display-pull-requests parent)
-                   (list other)))
-    (should (omnigent-session--display-pull-requests '((id . "nested"))))
+    (puthash
+     "nested"
+     (list (cons '(state . "open") shared))
+     omnigent-session--pull-requests)
+    (should
+     (equal
+      (omnigent-session--display-pull-requests parent) (list other)))
+    (should
+     (omnigent-session--display-pull-requests '((id . "nested"))))
     (remhash "nested" omnigent-session--pull-requests)
-    (should (equal (omnigent-session--display-pull-requests parent)
-                   (list shared other)))))
+    (should
+     (equal
+      (omnigent-session--display-pull-requests parent)
+      (list shared other)))))
 
 (ert-deftest omnigent-session-create-project-repository ()
   "Link a GitHub CLI repository or URL, and skip lookup with a prefix."
@@ -35,40 +44,59 @@
         (repositories '("me/repo" "team/repo"))
         (lookups 0)
         payload)
-    (cl-letf (((symbol-function 'completing-read)
-               (lambda (_prompt choices)
-                 (should (equal choices repositories))
-                 input))
-              ((symbol-function 'process-lines)
-               (lambda (&rest command)
-                 (should (equal default-directory temporary-file-directory))
-                 (should
-                  (equal command
-                         '("gh" "api" "--hostname" "github.com" "--paginate"
-                           "/user/repos?affiliation=owner,organization_member&per_page=100"
-                           "--jq" ".[].full_name")))
-                 (cl-incf lookups)
-                 (or repositories (error "GitHub CLI unavailable"))))
-              ((symbol-function 'read-string)
-               (lambda (_prompt) "Project"))
-              ((symbol-function 'omnigent-transport-request)
-               (lambda (method path _callback data)
-                 (should (equal method "POST"))
-                 (should (equal path "/v1/projects"))
-                 (setq payload data))))
+    (cl-letf
+        (((symbol-function 'completing-read)
+          (lambda (_prompt choices)
+            (should (equal choices repositories))
+            input))
+         ((symbol-function 'process-lines)
+          (lambda (&rest command)
+            (should
+             (equal default-directory temporary-file-directory))
+            (should
+             (equal
+              command
+              '("gh"
+                "api"
+                "--hostname"
+                "github.com"
+                "--paginate"
+                "/user/repos?affiliation=owner,organization_member&per_page=100"
+                "--jq"
+                ".[].full_name")))
+            (cl-incf lookups)
+            (or repositories (error "GitHub CLI unavailable"))))
+         ((symbol-function 'read-string) (lambda (_prompt) "Project"))
+         ((symbol-function 'omnigent-transport-request)
+          (lambda (method path _callback data)
+            (should (equal method "POST"))
+            (should (equal path "/v1/projects"))
+            (setq payload data))))
       (omnigent-session-create-project)
       (should
-       (equal payload
-              '(("name" . "Project")
-                ("config" . (("repository" . (("url" . "https://github.com/team/repo"))))))))
-      (setq input "git@github.com:me/manual.git" repositories nil)
+       (equal
+        payload
+        '(("name" . "Project")
+          ("config" .
+           (("repository" .
+             (("url" . "https://github.com/team/repo"))))))))
+      (setq
+       input "git@github.com:me/manual.git"
+       repositories nil)
       (omnigent-session-create-project)
       (should
-       (equal payload
-              '(("name" . "Project")
-                ("config" . (("repository" . (("url" . "https://github.com/me/manual"))))))))
-      (setq input "unknown" payload nil)
-      (should-error (omnigent-session-create-project) :type 'user-error)
+       (equal
+        payload
+        '(("name" . "Project")
+          ("config" .
+           (("repository" .
+             (("url" . "https://github.com/me/manual"))))))))
+      (setq
+       input "unknown"
+       payload nil)
+      (should-error
+       (omnigent-session-create-project)
+       :type 'user-error)
       (should-not payload)
       (omnigent-session-create-project '(4))
       (should (= lookups 3))
@@ -348,7 +376,8 @@
 (ert-deftest omnigent-sessions-lists-all-side-chat-pages ()
   "Fetch saved side chats through every cursor and mark them for reopening."
   (let ((omnigent-sessions--side-chats (make-hash-table :test 'equal))
-        (omnigent-sessions--side-chat-requests (make-hash-table :test 'equal))
+        (omnigent-sessions--side-chat-requests
+         (make-hash-table :test 'equal))
         paths)
     (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
               ((symbol-function 'omnigent-transport--request)
@@ -356,20 +385,28 @@
                  (should (equal id "source"))
                  (should (equal method "GET"))
                  (push path paths)
-                 (funcall callback 200
+                 (funcall callback
+                          200
                           (if (cdr paths)
                               '((data . [((id . "second"))]))
                             '((data . [((id . "first"))])
                               (has_more . t)
                               (last_id . "first")))))))
       (omnigent-sessions--refresh-side-chats "source"))
-    (should (equal (nreverse paths)
-                   '("/v1/sessions/source/side_chats"
-                     "/v1/sessions/source/side_chats?after=first")))
-    (should (equal (mapcar (lambda (row) (alist-get 'id row))
-                           (gethash "source" omnigent-sessions--side-chats))
-                   '("first" "second")))
-    (should (alist-get 'omnigent-side-chat (omnigent-sessions-row "second")))))
+    (should
+     (equal
+      (nreverse paths)
+      '("/v1/sessions/source/side_chats"
+        "/v1/sessions/source/side_chats?after=first")))
+    (should
+     (equal
+      (mapcar
+       (lambda (row) (alist-get 'id row))
+       (gethash "source" omnigent-sessions--side-chats))
+      '("first" "second")))
+    (should
+     (alist-get
+      'omnigent-side-chat (omnigent-sessions-row "second")))))
 
 (ert-deftest omnigent-sessions-side-chat-shares-runner ()
   "Create a side chat and bind it to the runner from the source snapshot."
@@ -2201,19 +2238,20 @@
                           200
                           (pcase (length paths)
                             (1 '((data . [])))
-                            (2 '((has_more . t)
-                                 (data
-                                  .
-                                  [((name . "a")
-                                    (type . "file")
-                                    (path
-                                     . "/home/runner/repo/a"))])))
-                            (3 '((data
-                                  .
-                                  [((name . "empty")
-                                    (type . "directory")
-                                    (path
-                                     . "/home/runner/repo/empty"))])))
+                            (2
+                             '((has_more . t)
+                               (data
+                                .
+                                [((name . "a")
+                                  (type . "file")
+                                  (path . "/home/runner/repo/a"))])))
+                            (3
+                             '((data
+                                .
+                                [((name . "empty")
+                                  (type . "directory")
+                                  (path
+                                   . "/home/runner/repo/empty"))])))
                             (_
                              (ert-fail
                               "Unexpected listing request")))))))
@@ -2423,8 +2461,7 @@
           callback
           (changes 0))
       (setq
-       omnigent-sessions-change-hook
-       (list (lambda () (cl-incf changes)))
+       omnigent-sessions-change-hook (list (lambda () (cl-incf changes)))
        omnigent-sessions-error-hook (list (lambda (error) (push error errors))))
       (cl-letf (((symbol-function 'omnigent-sessions-refresh-projects)
                  #'ignore)

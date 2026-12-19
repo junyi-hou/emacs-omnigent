@@ -113,12 +113,14 @@
                  (let* ((hosts
                          (alist-get
                           'hosts
-                          (omnigent-integration--get-json "/v1/hosts")))
+                          (omnigent-integration--get-json
+                           "/v1/hosts")))
                         (host
                          (seq-find
                           (lambda (row)
-                            (equal (alist-get 'host_id row)
-                                   omnigent-conversation-host-id))
+                            (equal
+                             (alist-get 'host_id row)
+                             omnigent-conversation-host-id))
                           hosts))
                         (name (alist-get 'name host)))
                    (should (stringp name))

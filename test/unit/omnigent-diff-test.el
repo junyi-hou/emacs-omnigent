@@ -70,7 +70,8 @@
                 (should (plist-get args :accept-focus))
                 (should (> (plist-get args :border-width) 0))
                 (selected-frame)))
-             ((symbol-function 'select-frame-set-input-focus) #'ignore)
+             ((symbol-function 'select-frame-set-input-focus)
+              #'ignore)
              ((symbol-function 'posframe-delete) #'kill-buffer))
      ,@body))
 
@@ -87,8 +88,9 @@
        "demo" '((side . "RIGHT") (start_line . 4) (line . 5)))
       (let* ((editor omnigent-diff--editor)
              (draft (overlay-get editor 'draft)))
-        (should (= (overlay-start editor)
-                   (omnigent-diff--line-position "demo" "RIGHT" 4)))
+        (should
+         (= (overlay-start editor)
+            (omnigent-diff--line-position "demo" "RIGHT" 4)))
         (should (= (overlay-end editor) (line-end-position)))
         (should (equal (overlay-get editor 'face) '(:underline t)))
         (with-current-buffer draft
@@ -149,7 +151,8 @@
           (omnigent-diff-test--with-posframe
             (call-interactively #'omnigent-diff-add-comment)
             (should buffer-read-only)
-            (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
+            (with-current-buffer (overlay-get
+                                  omnigent-diff--editor 'draft)
               (insert "**First paragraph.**\n\nSecond paragraph.")
               (call-interactively #'omnigent-diff-add-comment))))
         (should (= (length (window-list)) window-count))
@@ -224,7 +227,8 @@
                    (funcall callback 200 comment))))
         (omnigent-diff-test--with-posframe
           (omnigent-diff-edit-comment)
-          (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
+          (with-current-buffer (overlay-get
+                                omnigent-diff--editor 'draft)
             (insert " text")
             (omnigent-diff--submit-comment)))
         (goto-char first)

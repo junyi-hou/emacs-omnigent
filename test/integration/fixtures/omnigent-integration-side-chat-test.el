@@ -91,16 +91,24 @@
                  (omnigent-session-list)
                  (let ((position
                         (omnigent-integration--wait
-                         (lambda () (omnigent-integration--session-row id)))))
-                   (with-selected-window
-                       (get-buffer-window "*omnigent-sessions*")
+                         (lambda
+                           ()
+                           (omnigent-integration--session-row id)))))
+                   (with-selected-window (get-buffer-window
+                                          "*omnigent-sessions*")
                      (goto-char position)
                      (omnigent-session-toggle-tree)))
-                 (setq side (omnigent-integration--open-session-row side-id))
+                 (setq side
+                       (omnigent-integration--open-session-row
+                        side-id))
                  (with-current-buffer side
                    (should omnigent--conversation-side-chat-p)
-                   (should (omnigent-integration--message-position btw-question))
-                   (should (omnigent-integration--message-position btw-reply))))
+                   (should
+                    (omnigent-integration--message-position
+                     btw-question))
+                   (should
+                    (omnigent-integration--message-position
+                     btw-reply))))
                (let ((buffers (buffer-list)))
                  (omnigent-side-chat-ask
                   id api-question

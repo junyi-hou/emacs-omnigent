@@ -218,7 +218,8 @@
 (defvar omnigent-sessions--side-chats (make-hash-table :test 'equal)
   "Map source session IDs to saved side chat rows.")
 
-(defvar omnigent-sessions--side-chat-requests (make-hash-table :test 'equal)
+(defvar omnigent-sessions--side-chat-requests
+  (make-hash-table :test 'equal)
   "Map source session IDs to active side chat list requests.")
 
 (defun omnigent-sessions--refresh-side-chats (id)
@@ -229,44 +230,50 @@
           rows)
       (puthash id request omnigent-sessions--side-chat-requests)
       (cl-labels
-          ((page
-            (cursors)
-            (omnigent-transport--request
-             id "GET"
-             (if cursors
-                 (concat path "?after=" (url-hexify-string (car cursors)))
-               path)
-             (lambda (status body)
-               (when (eq request
-                         (gethash id omnigent-sessions--side-chat-requests))
-                 (let* ((valid
-                         (and (omnigent-transport-success-p status)
-                              (omnigent-sessions--rows-p body 'data 'id)))
-                        (more (and valid (eq (alist-get 'has_more body) t)))
-                        (cursor (and more (alist-get 'last_id body))))
-                   (when valid
-                     (dolist (row (append (alist-get 'data body) nil))
-                       (push (cons '(omnigent-side-chat . t) row) rows)))
-                   (if (and (stringp cursor)
-                            (not (string-empty-p cursor))
-                            (not (member cursor cursors)))
-                       (page (cons cursor cursors))
-                     (remhash id omnigent-sessions--side-chat-requests)
-                     (cond
-                      ((and valid (not more))
-                       (puthash id (nreverse rows) omnigent-sessions--side-chats)
-                       (omnigent-session-render))
-                      ((eql status 404)
-                       ;; Older servers do not expose side chat listings.
-                       (remhash id omnigent-sessions--side-chats)
-                       (omnigent-session-render))
-                      ((not valid)
-                       (omnigent-sessions--error
-                        "List side chats" status body))
-                      (t
-                       (omnigent-sessions--error
-                        "List side chats" nil "Invalid page cursor"))))))))))
-        (page nil)))))
+       ((page
+         (cursors)
+         (omnigent-transport--request
+          id "GET"
+          (if cursors
+              (concat
+               path "?after=" (url-hexify-string (car cursors)))
+            path)
+          (lambda (status body)
+            (when (eq
+                   request
+                   (gethash id omnigent-sessions--side-chat-requests))
+              (let* ((valid
+                      (and (omnigent-transport-success-p status)
+                           (omnigent-sessions--rows-p body 'data
+                                                      'id)))
+                     (more
+                      (and valid (eq (alist-get 'has_more body) t)))
+                     (cursor (and more (alist-get 'last_id body))))
+                (when valid
+                  (dolist (row (append (alist-get 'data body) nil))
+                    (push (cons '(omnigent-side-chat . t) row) rows)))
+                (if (and (stringp cursor)
+                         (not (string-empty-p cursor))
+                         (not (member cursor cursors)))
+                    (page (cons cursor cursors))
+                  (remhash id omnigent-sessions--side-chat-requests)
+                  (cond
+                   ((and valid (not more))
+                    (puthash
+                     id (nreverse rows) omnigent-sessions--side-chats)
+                    (omnigent-session-render))
+                   ((eql status 404)
+                    ;; Older servers do not expose side chat listings.
+                    (remhash id omnigent-sessions--side-chats)
+                    (omnigent-session-render))
+                   ((not valid)
+                    (omnigent-sessions--error "List side chats" status
+                                              body))
+                   (t
+                    (omnigent-sessions--error
+                     "List side chats" nil
+                     "Invalid page cursor"))))))))))
+       (page nil)))))
 
 (defun omnigent-sessions-row (id)
   "Return the root, child, or side chat session row for ID."
@@ -276,8 +283,10 @@
        :key (lambda (row) (alist-get 'id row))
        :test #'equal)
       (catch 'row
-        (dolist (table (list omnigent-sessions--children
-                             omnigent-sessions--side-chats))
+        (dolist (table
+                 (list
+                  omnigent-sessions--children
+                  omnigent-sessions--side-chats))
           (maphash
            (lambda (_ rows)
              (when-let* ((row
@@ -388,9 +397,9 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
                                  (assoc
                                   (alist-get 'id row)
                                   (cddr request))))
-                        (and (cdr patch)
-                             (omnigent-sessions--merge-child
-                              row (cdr patch)))
+                          (and (cdr patch)
+                               (omnigent-sessions--merge-child
+                                row (cdr patch)))
                         row))
                     rows))
                   omnigent-sessions--children)
@@ -699,8 +708,7 @@ Signal a user error if ID already has a different live buffer or the
   (let ((existing (assoc id omnigent-sessions--buffers)))
     (when (and existing (not (buffer-live-p (cdr existing))))
       (setq
-       omnigent-sessions--buffers
-       (delq existing omnigent-sessions--buffers)
+       omnigent-sessions--buffers (delq existing omnigent-sessions--buffers)
        existing nil))
     (when (and existing (not (eq buffer (cdr existing))))
       (user-error "Session already has a conversation buffer"))
@@ -730,8 +738,8 @@ Signal a user error if ID already has a different live buffer or the
   "Close the registered conversation buffer for session ID."
   (when-let* ((buffer (omnigent-sessions-buffer id)))
     (if-let* ((window (get-buffer-window buffer t)))
-      (with-selected-window window
-        (kill-buffer-and-window))
+        (with-selected-window window
+          (kill-buffer-and-window))
       (kill-buffer buffer))))
 
 (defun omnigent-sessions-show-project (project)
@@ -770,8 +778,9 @@ Signal a user error if ID already has a different live buffer or the
         (max 1 (min 1000 omnigent-transport-session-limit)))
        (run-hooks 'omnigent-sessions-change-hook))))
    `(("name" . ,name)
-     ,@(when repository
-         `(("config" . (("repository" . (("url" . ,repository))))))))))
+     ,@
+     (when repository
+       `(("config" . (("repository" . (("url" . ,repository))))))))))
 
 (defun omnigent-sessions-delete-project (id)
   "Archive and unassign all sessions in project ID before deleting the project."
@@ -830,21 +839,21 @@ Signal a user error if ID already has a different live buffer or the
 (defun omnigent-sessions--archive-project-members (id members)
   "Archive and unassign MEMBERS in sequence, then delete project ID."
   (if-let* ((session (car members)))
-    (omnigent-transport--request
-     session "PATCH" (omnigent-transport--session-path session)
-     (lambda (status body)
-       (if (omnigent-transport-success-p status)
-           (progn
-             (omnigent-sessions--close-conversation session)
-             (omnigent-sessions--archive-project-members
-              id (cdr members)))
-         (omnigent-sessions--error
-          (format "Archive and unassign session %s (project kept)"
-                  session)
-          status
-          body)
-         (omnigent-session-refresh)))
-     '(("archived" . t) ("project_id" . "")))
+      (omnigent-transport--request
+       session "PATCH" (omnigent-transport--session-path session)
+       (lambda (status body)
+         (if (omnigent-transport-success-p status)
+             (progn
+               (omnigent-sessions--close-conversation session)
+               (omnigent-sessions--archive-project-members
+                id (cdr members)))
+           (omnigent-sessions--error
+            (format "Archive and unassign session %s (project kept)"
+                    session)
+            status
+            body)
+           (omnigent-session-refresh)))
+       '(("archived" . t) ("project_id" . "")))
     (omnigent-sessions--delete-empty-project id)))
 
 (defun omnigent-sessions--delete-empty-project (id)
@@ -2302,8 +2311,8 @@ The caller must obtain confirmation first."
 (defun omnigent-session--fringe-p ()
   "Return non-nil if the session list can display a left fringe."
   (if-let* ((window (get-buffer-window (current-buffer) t)))
-    (and (display-graphic-p (window-frame window))
-         (>= (car (window-fringes window)) 8))
+      (and (display-graphic-p (window-frame window))
+           (>= (car (window-fringes window)) 8))
     (and (display-graphic-p)
          (>= (or (frame-parameter nil 'left-fringe) 8) 8))))
 
@@ -2383,7 +2392,8 @@ The caller must obtain confirmation first."
   (when-let* ((updated-at (alist-get 'updated_at session)))
     (if (numberp updated-at)
         updated-at
-      (ignore-errors (date-to-time updated-at)))))
+      (ignore-errors
+        (date-to-time updated-at)))))
 
 (defun omnigent-session--project-muted-p (id)
   "Return non-nil when project ID is muted."
@@ -2415,7 +2425,8 @@ The caller must obtain confirmation first."
         (and visit
              (not (omnigent-session--muted-p session))
              (not (equal id omnigent-session--visiting))
-             (when-let* ((updated (omnigent-session--update-time session)))
+             (when-let* ((updated
+                          (omnigent-session--update-time session)))
                (time-less-p visit updated))))))
 
 (defun omnigent-session--session-id-at-point ()
@@ -2469,8 +2480,9 @@ The caller must obtain confirmation first."
   (append
    (and omnigent-session--family-members
         (gethash id omnigent-session--family-members))
-   (append (omnigent-sessions-children id)
-           (gethash id omnigent-sessions--side-chats))))
+   (append
+    (omnigent-sessions-children id)
+    (gethash id omnigent-sessions--side-chats))))
 
 (defun omnigent-session--session-pending-p (session)
   "Return non-nil if SESSION has a current pending elicitation."
@@ -2556,7 +2568,7 @@ The caller must obtain confirmation first."
               (make-hash-table :test 'equal))
         (let ((line-width
                (if-let* ((window (get-buffer-window buffer t)))
-                 (window-body-width window)
+                   (window-body-width window)
                  (frame-width))))
           (let ((groups (make-hash-table :test 'equal))
                 (keys
@@ -2616,7 +2628,8 @@ The caller must obtain confirmation first."
                                    "! "
                                    'face 'omnigent-session-attention)
                                 "")
-                              (if (omnigent-session--project-muted-p key)
+                              (if (omnigent-session--project-muted-p
+                                   key)
                                   "[muted] "
                                 "")
                               (replace-regexp-in-string
@@ -2640,7 +2653,7 @@ The caller must obtain confirmation first."
                             ((entry
                               (gethash
                                key omnigent-sessions--project-lists)))
-                          (nth 2 entry)
+                            (nth 2 entry)
                           (eq
                            (gethash
                             key omnigent-sessions--project-more)
@@ -2692,7 +2705,8 @@ The caller must obtain confirmation first."
 (defun omnigent-session--owned-pull-requests (session)
   "Return linked PRs for SESSION unless it is a side chat."
   (unless (alist-get 'omnigent-side-chat session)
-    (gethash (alist-get 'id session) omnigent-session--pull-requests)))
+    (gethash
+     (alist-get 'id session) omnigent-session--pull-requests)))
 
 (defun omnigent-session--descendant-has-pr-p (id url)
   "Return non-nil if a descendant of session ID links to URL."
@@ -2717,7 +2731,9 @@ The caller must obtain confirmation first."
   "Return non-nil when ID has displayed descendants or linked PRs."
   (or (omnigent-session--display-children id)
       (and (gethash id omnigent-session--pull-requests)
-           (not (alist-get 'omnigent-side-chat (omnigent-sessions-row id))))))
+           (not
+            (alist-get
+             'omnigent-side-chat (omnigent-sessions-row id))))))
 
 (defun omnigent-session--open-resource-button (button)
   "Open the session resource represented by BUTTON."
@@ -2733,7 +2749,8 @@ Use FACE for the full button label."
     (insert (make-string indent ?\s))
     (insert-text-button (truncate-string-to-width
                          (replace-regexp-in-string "[\n\r]" " " label)
-                         (max 1 (- width indent)) nil nil "…")
+                         (max 1 (- width indent))
+                         nil nil "…")
                         'action
                         #'omnigent-session--open-resource-button
                         'follow-link
@@ -2756,7 +2773,8 @@ Use FACE for the full button label."
          (id (alist-get 'id session))
          (children (omnigent-session--display-children id))
          (branch
-          (or children (omnigent-session--owned-pull-requests session)))
+          (or children
+              (omnigent-session--owned-pull-requests session)))
          (folded
           (and branch
                (not (member id omnigent-session--expanded-sessions))))
@@ -2806,9 +2824,9 @@ Use FACE for the full button label."
          (title
           (if (and (stringp title) (not (string-empty-p title)))
               (replace-regexp-in-string "[\n\r]" " " title)
-              (if (alist-get 'omnigent-side-chat session)
-                  "Side chat"
-                "Untitled"))))
+            (if (alist-get 'omnigent-side-chat session)
+                "Side chat"
+              "Untitled"))))
     (insert (make-string indent ?\s))
     (insert
      (cond
@@ -2827,16 +2845,17 @@ Use FACE for the full button label."
          (aref omnigent--busy-frames omnigent-session--busy-frame))
         (push overlay omnigent-session--busy-overlays)))
     (insert
-     (truncate-string-to-width
-      (if (omnigent-session--muted-p session)
-          (concat "[muted] " title)
-        title)
-      (max 1
-           (- line-width prefix-width
-              (if updated-at
-                  (+ 1 (string-width updated-at))
-                0)))
-      nil nil "…"))
+     (truncate-string-to-width (if (omnigent-session--muted-p session)
+                                   (concat "[muted] " title)
+                                 title)
+                               (max 1
+                                    (- line-width prefix-width
+                                       (if updated-at
+                                           (+ 1
+                                              (string-width
+                                               updated-at))
+                                         0)))
+                               nil nil "…"))
     (when updated-at
       (insert
        (propertize " "
@@ -2875,7 +2894,8 @@ Use FACE for the full button label."
                 (and (equal state "open") (alist-get 'checks pr)))
                (face
                 (pcase status
-                  ("open" (pcase checks
+                  ("open"
+                   (pcase checks
                      ("failed" 'error)
                      ("running" 'warning)
                      (_ 'success)))
@@ -3070,9 +3090,9 @@ Use FACE for the full button label."
                          body)))
                    (if-let* ((parent
                               (alist-get 'parent_session_id row)))
-                     (when fields
-                       (omnigent-sessions--child-change
-                        parent id fields))
+                       (when fields
+                         (omnigent-sessions--child-change
+                          parent id fields))
                      (cl-flet
                       ((update
                         (rows)

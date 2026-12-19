@@ -493,10 +493,12 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                       omnigent-conversation--stream)
              (omnigent-transport-refresh-session-stream
               omnigent-conversation--stream))))
-        ("session.model" (setf (alist-get
+        ("session.model"
+         (setf (alist-get
                 'llm_model omnigent-conversation-header-data)
                (alist-get 'model data)))
-        ("session.reasoning_effort" (setf (alist-get
+        ("session.reasoning_effort"
+         (setf (alist-get
                 'reasoning_effort omnigent-conversation-header-data)
                (alist-get 'reasoning_effort data)))
         ((or "session.permission_mode" "session.codex_approval_mode")
@@ -507,7 +509,8 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                     'permission_mode
                   'approval_mode)
                 data)))
-        ("session.usage" (dolist (field
+        ("session.usage"
+         (dolist (field
                   '((context_tokens . last_total_tokens)
                     (context_window . context_window)))
            (when (numberp (alist-get (car field) data))
@@ -545,9 +548,11 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
           (omnigent-transport-refresh-session-stream
            omnigent-conversation--stream)))
       (when (and omnigent-conversation--queue
-                 (or (member name '("session.interrupted"
-                                    "response.failed"
-                                    "response.error"))
+                 (or (member
+                      name
+                      '("session.interrupted"
+                        "response.failed"
+                        "response.error"))
                      (and (equal name "session.status")
                           (equal (alist-get 'status data) "failed"))))
         (setq omnigent-conversation--queue-paused t))
@@ -589,10 +594,14 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
 (defun omnigent-conversation--queue-label (entry)
   "Return the display label for queued ENTRY."
   (cond
-   ((eq (alist-get 'state entry) 'editing) "editing")
-   ((omnigent-conversation--queue-held entry) "held")
-   (omnigent-conversation--queue-paused "paused")
-   (t "queued")))
+   ((eq (alist-get 'state entry) 'editing)
+    "editing")
+   ((omnigent-conversation--queue-held entry)
+    "held")
+   (omnigent-conversation--queue-paused
+    "paused")
+   (t
+    "queued")))
 
 (defun omnigent-conversation-ready-p ()
   "Return non-nil when the current conversation can submit composer text."
@@ -656,7 +665,8 @@ shown in a window of a visible frame."
             omnigent-sessions-updates))
        ;; Not `omnigent-conversation--busy-p': it is nil while frozen.
        (or omnigent-conversation--response-id
-           (member omnigent-conversation--status '("running" "waiting"))
+           (member
+            omnigent-conversation--status '("running" "waiting"))
            (seq-some
             (lambda (window)
               (eq (frame-visible-p (window-frame window)) t))
@@ -809,8 +819,7 @@ shown in a window of a visible frame."
                  (t
                   omnigent-conversation--sandbox-status))))
         (setq
-         omnigent-conversation--workspace-context
-         (assq-delete-all 'items (copy-sequence body))
+         omnigent-conversation--workspace-context (assq-delete-all 'items (copy-sequence body))
          omnigent-conversation-host-id (alist-get 'host_id body)
          omnigent-conversation-agent-name (alist-get 'agent_name body)
          omnigent-conversation-header-data
@@ -854,8 +863,7 @@ shown in a window of a visible frame."
         (when omnigent-conversation--pending-inputs
           (setq omnigent-conversation--has-user-input t))
         (setq
-         omnigent-conversation--response-id
-         (alist-get 'active_response_id body)
+         omnigent-conversation--response-id (alist-get 'active_response_id body)
          omnigent-conversation--status (alist-get 'status body)
          omnigent-conversation--section-id nil
          omnigent-conversation--loading nil)
@@ -1671,7 +1679,8 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
             (omnigent-conversation--mcp-heading name parsed)
             fallback
             (concat name " " args)))
-       80 nil nil "…"))
+       80
+       nil nil "…"))
      (or
       body
       (concat
@@ -2014,17 +2023,23 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
 
 (defconst omnigent-conversation--tool-handlers
   '((omnigent-conversation--tool-turn-diff-p
-     . omnigent-conversation--tool-turn-diff)
+     .
+     omnigent-conversation--tool-turn-diff)
     (omnigent-conversation--tool-shell-p
-     . omnigent-conversation--tool-shell)
+     .
+     omnigent-conversation--tool-shell)
     (omnigent-conversation--tool-web-p
-     . omnigent-conversation--tool-web)
+     .
+     omnigent-conversation--tool-web)
     (omnigent-conversation--tool-read-p
-     . omnigent-conversation--tool-read)
+     .
+     omnigent-conversation--tool-read)
     (omnigent-conversation--tool-patch-p
-     . omnigent-conversation--tool-patch)
+     .
+     omnigent-conversation--tool-patch)
     (omnigent-conversation--tool-any-p
-     . omnigent-conversation--tool-default))
+     .
+     omnigent-conversation--tool-default))
   "Predicates and renderers for tool calls, in dispatch order.")
 
 (defun omnigent-conversation--tool-dispatch (id item outputs)
@@ -2248,7 +2263,8 @@ GROUPED displays reasoning text directly in its parent fold."
           'omnigent-conversation-reasoning)))
       ("function_call"
        (omnigent-conversation--tool-dispatch id item outputs))
-      ("error" (insert
+      ("error"
+       (insert
         (propertize "Error:\n"
                     'face
                     'omnigent-conversation-error)
@@ -3009,7 +3025,8 @@ GROUPED displays reasoning text directly in its parent fold."
                                   item))
                        (clrhash headed-responses))
                      nil)
-                    ("assistant" (when response-id
+                    ("assistant"
+                     (when response-id
                        (prog1 (gethash response-id headed-responses)
                          (puthash
                           response-id t headed-responses)))))))
@@ -3180,7 +3197,9 @@ GROUPED displays reasoning text directly in its parent fold."
                 (omnigent-conversation--text input))))
           (insert
            (propertize (format "[%s] > "
-                               (if (eq (alist-get 'state input) 'unconfirmed)
+                               (if (eq
+                                    (alist-get 'state input)
+                                    'unconfirmed)
                                    "unconfirmed"
                                  "steering"))
                        'face 'omnigent-conversation-user)
@@ -3205,12 +3224,12 @@ GROUPED displays reasoning text directly in its parent fold."
         (let ((begin (point)))
           (insert
            (propertize (format "[%s] > "
-                               (omnigent-conversation--queue-label entry))
+                               (omnigent-conversation--queue-label
+                                entry))
                        'face 'omnigent-conversation-user)
-           (propertize
-            (omnigent-conversation--user-display-text
-             (alist-get 'text entry))
-            'omnigent-conversation-markdown t)
+           (propertize (omnigent-conversation--user-display-text
+                        (alist-get 'text entry))
+                       'omnigent-conversation-markdown t)
            "\n\n")
           (add-text-properties
            begin (point)
@@ -3222,8 +3241,10 @@ GROUPED displays reasoning text directly in its parent fold."
              "   "
              wrap-prefix
              "   "
-             keymap ,omnigent-conversation-queue-map
-             omnigent-conversation-queue-entry ,entry
+             keymap
+             ,omnigent-conversation-queue-map
+             omnigent-conversation-queue-entry
+             ,entry
              help-echo
              "e: edit, d: delete, s: steer now, r: resume"))))
       (set-marker omnigent-conversation--pending-start start)
@@ -3391,10 +3412,13 @@ GROUPED displays reasoning text directly in its parent fold."
          (label
           (or omnigent-conversation--header-worktree-label
               (and folder (not (string-empty-p folder)) folder)
-              (if (equal workspace "/") "/" "unknown"))))
+              (if (equal workspace "/")
+                  "/"
+                "unknown"))))
     (setq header-line-format
           (propertize (format " %s [%s] | %s | %s | %s | %s"
-                              (replace-regexp-in-string "%" "%%" label)
+                              (replace-regexp-in-string
+                               "%" "%%" label)
                               (replace-regexp-in-string
                                "%" "%%"
                                (if (and (stringp host)
@@ -3481,12 +3505,14 @@ GROUPED displays reasoning text directly in its parent fold."
               "Reconnecting session…")
              (t
               (pcase stage
-                ("failed" (format "Sandbox provisioning failed%s"
+                ("failed"
+                 (format "Sandbox provisioning failed%s"
                          (if-let* ((err (alist-get 'error status)))
-                           (format " (%s)" err)
+                             (format " (%s)" err)
                            "")))
                 ("ready" nil)
-                ("action_required" (or (alist-get 'details status)
+                ("action_required"
+                 (or (alist-get 'details status)
                      "Sandbox provisioning needs your attention"))
                 ("cloning" "Cloning repositories…")
                 ("starting" "Connecting host…")
@@ -3745,14 +3771,13 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
      ": "))
   (let* ((widget
           (if secret
-              (widget-create
-               'push-button
-               :request-id id
-               :field-name key
-               :notify #'omnigent-conversation--secret
-               (if (eq value :unanswered)
-                   "Set secret"
-                 "Change secret (set)"))
+              (widget-create 'push-button
+                             :request-id id
+                             :field-name key
+                             :notify #'omnigent-conversation--secret
+                             (if (eq value :unanswered)
+                                 "Set secret"
+                               "Change secret (set)"))
             (apply #'widget-create
                    (if choices
                        (pcase type

@@ -82,7 +82,8 @@ When SIDE-CHAT is non-nil, open it in side chat mode."
     (when (window-parameter window 'window-side)
       (setq window (window-main-window)))
     (with-selected-window window
-      (pop-to-buffer (omnigent--conversation-buffer id title side-chat)))
+      (pop-to-buffer
+       (omnigent--conversation-buffer id title side-chat)))
     (select-window (get-buffer-window (omnigent-sessions-buffer id)))
     (omnigent--selection)))
 
@@ -133,12 +134,9 @@ Do nothing unless `omnigent-conversation--retry-p' allows it."
         (omnigent-transport-refresh-session-stream
          omnigent-conversation--stream)))
      ((and omnigent-conversation--stream-disconnected
+           (not (omnigent-stream-timer omnigent-conversation--stream))
            (not
-            (omnigent-stream-timer
-             omnigent-conversation--stream))
-           (not
-            (omnigent-stream-process
-             omnigent-conversation--stream)))
+            (omnigent-stream-process omnigent-conversation--stream)))
       (omnigent-conversation-reconnect)))))
 
 (defun omnigent--recover-conversations ()
@@ -167,9 +165,12 @@ Do nothing unless `omnigent-conversation--retry-p' allows it."
             (omnigent--conversation-focus))))
       (unless (equal id omnigent-session--visiting)
         (when (and omnigent-session--visiting
-                   (not (eq (gethash omnigent-session--visiting
-                                     omnigent-session--last-visits)
-                            'unread)))
+                   (not
+                    (eq
+                     (gethash
+                      omnigent-session--visiting
+                      omnigent-session--last-visits)
+                     'unread)))
           (puthash
            omnigent-session--visiting
            (current-time)
@@ -218,18 +219,20 @@ A project mute also applies to future sessions in the project."
 (defun omnigent-session-toggle-unread ()
   "Toggle unread status for the session row or conversation at point."
   (interactive)
-  (let ((id (if (derived-mode-p 'omnigent-conversation-mode)
-                omnigent-conversation-session-id
-              (get-text-property (line-beginning-position)
-                                 'omnigent-session-id))))
+  (let ((id
+         (if (derived-mode-p 'omnigent-conversation-mode)
+             omnigent-conversation-session-id
+           (get-text-property
+            (line-beginning-position) 'omnigent-session-id))))
     (unless id
       (user-error "No session at point"))
     (let ((session (or (omnigent-sessions-row id) `((id . ,id)))))
-      (puthash id
-               (if (omnigent-session--updated-since-visit-p session)
-                   (or (omnigent-session--update-time session) (current-time))
-                 'unread)
-               omnigent-session--last-visits))
+      (puthash
+       id
+       (if (omnigent-session--updated-since-visit-p session)
+           (or (omnigent-session--update-time session) (current-time))
+         'unread)
+       omnigent-session--last-visits))
     (omnigent-session-render)))
 
 (defun omnigent--action-target (&optional cleanup)
@@ -334,7 +337,8 @@ For CLEANUP, check write permission independently of conversation state."
  :after after-focus-change-function #'omnigent--selection)
 
 (add-hook 'omnigent-sessions-open-hook #'omnigent--created)
-(add-hook 'omnigent-sessions-connect-hook #'omnigent--recover-conversations)
+(add-hook
+ 'omnigent-sessions-connect-hook #'omnigent--recover-conversations)
 
 (defun omnigent--conversation-follow-session-link (url)
   "Open the session in URL through the current server connection."
@@ -836,9 +840,11 @@ is non-nil."
           (error "Could not list Omnigent host daemons"))
         (goto-char (point-min))
         (let ((daemons
-               (alist-get 'daemons
-                          (json-parse-buffer
-                           :object-type 'alist :array-type 'list)))
+               (alist-get
+                'daemons
+                (json-parse-buffer
+                 :object-type 'alist
+                 :array-type 'list)))
               failed)
           (dolist (daemon daemons)
             (when (equal (alist-get 'mode daemon) "server")
@@ -1757,8 +1763,7 @@ Call CANCEL when required selection does not complete."
               (profile (cdr (assoc selection choices))))
          (when selection
            (setf
-            (alist-get 'sandbox_profile_id (cdr draft))
-            (alist-get 'id profile)
+            (alist-get 'sandbox_profile_id (cdr draft)) (alist-get 'id profile)
             (alist-get 'sandbox_profile_revision (cdr draft)) (alist-get 'revision profile)))
          (if (or edit profile)
              (funcall callback)
@@ -2676,11 +2681,8 @@ Close this conversation buffer after the session becomes archived."
 (defvar omnigent--conversation-opening-side-chat nil
   "Non-nil while initializing a side chat, or 'new for a fresh fork.")
 
-(define-derived-mode
- omnigent-conversation-mode
- text-mode
- "Omnigent"
- "Major mode for a conversation transcript and composer.
+(define-derived-mode omnigent-conversation-mode text-mode "Omnigent"
+  "Major mode for a conversation transcript and composer.
 Use `omnigent-conversation-open' to create a conversation buffer."
   (unless omnigent-conversation--session-id
     (error "A session ID is required"))
@@ -2700,10 +2702,13 @@ Use `omnigent-conversation-open' to create a conversation buffer."
    omnigent-conversation--prompt-start (copy-marker (point-min))
    omnigent-conversation--prompt-end (copy-marker (point-max) t))
   (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
-  (add-hook 'kill-buffer-query-functions
-            #'omnigent--conversation-kill-query nil t)
+  (add-hook
+   'kill-buffer-query-functions #'omnigent--conversation-kill-query
+   nil t)
   (add-hook 'omnigent-conversation-change-hook
-            #'omnigent--conversation-queue-drain t t)
+            #'omnigent--conversation-queue-drain
+            t
+            t)
   (add-hook 'completion-at-point-functions
             #'omnigent--conversation-command-capf
             nil
@@ -3720,62 +3725,62 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
   "Start the current conversation stream without replacing its draft."
   (let ((buffer (current-buffer))
         opening-snapshot)
-    (setq
-     omnigent-conversation--stream
-     (omnigent-transport-start-session-stream
-      omnigent-conversation-session-id
-      (lambda (name data)
-        (when (buffer-live-p buffer)
-          (with-current-buffer buffer
-            (when (and (equal name "session.created")
-                       (stringp (alist-get 'child_session_id data)))
-              (omnigent-sessions-refresh-children
-               omnigent-conversation-session-id))
-            (let ((busy (omnigent-conversation--busy-p)))
-              (omnigent-conversation--event name data)
-              (unless (eq
-                       (not busy)
-                       (not (omnigent-conversation--busy-p)))
-                (omnigent--conversation-request-goal))))))
-      (lambda (status body)
-        (when (buffer-live-p buffer)
-          (with-current-buffer buffer
-            (omnigent-conversation--snapshot status body)
-            (when (omnigent-transport-success-p status)
-              (omnigent--conversation-request-goal))
-            (omnigent--conversation-resume-send))))
-      (lambda (err) (message "Omnigent stream: %s" err))
-      (lambda ()
-        (when (buffer-live-p buffer)
-          (with-current-buffer buffer
-            (omnigent-conversation--begin-snapshot)
-            (when opening-snapshot
-              (setq opening-snapshot nil)
-              (omnigent-sessions-refresh-children
-               omnigent-conversation-session-id)))))
-      (lambda (state)
-        (when (buffer-live-p buffer)
-          (with-current-buffer buffer
-            (when (eq state 'connecting)
-              (setq opening-snapshot t))
-            (omnigent-conversation--connection-state state)
-            (omnigent--conversation-resume-send)
-            (omnigent-conversation--stop-skills)
-            (when (and (eq state 'connected)
-                       (not omnigent--conversation-side-chat-p)
-                       (not omnigent-conversation--invalid))
-              (setq omnigent-conversation--skill-timer
-                    (run-at-time
-                     60
-                     60
-                     #'omnigent--conversation-refresh-skills
-                     buffer))
-              (omnigent--conversation-refresh-skills buffer)))))
-      omnigent--conversation-skip-history
-      (lambda ()
-        (and (buffer-live-p buffer)
-             (with-current-buffer buffer
-               (omnigent-conversation--retry-p))))))
+    (setq omnigent-conversation--stream
+          (omnigent-transport-start-session-stream
+           omnigent-conversation-session-id
+           (lambda (name data)
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (when (and (equal name "session.created")
+                            (stringp
+                             (alist-get 'child_session_id data)))
+                   (omnigent-sessions-refresh-children
+                    omnigent-conversation-session-id))
+                 (let ((busy (omnigent-conversation--busy-p)))
+                   (omnigent-conversation--event name data)
+                   (unless (eq
+                            (not busy)
+                            (not (omnigent-conversation--busy-p)))
+                     (omnigent--conversation-request-goal))))))
+           (lambda (status body)
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (omnigent-conversation--snapshot status body)
+                 (when (omnigent-transport-success-p status)
+                   (omnigent--conversation-request-goal))
+                 (omnigent--conversation-resume-send))))
+           (lambda (err) (message "Omnigent stream: %s" err))
+           (lambda ()
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (omnigent-conversation--begin-snapshot)
+                 (when opening-snapshot
+                   (setq opening-snapshot nil)
+                   (omnigent-sessions-refresh-children
+                    omnigent-conversation-session-id)))))
+           (lambda (state)
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (when (eq state 'connecting)
+                   (setq opening-snapshot t))
+                 (omnigent-conversation--connection-state state)
+                 (omnigent--conversation-resume-send)
+                 (omnigent-conversation--stop-skills)
+                 (when (and (eq state 'connected)
+                            (not omnigent--conversation-side-chat-p)
+                            (not omnigent-conversation--invalid))
+                   (setq omnigent-conversation--skill-timer
+                         (run-at-time
+                          60
+                          60
+                          #'omnigent--conversation-refresh-skills
+                          buffer))
+                   (omnigent--conversation-refresh-skills buffer)))))
+           omnigent--conversation-skip-history
+           (lambda ()
+             (and (buffer-live-p buffer)
+                  (with-current-buffer buffer
+                    (omnigent-conversation--retry-p))))))
     ;; A synchronous snapshot setup failure can arrive before the handle is assigned.
     (when omnigent-conversation--invalid
       (omnigent-transport-stop-session-stream
@@ -4155,11 +4160,9 @@ Refresh the session list and preserve conversation drafts."
       (insert (make-string (max 0 (- 2 newlines)) ?\n))))
   (insert text))
 
-(define-derived-mode
- omnigent-quote-edit-mode
- text-mode
- "Omnigent Quote"
- "Major mode for editing quoted agent replies before sending them.
+(define-derived-mode omnigent-quote-edit-mode text-mode
+  "Omnigent Quote"
+  "Major mode for editing quoted agent replies before sending them.
 \\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] puts the text in
 the composer, \\[omnigent-quote-edit-side-chat] puts it in a new side
 chat, and \\[omnigent-quote-edit-discard] discards it.")
@@ -4196,8 +4199,7 @@ Display and select the buffer when DISPLAY is non-nil."
         (pop-to-buffer buffer)
       (message "Quoted into %s" (buffer-name buffer)))))
 
-(defun omnigent-conversation-quote-response
-    (start end &optional edit)
+(defun omnigent-conversation-quote-response (start end &optional edit)
   "Append the selected agent response text from START to END as a quote.
 With a prefix argument EDIT, put the quote in a dedicated edit buffer
 and display it.  While that buffer exists, later quotes go to it too."
@@ -4996,8 +4998,10 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
   "Return non-nil when a send should be queued.
 INVERT selects the mode other than `omnigent-conversation-default-delivery'."
   (and (omnigent-conversation--turn-running-p)
-       (not (eq (eq omnigent-conversation-default-delivery 'queue)
-                (and invert t)))))
+       (not
+        (eq
+         (eq omnigent-conversation-default-delivery 'queue)
+         (and invert t)))))
 
 (defun omnigent--conversation-queue-steer-all ()
   "Mark every queued message before the hold to be steered now."
@@ -5028,7 +5032,9 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
 (defun omnigent--conversation-queue-turn-started ()
   "Stop waiting for a queued message's turn once one starts."
   (when (and omnigent-conversation--queue-awaiting-turn
-             (or (member omnigent-conversation--status '("running" "waiting"))
+             (or (member
+                  omnigent-conversation--status
+                  '("running" "waiting"))
                  omnigent-conversation--response-id))
     (cancel-timer omnigent-conversation--queue-awaiting-turn)
     (setq omnigent-conversation--queue-awaiting-turn nil)))
@@ -5058,8 +5064,9 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
       (setf (alist-get 'steer entry) nil)
       (unless (omnigent-conversation--turn-running-p)
         (setq omnigent-conversation--queue-awaiting-turn
-              (run-at-time 5 nil #'omnigent--conversation-queue-wait-expired
-                           (current-buffer))))
+              (run-at-time
+               5 nil #'omnigent--conversation-queue-wait-expired
+               (current-buffer))))
       (condition-case err
           (omnigent--conversation-send-input
            (alist-get 'text entry)
@@ -5093,7 +5100,8 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
   (interactive)
   (let ((entry (omnigent--conversation-queue-entry-at-point)))
     (when (omnigent-conversation--queue-held entry)
-      (user-error "This message is held while a queued message is edited"))
+      (user-error
+       "This message is held while a queued message is edited"))
     (setf (alist-get 'steer entry) t)
     (omnigent--conversation-queue-drain)))
 
@@ -5110,11 +5118,9 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
 (defvar-local omnigent-queue-edit--entry nil
   "Queued entry edited in the current queue edit buffer.")
 
-(define-derived-mode
- omnigent-queue-edit-mode
- text-mode
- "Omnigent Queue"
- "Major mode for editing a queued message.
+(define-derived-mode omnigent-queue-edit-mode text-mode
+  "Omnigent Queue"
+  "Major mode for editing a queued message.
 \\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it.")
 
 (defun omnigent-conversation-queue-edit ()
@@ -5123,22 +5129,28 @@ The message and every message after it wait until the edit ends."
   (interactive)
   (let ((entry (omnigent--conversation-queue-entry-at-point))
         (source (current-buffer)))
-    (when (seq-find (lambda (queued)
-                      (eq (alist-get 'state queued) 'editing))
-                    omnigent-conversation--queue)
+    (when (seq-find
+           (lambda (queued)
+             (eq (alist-get 'state queued) 'editing))
+           omnigent-conversation--queue)
       (user-error "Another queued message is being edited"))
     (setf (alist-get 'state entry) 'editing)
     (omnigent-conversation--notify-input-change)
     (let ((edit (generate-new-buffer "*omnigent-queued-message*")))
       (with-current-buffer edit
         (omnigent-queue-edit-mode)
-        (insert (or (alist-get 'prompt entry) (alist-get 'text entry)))
+        (insert
+         (or (alist-get 'prompt entry) (alist-get 'text entry)))
         (goto-char (point-min))
-        (setq omnigent-queue-edit--source source
-              omnigent-queue-edit--entry entry)
-        (add-hook 'kill-buffer-hook #'omnigent--queue-edit-release nil t))
+        (setq
+         omnigent-queue-edit--source source
+         omnigent-queue-edit--entry entry)
+        (add-hook 'kill-buffer-hook #'omnigent--queue-edit-release
+                  nil
+                  t))
       (pop-to-buffer edit)
-      (message "C-c C-c saves the message. C-c C-k discards the edit."))))
+      (message
+       "C-c C-c saves the message. C-c C-k discards the edit."))))
 
 (defun omnigent--queue-edit-release ()
   "Release the hold of the queued message edited in this buffer."
@@ -5164,16 +5176,19 @@ The message and every message after it wait until the edit ends."
   "Save the edited text in its queued message and release the hold."
   (interactive)
   (let ((entry omnigent-queue-edit--entry)
-        (text (buffer-substring-no-properties (point-min) (point-max))))
+        (text
+         (buffer-substring-no-properties (point-min) (point-max))))
     (when (string-blank-p text)
       (user-error "The message is empty"))
     (when entry
       (let ((prompt (alist-get 'prompt entry)))
         (if prompt
-            (setf (alist-get 'text entry)
-                  (concat text
-                          (substring (alist-get 'text entry) (length prompt)))
-                  (alist-get 'prompt entry) text)
+            (setf
+             (alist-get 'text entry)
+             (concat
+              text
+              (substring (alist-get 'text entry) (length prompt)))
+             (alist-get 'prompt entry) text)
           (setf (alist-get 'text entry) text))))
     (omnigent--queue-edit-finish)))
 
@@ -5186,12 +5201,14 @@ The message and every message after it wait until the edit ends."
   "Ask before killing a conversation with a draft or queued messages."
   (or noninteractive
       (not (derived-mode-p 'omnigent-conversation-mode))
-      (not (or omnigent-conversation--queue
-               (and omnigent-conversation--prompt-start
-                    (not (string-blank-p
-                          (buffer-substring-no-properties
-                           omnigent-conversation--prompt-start
-                           (point-max)))))))
+      (not
+       (or omnigent-conversation--queue
+           (and omnigent-conversation--prompt-start
+                (not
+                 (string-blank-p
+                  (buffer-substring-no-properties
+                   omnigent-conversation--prompt-start
+                   (point-max)))))))
       (y-or-n-p "Discard the draft and queued messages? ")))
 
 (defun omnigent-conversation-send (&optional invert)
@@ -5243,14 +5260,18 @@ composer, steer every queued message that is not held."
     (cond
      ((omnigent--conversation-queue-p invert)
       (setq omnigent-conversation--queue
-            (append omnigent-conversation--queue
-                    (list (list (cons 'state 'queued)
-                                (cons 'text text)
-                                (cons 'paths paths)
-                                (cons 'prompt prompt)
-                                (cons 'steer nil)))))
+            (append
+             omnigent-conversation--queue
+             (list
+              (list
+               (cons 'state 'queued)
+               (cons 'text text)
+               (cons 'paths paths)
+               (cons 'prompt prompt)
+               (cons 'steer nil)))))
       (let ((inhibit-read-only t))
-        (delete-region omnigent-conversation--prompt-start (point-max)))
+        (delete-region
+         omnigent-conversation--prompt-start (point-max)))
       (omnigent-conversation--notify-input-change))
      ((and omnigent-conversation--loading
            (or omnigent-conversation--connected
@@ -5914,7 +5935,7 @@ Pass available changes and the head commit to CALLBACK."
   (if-let* ((resource
              (get-text-property
               (line-beginning-position) 'omnigent-session-resource)))
-    (browse-url (cdr resource))
+      (browse-url (cdr resource))
     (let* ((id (omnigent-session--session-id-at-point))
            (session (and id (omnigent-sessions-row id))))
       (unless session
@@ -5954,7 +5975,8 @@ Show the project and parent in completion annotations."
                    (label title)
                    (number 1))
               (while (gethash label choices)
-                (setq label (format "%s [%d]" title (cl-incf number))))
+                (setq label
+                      (format "%s [%d]" title (cl-incf number))))
               (puthash label row choices))))))
     (when (zerop (hash-table-count choices))
       (user-error "No loaded sessions to search"))
@@ -5973,9 +5995,11 @@ Show the project and parent in completion annotations."
                        (or omnigent-sessions--project-catalog
                            omnigent-sessions-projects)))
                      (context
-                      (delq nil
-                            (list (or (alist-get 'name project) project-id)
-                                  (or (alist-get 'title parent) parent-id)))))
+                      (delq
+                       nil
+                       (list
+                        (or (alist-get 'name project) project-id)
+                        (or (alist-get 'title parent) parent-id)))))
                 (when context
                   (concat "  " (string-join context " › "))))))
            (choice
@@ -5986,22 +6010,25 @@ Show the project and parent in completion annotations."
                     (require 'omnigent-corfu)
                     (omnigent-corfu-setup)
                     (use-local-map (copy-keymap (current-local-map)))
-                    (local-set-key [remap minibuffer-complete]
-                                   #'omnigent-session--search-complete)))
-              (completing-read
-               "Search loaded sessions: "
-               (lambda (input predicate action)
-                 (if (eq action 'metadata)
-                     `(metadata
-                       (category . omnigent-session)
-                       (annotation-function . ,annotate))
-                   (complete-with-action action choices input predicate)))
-               nil t)))
+                    (local-set-key
+                     [remap minibuffer-complete]
+                     #'omnigent-session--search-complete)))
+              (completing-read "Search loaded sessions: "
+                               (lambda (input predicate action)
+                                 (if (eq action 'metadata)
+                                     `(metadata
+                                       (category . omnigent-session)
+                                       (annotation-function
+                                        . ,annotate))
+                                   (complete-with-action
+                                    action choices input predicate)))
+                               nil t)))
            (row (gethash choice choices)))
       (unless (= generation omnigent-transport--generation)
         (user-error "Server changed during selection"))
       (when row
-        (omnigent--open (alist-get 'id row) (alist-get 'title row))))))
+        (omnigent--open (alist-get 'id row)
+                        (alist-get 'title row))))))
 
 (defun omnigent-session--project-heading ()
   "Return the position of the project heading for the current line."
@@ -6029,14 +6056,19 @@ Show the project and parent in completion annotations."
      (id
       (let ((branch (omnigent-session--session-branch-p id))
             (side-chat
-             (alist-get 'omnigent-side-chat (omnigent-sessions-row id))))
+             (alist-get
+              'omnigent-side-chat (omnigent-sessions-row id))))
         (cond
          ((and branch (member id omnigent-session--expanded-sessions))
           (setq omnigent-session--expanded-sessions
                 (delete id omnigent-session--expanded-sessions)))
          (t
-          (when (or branch (and omnigent-sessions-updates (not side-chat)))
-            (cl-pushnew id omnigent-session--expanded-sessions :test #'equal))
+          (when (or branch
+                    (and omnigent-sessions-updates (not side-chat)))
+            (cl-pushnew
+             id
+             omnigent-session--expanded-sessions
+             :test #'equal))
           (when (and omnigent-sessions-updates (not side-chat))
             (omnigent-sessions--refresh-side-chats id))))
         (when branch
@@ -6244,13 +6276,11 @@ When DIRECTION is undo or redo, move the entry between history lists."
                                          id project))
                                      body))))))))))))))))))
 
-(define-derived-mode
- omnigent-session-mode
- special-mode
- "Omnigent Sessions"
- "Major mode for the Omnigent session list."
- (setq default-directory (expand-file-name "~/" "/"))
- (setq-local truncate-lines t))
+(define-derived-mode omnigent-session-mode special-mode
+  "Omnigent Sessions"
+  "Major mode for the Omnigent session list."
+  (setq default-directory (expand-file-name "~/" "/"))
+  (setq-local truncate-lines t))
 
 ;;;###autoload
 (defun omnigent-session-list ()
@@ -6262,7 +6292,7 @@ When DIRECTION is undo or redo, move the entry between history lists."
         (omnigent-session-mode)))
     (omnigent-session-render)
     (if-let* ((window (get-buffer-window buffer)))
-      (delete-window window)
+        (delete-window window)
       (display-buffer-in-side-window
        buffer
        (append
@@ -6407,27 +6437,36 @@ When DIRECTION is undo or redo, move the entry between history lists."
 
 (defun omnigent--github-repository-url (url)
   "Return the HTTPS GitHub repository URL for URL, or nil."
-  (when (string-match
-         "\\`\\(?:https://\\|ssh://git@\\|git@\\)github\\.com[:/]\\([[:alnum:]_.-]+/[[:alnum:]_.-]+\\)/?\\'"
-         url)
-    (concat "https://github.com/"
-            (string-remove-suffix ".git" (match-string 1 url)))))
+  (when
+      (string-match
+       "\\`\\(?:https://\\|ssh://git@\\|git@\\)github\\.com[:/]\\([[:alnum:]_.-]+/[[:alnum:]_.-]+\\)/?\\'"
+       url)
+    (concat
+     "https://github.com/"
+     (string-remove-suffix ".git" (match-string 1 url)))))
 
 (defun omnigent--read-project-repository ()
   "Choose a repository from GitHub CLI or enter its GitHub URL."
-  (let* ((default-directory temporary-file-directory)
-         (repositories
-          (condition-case nil
-              (process-lines
-               "gh" "api" "--hostname" "github.com" "--paginate"
-               "/user/repos?affiliation=owner,organization_member&per_page=100"
-               "--jq" ".[].full_name")
-            (error
-             (message "Could not list repositories with gh")
-             nil)))
-         (input
-          (string-trim
-           (completing-read "GitHub repository or URL: " repositories))))
+  (let*
+      ((default-directory temporary-file-directory)
+       (repositories
+        (condition-case nil
+            (process-lines
+             "gh"
+             "api"
+             "--hostname"
+             "github.com"
+             "--paginate"
+             "/user/repos?affiliation=owner,organization_member&per_page=100"
+             "--jq"
+             ".[].full_name")
+          (error
+           (message "Could not list repositories with gh")
+           nil)))
+       (input
+        (string-trim
+         (completing-read
+          "GitHub repository or URL: " repositories))))
     (or (when (member input repositories)
           (concat "https://github.com/" input))
         (omnigent--github-repository-url input)
@@ -6438,8 +6477,9 @@ When DIRECTION is undo or redo, move the entry between history lists."
 With a prefix argument NO-REPOSITORY, create a project without a repository."
   (interactive "P")
   (let* ((generation omnigent-transport--generation)
-         (repository (unless no-repository
-                       (omnigent--read-project-repository)))
+         (repository
+          (unless no-repository
+            (omnigent--read-project-repository)))
          (name (string-trim (read-string "New project name: "))))
     (when (string-empty-p name)
       (user-error "Project name is empty"))
@@ -6885,12 +6925,14 @@ Append workspace comments directly to the session chat draft."
      (lambda ()
        (when-let* ((source (overlay-buffer overlay)))
          (with-current-buffer source
-           (unless (or omnigent-diff--editor (overlay-get overlay 'pending))
+           (unless (or omnigent-diff--editor
+                       (overlay-get overlay 'pending))
              (omnigent-diff--edit-comment
               (alist-get 'path comment)
               (alist-get 'anchor_metadata comment))
              (overlay-put omnigent-diff--editor 'original overlay)
-             (with-current-buffer (overlay-get omnigent-diff--editor 'draft)
+             (with-current-buffer (overlay-get
+                                   omnigent-diff--editor 'draft)
                (insert (alist-get 'body comment))))))))))
 
 (defun omnigent-diff-delete-comment ()
@@ -6899,7 +6941,8 @@ Append workspace comments directly to the session chat draft."
   (let ((overlay (omnigent-diff--comment-at-point)))
     (when (yes-or-no-p
            (format "Delete comment %S? "
-                   (alist-get 'body (overlay-get overlay 'review-comment))))
+                   (alist-get
+                    'body (overlay-get overlay 'review-comment))))
       (omnigent-diff--change-comment
        overlay nil
        (lambda (_result error)
