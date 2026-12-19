@@ -1701,6 +1701,69 @@
         (push-button (match-beginning 0))
         (should (equal opened '("conv_worker" "Worker")))))))
 
+(ert-deftest omnigent-conversation-tool-output-failed-p ()
+  "Detect failed tool results from the forms harnesses write."
+  (dolist
+      (text
+       '("Exit code 128\nfatal: not a git repository"
+         "<tool_use_error>File does not exist.</tool_use_error>"
+         "make: *** [test] Error 2\n[exit code: 2]"
+         "build failed\nProcess exited with code 1\n"
+         "{\"error\": \"session_not_found\"}"
+         "[{\"type\":\"text\",\"text\":\"{\\\"error\\\": \\\"refused\\\"}\"}]"
+         "{\"output\": \"\", \"exit_code\": 3}"
+         "{\"success\": false}"))
+    (should
+     (omnigent-conversation--tool-output-failed-p
+      `((output . ,text)))))
+  (dolist
+      (text
+       '("Exit code 0\nok"
+         "all tests pass"
+         "{\"queued\": true}"
+         "[{\"type\":\"text\",\"text\":\"{\\\"queued\\\": true}\"}]"
+         "{\"error\": null, \"exit_code\": 0}"
+         "{\"error\": false}"
+         "[1, 2]"))
+    (should-not
+     (omnigent-conversation--tool-output-failed-p
+      `((output . ,text)))))
+  (should
+   (omnigent-conversation--tool-output-failed-p '((is_error . t))))
+  (should-not (omnigent-conversation--tool-output-failed-p nil)))
+
+(ert-deftest omnigent-conversation-tool-failed-result-icon ()
+  "Mark a tool row as failed when its result reports a failure."
+  (omnigent-conversation-test--buffer
+    (cl-letf (((symbol-function 'omnigent-sessions-visible)
+               (lambda ()
+                 '(((id . "conv_reviewer") (title . "Reviewer")))))
+              ((symbol-function 'omnigent-transport-get-session)
+               #'ignore))
+      (omnigent-conversation--event
+       "response.output_item.done"
+       '((item
+          .
+          ((id . "send")
+           (type . "function_call")
+           (call_id . "c1")
+           (name . "mcp__omnigent__sys_session_message")
+           (arguments
+            .
+            "{\"session_id\":\"conv_reviewer\",\"message\":\"hi\"}")))))
+      (omnigent-conversation--event
+       "response.output_item.done"
+       '((item
+          .
+          ((id . "send-output")
+           (type . "function_call_output") (call_id . "c1")
+           (output
+            .
+            "[{\"type\":\"text\",\"text\":\"{\\\"error\\\": \\\"refused\\\"}\"}]")))))
+      (omnigent-conversation--transcript-render)
+      (goto-char (point-min))
+      (should (search-forward "\uf2d3 Message @Reviewer" nil t)))))
+
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
   (omnigent-conversation-test--buffer
