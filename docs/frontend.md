@@ -338,9 +338,10 @@ reviewable patches. Use the local home directory as the default directory.
 Show progress in the echo area during the fetch. Show a message if the fetch
 succeeds with an empty patch.
 
-On a full PR diff with both revision IDs, select source lines on one side
-of one hunk and press `C-c C-c` to edit a comment in a posframe.
-Press `C-c C-c` to save the comment or `C-c C-k` to discard the draft.
+On a full PR diff with both revision IDs, select source lines on one
+side of one hunk and press `C-c C-c` to edit a comment in a text buffer
+displayed with `pop-to-buffer`.  Press `C-c C-c` to save the comment or
+`C-c C-k` to discard the draft.
 When point enters a commented range, highlight the range and show the
 saved comments as Markdown in a posframe. Place it below and to the right
 of point if it fits. Otherwise, place it above and to the left. Hide the
