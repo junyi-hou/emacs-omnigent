@@ -2290,6 +2290,49 @@
           (call-interactively (key-binding (kbd "RET"))))
         (should (equal opened '("session" "src/a.el" 3)))))))
 
+(ert-deftest omnigent-conversation-opens-links-outside-workspace ()
+  "Pass absolute links outside the workspace on for a family read."
+  (with-temp-buffer
+    (let ((omnigent-conversation-session-id "session")
+          (omnigent-conversation--workspace-context
+           '((workspace . "/workspace")))
+          opened)
+      (insert "[Shot](/workspace-worktrees/child/shot.png)")
+      (omnigent-conversation--markdown-apply
+       (point-min) (point-max) t)
+      (goto-char (+ (point-min) 2))
+      (cl-letf (((symbol-function 'omnigent--workspace-open-file)
+                 (lambda (&rest args) (setq opened args))))
+        (call-interactively (key-binding (kbd "RET"))))
+      (should
+       (equal
+        opened
+        '("session" "/workspace-worktrees/child/shot.png" nil))))))
+
+(ert-deftest omnigent-workspace-opens-family-file-copy ()
+  "Read absolute paths through the family scope without a preview source."
+  (with-temp-buffer
+    (let (opened
+          requested)
+      (unwind-protect
+          (cl-letf (((symbol-function
+                      'omnigent-workspace-read-family-file)
+                     (lambda (id path callback)
+                       (setq requested (list id path))
+                       (funcall callback 200 "png")))
+                    ((symbol-function 'omnigent-workspace-read-file)
+                     (lambda (&rest _) (error "Unexpected read")))
+                    ((symbol-function 'pop-to-buffer)
+                     (lambda (buffer &rest _) (setq opened buffer))))
+            (omnigent--workspace-open-file
+             "session" "/child/shot.txt")
+            (should (equal requested '("session" "/child/shot.txt")))
+            (with-current-buffer opened
+              (should buffer-read-only)
+              (should-not omnigent--workspace-file-source)))
+        (when (buffer-live-p opened)
+          (kill-buffer opened))))))
+
 (ert-deftest omnigent-workspace-opens-read-only-local-copy ()
   "Open the downloaded bytes at the requested line and clean up the copy."
   (with-temp-buffer

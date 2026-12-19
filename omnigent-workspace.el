@@ -220,6 +220,49 @@ status and workspace-relative paths, or the error response."
       ("base64" (base64-decode-string content))
       (_ (error "Unknown workspace file encoding")))))
 
+(defun omnigent-workspace-read-family-file (session-id path callback)
+  "Read absolute host PATH from a workspace in SESSION-ID's family.
+The server picks the same-host family session whose workspace holds
+PATH.  Call CALLBACK with (STATUS BYTES) on success or (STATUS ERROR)
+on failure.  Reject a response the server does not mark as a family
+read, so older servers cannot return an unrelated file."
+  (unless (and (stringp path)
+               (string-prefix-p "/" path)
+               (not (string-prefix-p "//" path))
+               (not (file-remote-p path))
+               (not (directory-name-p path))
+               (not
+                (seq-some
+                 (lambda (part) (member part '("" "." "..")))
+                 (cdr (split-string path "/")))))
+    (user-error "Expected an absolute host file path"))
+  (omnigent-transport--request
+   session-id
+   "GET"
+   (concat
+    (omnigent-workspace--filesystem-path session-id (substring path 1))
+    "?scope=family&base=host")
+   (lambda (status body)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (funcall callback status body))
+      ((not
+        (equal
+         (omnigent-transport-response-header "X-Omnigent-File-Scope")
+         "family"))
+       (funcall callback
+                nil
+                "Server cannot read files from other session workspaces"))
+      (t
+       (let ((result
+              (condition-case err
+                  (omnigent-workspace--rest-file-bytes body)
+                (error
+                 err))))
+         (if (stringp result)
+             (funcall callback status result)
+           (funcall callback nil (error-message-string result)))))))))
+
 (defun omnigent-workspace-read-file (session-id path callback)
   "Read relative PATH in SESSION-ID asynchronously.
 Call CALLBACK with (STATUS BYTES) on success or (STATUS ERROR) on failure.
