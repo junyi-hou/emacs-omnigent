@@ -204,8 +204,11 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
   "Repeat queue help on the prompt and stay silent outside it."
   (with-temp-buffer
     (insert
-     (propertize "ab" 'omnigent-conversation-queue-entry t
-                 'help-echo "queue keys")
+     (propertize "ab"
+                 'omnigent-conversation-queue-entry
+                 t
+                 'help-echo
+                 "queue keys")
      "c")
     (let (messages)
       (cl-letf (((symbol-function 'message)
