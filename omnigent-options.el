@@ -130,6 +130,18 @@ Nil leaves the conversation buffer undisplayed."
   :type 'keymap
   :group 'omnigent)
 
+(defcustom omnigent-quote-edit-mode-map
+  (let ((map (make-sparse-keymap)))
+    (require 'text-mode)
+    (set-keymap-parent map text-mode-map)
+    (define-key map (kbd "C-c C-c") #'omnigent-quote-edit-commit)
+    (define-key map (kbd "C-c C-s") #'omnigent-quote-edit-side-chat)
+    (define-key map (kbd "C-c C-k") #'omnigent-quote-edit-discard)
+    map)
+  "Keymap for `omnigent-quote-edit-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
 (defcustom omnigent-session-actions
   '(("Rename" . omnigent-rename-session)
     ("Delete" . omnigent-session-delete-at-point)

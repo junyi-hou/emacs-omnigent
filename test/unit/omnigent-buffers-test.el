@@ -2346,47 +2346,98 @@ ls -la
         omnigent-conversation--prompt-start (point-max))
        :type 'user-error))))
 
-(ert-deftest
-    omnigent-conversation-quote-response-prefix-drafts-in-side-chat
-    ()
-  "Put the quote in a new side chat without sending or changing the source."
+(defun omnigent-conversation-test--quote-snapshot ()
+  "Load one agent reply with the text \"Selected text\"."
+  (omnigent-conversation--snapshot
+   200
+   '((items
+      .
+      [((id . "reply")
+        (type . "message")
+        (role . "assistant")
+        (content . "Selected text"))])
+     (pending_inputs . []) (pending_elicitations . []))))
+
+(defun omnigent-conversation-test--quote (&optional prefix)
+  "Quote \"Selected text\" with PREFIX as the prefix argument."
+  (goto-char (point-min))
+  (search-forward "Selected text")
+  (let ((current-prefix-arg prefix)
+        (transient-mark-mode t))
+    (push-mark (match-beginning 0) nil t)
+    (cl-letf (((symbol-function 'pop-to-buffer) #'ignore))
+      (call-interactively #'omnigent-conversation-quote-response))))
+
+(ert-deftest omnigent-conversation-quote-response-prefix-uses-edit-buffer ()
+  "Open an edit buffer with a prefix and keep appending to it afterwards."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation-test--quote-snapshot)
+    (insert "Keep this draft")
+    (omnigent-conversation-test--quote '(4))
+    (let ((edit omnigent-conversation--quote-edit-buffer))
+      (should (buffer-live-p edit))
+      (should
+       (equal (buffer-local-value 'major-mode edit)
+              'omnigent-quote-edit-mode))
+      (omnigent-conversation-test--quote)
+      (should (eq edit omnigent-conversation--quote-edit-buffer))
+      (should
+       (equal (with-current-buffer edit (buffer-string))
+              "> Selected text\n\n> Selected text"))
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max))
+        "Keep this draft"))
+      (kill-buffer edit)
+      (omnigent-conversation-test--quote)
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max))
+        "Keep this draft\n\n> Selected text")))))
+
+(ert-deftest omnigent-quote-edit-commit-inserts-into-composer ()
+  "Send the edited text to the composer and drop the edit buffer."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation-test--quote-snapshot)
+    (omnigent-conversation-test--quote '(4))
+    (let ((source (current-buffer))
+          (edit omnigent-conversation--quote-edit-buffer))
+      (with-current-buffer edit
+        (goto-char (point-max))
+        (insert "\n\nWhy?\n")
+        (cl-letf (((symbol-function 'quit-window) #'ignore)
+                  ((symbol-function 'pop-to-buffer) #'ignore))
+          (omnigent-quote-edit-commit)))
+      (should-not (buffer-live-p edit))
+      (should
+       (equal
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max))
+        "> Selected text\n\nWhy?"))
+      (should (eq source (current-buffer))))))
+
+(ert-deftest omnigent-quote-edit-side-chat-drafts-in-side-chat ()
+  "Put the edited text in a new side chat without sending it."
   (omnigent-conversation-test--buffer
     (let ((side (current-buffer))
           callback)
-      (setq buffer-read-only t)
       (omnigent-conversation-test--buffer
-        (omnigent-conversation--snapshot
-         200
-         '((items
-            .
-            [((id . "reply")
-              (type . "message")
-              (role . "assistant")
-              (content . "Selected text"))])
-           (pending_inputs . []) (pending_elicitations . [])))
-        (insert "Keep this draft")
-        (goto-char (point-min))
-        (search-forward "Selected text")
-        (let ((current-prefix-arg '(4))
-              (transient-mark-mode t))
-          (push-mark (match-beginning 0) nil t)
-          (cl-letf (((symbol-function
-                      'omnigent-conversation-side-chat)
+        (omnigent-conversation-test--quote-snapshot)
+        (omnigent-conversation-test--quote '(4))
+        (let ((edit omnigent-conversation--quote-edit-buffer))
+          (cl-letf (((symbol-function 'omnigent-conversation-side-chat)
                      (lambda (result) (setq callback result)))
+                    ((symbol-function 'quit-window) #'ignore)
                     ((symbol-function 'omnigent--conversation-message)
                      (lambda (&rest _)
                        (ert-fail "The quote was sent"))))
-            (call-interactively
-             #'omnigent-conversation-quote-response)
+            (with-current-buffer edit
+              (omnigent-quote-edit-side-chat))
             (should callback)
-            (funcall callback 200 side)))
-        (should
-         (equal
-          (buffer-substring-no-properties
-           omnigent-conversation--prompt-start (point-max))
-          "Keep this draft")))
-      (should buffer-read-only)
-      (should (= (point) (point-max)))
+            (funcall callback 200 side))
+          (should-not (buffer-live-p edit))))
       (should
        (equal
         (buffer-substring-no-properties
