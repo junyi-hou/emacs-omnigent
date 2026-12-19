@@ -2403,7 +2403,7 @@ Images are lists of the bytes and the maximum width."
         '("session" "/workspace-worktrees/child/shot.png" nil))))))
 
 (ert-deftest omnigent-workspace-opens-family-file-copy ()
-  "Read absolute paths through the family scope without a preview source."
+  "Read absolute paths through the family scope and keep the source."
   (with-temp-buffer
     (let (opened
           requested)
@@ -2422,7 +2422,13 @@ Images are lists of the bytes and the maximum width."
             (should (equal requested '("session" "/child/shot.txt")))
             (with-current-buffer opened
               (should buffer-read-only)
-              (should-not omnigent--workspace-file-source)))
+              (should
+               (equal
+                omnigent--workspace-file-source
+                (list
+                 omnigent-transport--generation
+                 "session"
+                 "/child/shot.txt")))))
         (when (buffer-live-p opened)
           (kill-buffer opened))))))
 
@@ -2488,6 +2494,40 @@ Images are lists of the bytes and the maximum width."
                    (lambda (&rest args) (setq opened args))))
           (button-activate button))
         (should (equal opened '("session" "src/a.el" 4)))))))
+
+(ert-deftest omnigent-attach-file-to-session-family-preview ()
+  "Attach selected lines with the original absolute server path."
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((target (current-buffer)))
+        (setq-local omnigent-conversation--prompt-start
+                    (copy-marker (point-min)))
+        (switch-to-buffer target)
+        (cl-letf (((symbol-function 'omnigent-sessions-row)
+                   (lambda (id)
+                     (should (equal id "session"))
+                     '((id . "session"))))
+                  ((symbol-function 'omnigent--conversation-buffer)
+                   (lambda (&rest _) target))
+                  ((symbol-function 'completing-read)
+                   (lambda (_prompt table &rest _)
+                     (car (all-completions "" table))))
+                  ((symbol-function 'use-region-p) (lambda () t)))
+          (with-temp-buffer
+            (setq
+             buffer-file-name "/tmp/omnigent-workspace-x/a.txt"
+             omnigent--workspace-file-source
+             (list
+              omnigent-transport--generation
+              "session"
+              "/child/a.txt"))
+            (insert "one\n")
+            (set-mark (point))
+            (insert "two\n")
+            (omnigent-attach-file-to-session))
+          (should
+           (equal
+            (omnigent--attachment-paths) '("/child/a.txt:2-2"))))))))
 
 (ert-deftest omnigent-attach-file-to-session-requires-visited-file ()
   "Report a user error before resolving a path in a non-file buffer."
