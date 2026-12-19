@@ -159,8 +159,8 @@ wrapped lines with the first input character. This indentation is display-only
 and is not sent as part of the message. `RET` inserts a newline; `C-c C-c` sends
 the message. Distinguish user, agent, tool, reasoning, and error text with
 faces. Show tool calls and reasoning in foldable blocks. Show streamed output
-before the pending-message area and composer. Show pending messages in queue
-order immediately above the composer, with `[queued] >` labels. Place new
+before the pending-message area and composer. Show steered and queued messages in
+send order immediately above the composer, with `[steering] >` and `[queued] >` labels. Place new
 pending messages below older ones. Insert incoming agent output above all
 pending messages. Keep the target session clear in each buffer. Detailed
 rendering and buffer behavior are in
@@ -168,8 +168,9 @@ rendering and buffer behavior are in
 
 ### Queued messages
 
-Submitted messages are read-only. Show a confirmed pending message with a `[queued] >`
-label. When the server confirms consumption, move the message into normal read-only
+Steered messages are read-only. Show a confirmed pending message with a `[steering] >`
+label. Queued messages are held by the buffer and can be edited; see
+[conversation-buffer.md](conversation-buffer.md#queued-messages). When the server confirms consumption, move the message into normal read-only
 history and remove the label. Trust server-reported acceptance and message state. If the
 send outcome is unknown, show an unconfirmed state instead. After snapshot recovery,
 render the server's current history and pending messages; earlier local labels need not

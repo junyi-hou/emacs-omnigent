@@ -153,7 +153,7 @@
             (omnigent-integration--wait
              (lambda ()
                (omnigent-integration--message-position
-                (concat "[queued] > " queued-prompt))))))
+                (concat "[steering] > " queued-prompt))))))
        (should (get-text-property queued 'read-only))
        (should
         (< (omnigent-integration--message-position
@@ -162,7 +162,7 @@
        (should
         (string-suffix-p
          (concat
-          "[queued] > " queued-prompt "\n\n> ")
+          "[steering] > " queued-prompt "\n\n> ")
          (buffer-string)))))
     (ert-info
      ("Reconnect during the final reply")
@@ -189,7 +189,7 @@
               (omnigent-integration--session-row-face id)
               'omnigent-session-idle)
              (not (omnigent-integration--session-row-spinner id))))))
-    (should-not (omnigent-integration--message-position "[queued] >"))
+    (should-not (omnigent-integration--message-position "[steering] >"))
     (omnigent-integration--check-messaging-history history)
     (should
      (= (how-many "before the last part of this reply arrives"
