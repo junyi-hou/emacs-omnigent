@@ -2312,10 +2312,11 @@ the call returns a session ID."
                      (type (image-type-from-data bytes)))
                 (when (memq type '(png jpeg gif webp))
                   (create-image bytes
-                                type
-                                t
-                                :max-width 640
-                                :max-height 480)))))))
+                                type t
+                                :max-width
+                                (*
+                                 (omnigent-conversation--table-width)
+                                 (frame-char-width)))))))))
     (unless (bolp)
       (insert "\n"))
     (let ((label
@@ -2752,14 +2753,155 @@ GROUPED displays reasoning text directly in its parent fold."
                      pos end t)))
                 (setq pos end)))))))))
 
+;;; Workspace images
+
+(declare-function omnigent--workspace-link-path "omnigent" (path))
+
+(defvar-local omnigent-conversation--images nil
+  "Hash table from image link path to bytes, `pending' or `failed'.")
+
+(defconst omnigent-conversation--image-regexp
+  (rx
+   "!["
+   (* (not (any "]\n")))
+   "]("
+   (group (+ (not (any " \t\n()"))))
+   (?  (+ blank) "\"" (* (not (any "\"\n"))) "\"")
+   ")")
+  "Regexp for a Markdown image whose first group is the path.")
+
+(defun omnigent-conversation--image-path-p (path)
+  "Return non-nil if PATH names a local raster image file."
+  (and (not (string-match-p "\\`[a-zA-Z][a-zA-Z0-9+.-]*:" path))
+       (string-match-p
+        (rx
+         "."
+         (or "png" "jpg" "jpeg" "gif" "webp")
+         string-end)
+        (downcase path))))
+
+(defun omnigent-conversation--image-create (bytes pixels)
+  "Return an image from BYTES no wider than PIXELS, or nil."
+  (ignore-errors
+    (let ((type (image-type-from-data bytes)))
+      (when (memq type '(png jpeg gif webp))
+        (create-image bytes type t :max-width pixels)))))
+
+(defun omnigent-conversation--image-fetch (path)
+  "Download the image at link PATH into the image cache of this buffer."
+  (let ((buffer (current-buffer))
+        (session-id omnigent-conversation-session-id)
+        (generation omnigent-transport--generation)
+        (target
+         (ignore-errors
+           (omnigent--workspace-link-path path))))
+    (puthash
+     path
+     (if target
+         'pending
+       'failed)
+     omnigent-conversation--images)
+    (when target
+      (condition-case nil
+          (funcall (if (file-name-absolute-p target)
+                       #'omnigent-workspace-read-family-file
+                     #'omnigent-workspace-read-file)
+                   session-id target
+                   (lambda (status bytes)
+                     (when (and (buffer-live-p buffer)
+                                (= generation
+                                   omnigent-transport--generation))
+                       (with-current-buffer buffer
+                         (puthash
+                          path
+                          (if (and (omnigent-transport-success-p
+                                    status)
+                                   (stringp bytes))
+                              bytes
+                            'failed)
+                          omnigent-conversation--images)
+                         (omnigent-conversation--image-refresh
+                          path)))))
+        (error
+         (puthash path 'failed omnigent-conversation--images))))))
+
+(defun omnigent-conversation--image-refresh (path)
+  "Render the Markdown blocks in this buffer that show image PATH again."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (let ((pos (point-min))
+            (inhibit-read-only t))
+        (with-silent-modifications
+          (while (setq pos
+                       (text-property-any
+                        pos
+                        (point-max)
+                        'omnigent-conversation-image
+                        path))
+            (let ((end
+                   (or (next-single-property-change
+                        pos 'omnigent-conversation-image)
+                       (point-max))))
+              (remove-text-properties
+               pos end '(omnigent-conversation-markdown-done nil))
+              (font-lock-flush pos end)
+              (setq pos end))))))))
+
+(defun omnigent-conversation--markdown-images (begin end width)
+  "Show workspace images between BEGIN and END within WIDTH columns.
+Return non-nil if the region contains an image link."
+  (let (found)
+    (save-excursion
+      (goto-char begin)
+      (while (re-search-forward omnigent-conversation--image-regexp
+                                end
+                                t)
+        (let ((start (match-beginning 0))
+              (stop (match-end 0))
+              (path (match-string-no-properties 1)))
+          (when (omnigent-conversation--image-path-p path)
+            (setq found t)
+            (unless omnigent-conversation--images
+              (setq omnigent-conversation--images
+                    (make-hash-table :test #'equal)))
+            (put-text-property
+             start stop 'omnigent-conversation-image path)
+            (let ((bytes
+                   (gethash path omnigent-conversation--images)))
+              (unless bytes
+                (omnigent-conversation--image-fetch path))
+              (when-let* (((stringp bytes))
+                          (image
+                           (omnigent-conversation--image-create
+                            bytes
+                            (* (max 1 width) (frame-char-width)))))
+                (put-text-property start stop 'display image)
+                (put-text-property
+                 start
+                 stop
+                 'keymap
+                 omnigent-conversation--markdown-link-map)
+                (put-text-property
+                 start stop 'help-echo "Open workspace image")))))))
+    found))
+
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
   (let* ((text (buffer-substring-no-properties begin end))
+         (images
+          (and hide
+               (string-match-p
+                omnigent-conversation--image-regexp text)))
          (width
           (and hide
-               (string-match-p "^[ \t]*|" text)
+               (or images (string-match-p "^[ \t]*|" text))
                (omnigent-conversation--table-width)))
          (prefix (and width (get-text-property begin 'line-prefix)))
+         (prefix-width
+          (if (stringp prefix)
+              (string-width prefix)
+            0))
          table)
     (with-temp-buffer
       (insert text)
@@ -2782,10 +2924,7 @@ GROUPED displays reasoning text directly in its parent fold."
       (when width
         (setq table
               (omnigent-conversation--markdown-align-tables
-               width
-               (if (stringp prefix)
-                   (string-width prefix)
-                 0))))
+               width prefix-width)))
       (unless hide
         (remove-text-properties
          (point-min) (point-max) '(invisible nil)))
@@ -2840,6 +2979,11 @@ GROUPED displays reasoning text directly in its parent fold."
               (put-text-property pos next 'face face)
               (put-text-property pos next 'font-lock-face face)))
           (setq pos next))))
+    ;; Images fit the table width, so they re-render on resize too.
+    (when (and images
+               (omnigent-conversation--markdown-images
+                begin end (- width prefix-width)))
+      (setq table t))
     (when table
       (add-hook 'window-size-change-functions
                 #'omnigent-conversation--resize-tables
