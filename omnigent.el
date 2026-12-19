@@ -2707,6 +2707,7 @@ Use `omnigent-conversation-open' to create a conversation buffer."
    omnigent-conversation--connected nil
    omnigent-conversation--prompt-start (copy-marker (point-min))
    omnigent-conversation--prompt-end (copy-marker (point-max) t))
+  (add-hook 'post-command-hook #'omnigent--conversation-queue-echo-help nil t)
   (add-hook 'kill-buffer-hook #'omnigent-conversation--close nil t)
   (add-hook
    'kill-buffer-query-functions #'omnigent--conversation-kill-query
@@ -5091,6 +5092,12 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
          (message "Queued message not sent: %s"
                   (error-message-string err))))
       (omnigent-conversation--notify-input-change))))
+
+(defun omnigent--conversation-queue-echo-help ()
+  "Show the queued prompt shortcuts when point is on a queue entry."
+  (when (get-text-property (point) 'omnigent-conversation-queue-entry)
+    (let ((message-log-max nil))
+      (message "%s" (get-text-property (point) 'help-echo)))))
 
 (defun omnigent--conversation-queue-entry-at-point ()
   "Return the queued message at point or signal a user error."

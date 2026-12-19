@@ -200,6 +200,22 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
       (should (equal (alist-get 'prompt entry) "new"))
       (should (eq (alist-get 'state entry) 'queued)))))
 
+(ert-deftest omnigent-queue-echo-help-at-point ()
+  "Repeat queue help on the prompt and stay silent outside it."
+  (with-temp-buffer
+    (insert
+     (propertize "ab" 'omnigent-conversation-queue-entry t
+                 'help-echo "queue keys")
+     "c")
+    (let (messages)
+      (cl-letf (((symbol-function 'message)
+                 (lambda (fmt &rest args)
+                   (push (apply #'format fmt args) messages))))
+        (dolist (position '(1 2 3))
+          (goto-char position)
+          (omnigent--conversation-queue-echo-help)))
+      (should (equal messages '("queue keys" "queue keys"))))))
+
 (ert-deftest omnigent-queue-delete-at-point ()
   "Delete the queued message under point through its rendered keymap."
   (omnigent-queue-test--with-session
