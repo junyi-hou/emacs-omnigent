@@ -4169,15 +4169,16 @@ Display and select the buffer when DISPLAY is non-nil."
                'omnigent-conversation--quote-edit-buffer source))
              (buffer-local-value
               'omnigent-conversation--quote-edit-buffer source)
-           (with-current-buffer
-               (generate-new-buffer
-                (format "*omnigent-quote: %s*" (buffer-name source)))
-             (omnigent-quote-edit-mode)
-             (setq omnigent-quote-edit--source source)
+           (let ((edit
+                  (generate-new-buffer
+                   (format "*omnigent-quote: %s*"
+                           (buffer-name source)))))
+             (with-current-buffer edit
+               (omnigent-quote-edit-mode)
+               (setq omnigent-quote-edit--source source))
              (with-current-buffer source
-               (setq omnigent-conversation--quote-edit-buffer
-                     (current-buffer)))
-             (current-buffer)))))
+               (setq omnigent-conversation--quote-edit-buffer edit))
+             edit))))
     (with-current-buffer buffer
       (goto-char (point-max))
       (unless (bobp)
