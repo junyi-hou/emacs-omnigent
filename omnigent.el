@@ -1908,7 +1908,7 @@ Call CANCEL after reporting a worktree lookup failure."
              (not (alist-get 'parent_session_id fields))
              (alist-get 'host_id fields)
              (alist-get 'workspace fields)
-             (not (alist-get 'git fields))
+             (not (alist-get 'existing_worktree (alist-get 'git fields)))
              (not (alist-get 'worktree_selection fields)))
         (omnigent--create-list-worktrees
          draft
@@ -1917,22 +1917,21 @@ Call CANCEL after reporting a worktree lookup failure."
                    (equal status 400))
                (let ((main
                       (omnigent--create-main-worktree status body)))
-                 (unless (or (alist-get 'git (cdr draft))
-                             (alist-get
-                              'worktree_selection (cdr draft)))
+                 (unless (alist-get 'worktree_selection (cdr draft))
                    (when main
                      (setf (alist-get 'workspace (cdr draft))
                            (alist-get 'path main)))
-                   (setf (alist-get 'worktree_selection (cdr draft))
-                         (cons
-                          (alist-get 'workspace (cdr draft))
-                          (when (and
-                                 main
-                                 omnigent-session-use-random-worktree)
-                            (list
-                             (cons
-                              'branch_name
-                              (omnigent--create-random-branch)))))))
+                   (unless (alist-get 'git (cdr draft))
+                     (setf (alist-get 'worktree_selection (cdr draft))
+                           (cons
+                            (alist-get 'workspace (cdr draft))
+                            (when (and
+                                   main
+                                   omnigent-session-use-random-worktree)
+                              (list
+                               (cons
+                                'branch_name
+                                (omnigent--create-random-branch))))))))
                  (funcall callback))
              (omnigent-sessions--error "List worktrees" status body)
              (when cancel
