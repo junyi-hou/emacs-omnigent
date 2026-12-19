@@ -249,7 +249,7 @@ When the turn ends, send the first queued message as a steer. Send the next one 
 after that turn ends. Each queued message shows a `[queued]` label and these keys,
 active only while point is on the message:
 
-- `e` opens the message in a posframe edit buffer. `C-c C-c` saves the edit and
+- `e` opens the message in an edit buffer, displayed with `pop-to-buffer`. `C-c C-c` saves the edit and
   `C-c C-k` discards it. The message keeps its place in the queue. Attachments are kept;
   only the prompt text is edited.
 - `d` deletes the message.

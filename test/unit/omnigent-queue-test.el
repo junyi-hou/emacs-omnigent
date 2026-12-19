@@ -170,8 +170,7 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
         (insert "new")
         (setq omnigent-queue-edit--source source
               omnigent-queue-edit--entry entry)
-        (cl-letf (((symbol-function 'posframe-delete) #'ignore))
-          (omnigent-queue-edit-commit)))
+        (omnigent-queue-edit-commit))
       (should (equal (omnigent-queue-test--texts) '("new\n[file]" "z")))
       (should (equal (alist-get 'prompt entry) "new"))
       (should (eq (alist-get 'state entry) 'queued)))))
