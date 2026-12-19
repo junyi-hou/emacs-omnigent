@@ -4523,7 +4523,9 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
            (start
             (marker-position omnigent-conversation--request-start)))
       (dolist (widget omnigent-conversation--widgets)
-        (widget-delete widget))
+        ;; A previous refresh may have already deleted this widget.
+        (when (marker-buffer (widget-get widget :from))
+          (widget-delete widget)))
       (setq omnigent-conversation--widgets nil)
       (delete-region start omnigent-conversation--pending-start)
       (goto-char start)

@@ -2431,7 +2431,15 @@ ls -la
       (widget-value-set field "One")
       (omnigent-conversation--field-notify field)
       (should-not
-       (omnigent-conversation-elicitation-validate "legacy")))))
+       (omnigent-conversation-elicitation-validate "legacy"))
+      ;; Simulate a refresh interrupted after deleting the buttons.
+      (let ((inhibit-read-only t))
+        (dolist (widget omnigent-conversation--widgets)
+          (when (eq (car widget) 'push-button)
+            (widget-delete widget))))
+      (omnigent-conversation--event
+       "response.elicitation_resolved" '((elicitation_id . "legacy")))
+      (should-not (string-match-p "Pick one" (buffer-string))))))
 
 (ert-deftest omnigent-conversation-questions-other-and-multiple-values
     ()
