@@ -124,10 +124,11 @@
               omnigent-session-rename-project
               omnigent-session-delete-project)
              (,omnigent-session-actions
-              ("r" "k" "d" "l" "m" "a")
+              ("r" "k" "d" "D" "l" "m" "a")
               omnigent-rename-session
               omnigent-session-delete-at-point
               omnigent-workspace-diff
+              omnigent-workspace-commit-diff
               omnigent-session-link-pr
               omnigent-session-move-session
               omnigent-session-archive-at-point)))

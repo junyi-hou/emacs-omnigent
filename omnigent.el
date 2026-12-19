@@ -5739,7 +5739,9 @@ When MODE is nil, prompt with the modes for the current agent."
                       ('omnigent-session-link-pr ?l)
                       ('omnigent-session-move-session ?m)
                       ('omnigent-session-archive-at-point ?a)
-                      ('omnigent-session-pr-commit-diff ?D)
+                      ((or 'omnigent-session-pr-commit-diff
+                           'omnigent-workspace-commit-diff)
+                       ?D)
                       ('omnigent-session-unlink-pr ?u)
                       ('omnigent-session-pr-compare ?s)
                       ((or :merge :enqueue) ?m)
@@ -6876,13 +6878,18 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
 
 (defun omnigent-session-diff-at-point (commit)
   "Show the workspace or PR diff at point.
-On a PR row, use one prefix argument COMMIT to view one commit.
-Use a double prefix to compare a selected base commit to the PR head."
+Use one prefix argument COMMIT to view one commit.
+On a PR row, use a double prefix to compare a selected base commit to
+the PR head."
   (interactive "P")
-  (if (get-text-property
-       (line-beginning-position) 'omnigent-session-resource)
-      (omnigent-session-pull-request-diff commit)
-    (omnigent-workspace-diff)))
+  (cond
+   ((get-text-property
+     (line-beginning-position) 'omnigent-session-resource)
+    (omnigent-session-pull-request-diff commit))
+   (commit
+    (omnigent-workspace-commit-diff))
+   (t
+    (omnigent-workspace-diff))))
 
 (defun omnigent-session-pull-request-diff (&optional commit)
   "Show the linked PR diff at point.
@@ -7312,6 +7319,14 @@ Browse one directory at a time on older hosts."
   "Show the workspace patch for the current session."
   (interactive)
   (omnigent-workspace-show-diff
+   (omnigent-workspace--session-at-point)))
+
+(defun omnigent-workspace-commit-diff ()
+  "Select a branch commit in the session's workspace and show its diff.
+List the commits beyond the default branch, then fetch the commit's
+patch from the host without a local checkout."
+  (interactive)
+  (omnigent-diff--workspace-commit
    (omnigent-workspace--session-at-point)))
 
 (defun omnigent-workspace-show-diff (id)

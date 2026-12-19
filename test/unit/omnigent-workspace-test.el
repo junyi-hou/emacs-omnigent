@@ -229,3 +229,125 @@
 
 (provide 'omnigent-workspace-test)
 ;;; omnigent-workspace-test.el ends here
+
+(defun omnigent-workspace-test--end-frame (payload)
+  "Return a Connect end frame holding the JSON PAYLOAD."
+  (let ((frame (omnigent-workspace--frame payload)))
+    (aset frame 0 2)
+    frame))
+
+(ert-deftest omnigent-workspace-comparison-patch-pages ()
+  "Join patch pages in order and name files too large to send."
+  (let ((base (make-string 40 ?a))
+        (head (make-string 40 ?b))
+        (pages
+         (list
+          (concat
+           (omnigent-workspace--frame
+            (format "{\"file\":{\"path\":\"a\",\"patch\":\"%s\"}}"
+                    (base64-encode-string "diff a\n")))
+           (omnigent-workspace--frame
+            "{\"page\":{\"nextStartAfter\":\"a\"}}")
+           (omnigent-workspace-test--end-frame "{}"))
+          (concat
+           (omnigent-workspace--frame
+            "{\"file\":{\"path\":\"big\",\"tooLarge\":true}}")
+           (omnigent-workspace--frame
+            (format "{\"file\":{\"path\":\"c\",\"patch\":\"%s\"}}"
+                    (base64-encode-string "diff c\n")))
+           (omnigent-workspace--frame "{\"page\":{}}")
+           (omnigent-workspace-test--end-frame "{}"))))
+        requests
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id method url callback body &rest _)
+                 (push (list
+                        method url
+                        (json-parse-string (substring body 5)
+                                           :object-type 'alist))
+                       requests)
+                 (funcall callback 200 (pop pages)))))
+      (omnigent-workspace-comparison-patch
+       "s"
+       base
+       head
+       (lambda (status patch) (setq result (list status patch)))))
+    (should
+     (equal
+      result '(200 "diff a\ndiff c\n# Omitted large files: big\n")))
+    (should
+     (equal
+      (mapcar #'caddr (nreverse requests))
+      `(((base . ,base) (head . ,head))
+        ((base . ,base) (head . ,head) (startAfter . "a")))))))
+
+(ert-deftest omnigent-workspace-comparison-patch-stream-error ()
+  "Report an error carried in the stream's end frame."
+  (let (result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method _url callback &rest _)
+                 (funcall
+                  callback
+                  200
+                  (omnigent-workspace-test--end-frame
+                   "{\"error\":{\"message\":\"missing\"}}")))))
+      (omnigent-workspace-comparison-patch
+       "s"
+       "a"
+       "b"
+       (lambda (status error) (setq result (list status error)))))
+    (should (equal result '(nil "missing")))))
+
+(ert-deftest omnigent-workspace-commit-base ()
+  "Resolve a commit's parent, or the empty tree for a root commit."
+  (let ((object (make-string 40 ?c))
+        sent
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method url callback body &rest _)
+                 (should
+                  (string-suffix-p "/ResolveWorkingCopyBase" url))
+                 (setq sent body)
+                 (funcall callback
+                          200
+                          '((base (mergeBase . "parent")))))))
+      (omnigent-workspace-commit-base
+       "s"
+       `((object . ,object))
+       (lambda (status base) (setq result (list status base))))
+      (should (equal result '(200 "parent")))
+      (should
+       (equal
+        sent
+        `((comparison
+           (kind . "COMPARISON_KIND_REVISIONS")
+           (baseRevision
+            . ,(concat object "^"))
+           (headRevision . ,object)))))
+      (omnigent-workspace-commit-base
+       "s"
+       `((object . ,object) (root . t))
+       (lambda (status base) (setq result (list status base))))
+      (should
+       (equal
+        result '(200 "4b825dc642cb6eb9a060e54bf8d69288fbee4904"))))))
+
+(ert-deftest omnigent-workspace-branch-commits-unavailable ()
+  "Report a typed comparison problem instead of an empty list."
+  (let (result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method _url callback &rest _)
+                 (funcall
+                  callback
+                  200
+                  '((base
+                     (unavailable
+                      (problem
+                       . "COMPARISON_PROBLEM_NOT_A_REPOSITORY"))))))))
+      (omnigent-workspace-branch-commits
+       "s" (lambda (status body) (setq result (list status body)))))
+    (should
+     (equal
+      result
+      '(nil
+        "Comparison unavailable: COMPARISON_PROBLEM_NOT_A_REPOSITORY")))))

@@ -49,6 +49,7 @@ are unsupported for now.
 ### Workspace diffs and pull requests
 
 - Open a combined workspace diff from the session list or a conversation.
+  View one branch commit from the workspace without a local checkout.
   Syntax highlighting and dimmed inactive hunks help you read the changes.
 - Open a linked pull request (PR) in your browser or review it in Emacs.
   View individual commits or compare a commit with the PR head.
@@ -251,7 +252,10 @@ See [session creation](docs/session-tree.md#session-creation) for more details.
 ### Workspace and pull request diffs
 
 Press `d` on a session row to open its workspace diff. You can also press
-`C-c C-g` on a session row or in its conversation. On a linked PR row,
+`C-c C-g` on a session row or in its conversation. Press `C-u d` on a
+session row, or `D` in its `x` menu, to select a branch commit and view
+its diff. The picker lists the commits beyond the default branch and
+shows the first line of each commit message body. On a linked PR row,
 press `RET` to open the PR in your browser or `d` to view the full PR diff
 in Emacs. Press `C-u d` on a PR row to select a commit by short SHA and
 subject and view its diff. Press `C-u C-u d` to select a base commit and

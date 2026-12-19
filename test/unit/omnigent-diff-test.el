@@ -269,3 +269,39 @@
 
 (provide 'omnigent-diff-test)
 ;;; omnigent-diff-test.el ends here
+
+(ert-deftest omnigent-diff-workspace-commit ()
+  "Select a workspace commit and display its patch from its parent."
+  (let ((head (make-string 40 ?d))
+        prompted
+        displayed)
+    (cl-letf (((symbol-function 'omnigent-workspace-branch-commits)
+               (lambda (id callback)
+                 (should (equal id "s"))
+                 (funcall callback
+                          200
+                          `(((object . ,head)
+                             (subject . "Fix parser")
+                             (body . "Details\nmore"))))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt choices _predicate require-match)
+                 (should require-match)
+                 (setq prompted
+                       (funcall (plist-get
+                                 completion-extra-properties
+                                 :annotation-function)
+                                "ddddddd Fix parser"))
+                 (caar choices)))
+              ((symbol-function 'omnigent-workspace-commit-base)
+               (lambda (_id commit callback)
+                 (should (equal (alist-get 'object commit) head))
+                 (funcall callback 200 "parent")))
+              ((symbol-function 'omnigent-workspace-comparison-patch)
+               (lambda (_id base to callback)
+                 (should (equal (list base to) (list "parent" head)))
+                 (funcall callback 200 "patch")))
+              ((symbol-function 'omnigent--diff-result)
+               (lambda (&rest args) (setq displayed args))))
+      (omnigent-diff--workspace-commit "s"))
+    (should (equal (substring-no-properties prompted) "  Details"))
+    (should (equal displayed '("s" "commit/ddddddd" 200 "patch")))))

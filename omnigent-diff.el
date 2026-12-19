@@ -967,5 +967,94 @@ Call FALLBACK if the request fails."
                     (omnigent-transport-error-message
                      "Fetch workspace diff" status result))))))))
 
+(defun omnigent-diff--read-workspace-commit (commits)
+  "Read a commit from COMMITS and return its alist, or nil on quit.
+Show each commit's message body as a completion annotation."
+  (let* ((choices
+          (mapcar
+           (lambda (commit)
+             (cons
+              (format "%s %s"
+                      (substring (alist-get 'object commit) 0 7)
+                      (alist-get 'subject commit))
+              commit))
+           commits))
+         (completion-extra-properties
+          (list
+           :annotation-function
+           (lambda (choice)
+             (when-let* ((body
+                          (alist-get
+                           'body (cdr (assoc choice choices))))
+                         ((not (string-empty-p body))))
+               (propertize (concat
+                            "  " (car (split-string body "\n")))
+                           'face 'completions-annotations))))))
+    (if choices
+        (condition-case nil
+            (cdr
+             (assoc
+              (completing-read "Workspace commit: " choices
+                               nil
+                               t)
+              choices))
+          (quit
+           nil))
+      (message "No branch commits in this workspace")
+      nil)))
+
+(defun omnigent-diff--workspace-commit (id)
+  "Select a branch commit in session ID's workspace and show its diff."
+  (let ((generation omnigent-transport--generation)
+        (progress "Fetching workspace commits..."))
+    (cl-labels
+     ((current-p
+       ()
+       "Return non-nil if the server connection is unchanged."
+       (= generation omnigent-transport--generation))
+      (fail
+       (action status body)
+       "Report a failed ACTION from STATUS and BODY."
+       (message "%s"
+                (omnigent-transport-error-message
+                 action status body))))
+     (message "%s" progress)
+     (omnigent-workspace-branch-commits
+      id
+      (lambda (status commits)
+        (when (equal (current-message) progress)
+          (message nil))
+        (when (current-p)
+          (if (not (omnigent-transport-success-p status))
+              (fail "Fetch workspace commits" status commits)
+            (when-let* ((commit
+                         (omnigent-diff--read-workspace-commit
+                          commits))
+                        (head (alist-get 'object commit)))
+              (message "Fetching commit diff...")
+              (omnigent-workspace-commit-base
+               id commit
+               (lambda (status base)
+                 (cond
+                  ((not (current-p)))
+                  ((not (omnigent-transport-success-p status))
+                   (fail "Resolve commit parent" status base))
+                  (t
+                   (omnigent-workspace-comparison-patch
+                    id base head
+                    (lambda (status patch)
+                      (when (current-p)
+                        (message nil)
+                        (if (omnigent-transport-success-p status)
+                            (omnigent--diff-result
+                             id
+                             (concat
+                              "commit/" (substring head 0 7))
+                             status patch)
+                          (fail
+                           "Fetch commit diff"
+                           status
+                           patch)))))))))))))))))
+
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here

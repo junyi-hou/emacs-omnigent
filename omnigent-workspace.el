@@ -6,6 +6,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
 (require 'json)
 (require 'subr-x)
 (require 'url-parse)
@@ -525,6 +526,191 @@ The result is a best-effort view, not an atomic snapshot."
                        (push result patches)
                        (next))))))))
             (next))))))))
+
+(defconst omnigent-workspace--empty-trees
+  '("4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321")
+  "Git empty tree names for SHA-1 and SHA-256 repositories.")
+
+(defun omnigent-workspace--stream-messages (body)
+  "Return the JSON messages in a complete Connect stream BODY.
+Signal an error for a malformed stream or an error in its end frame."
+  (let ((offset 0)
+        (limit (length body))
+        ended
+        messages)
+    (while (< offset limit)
+      (when (or ended (> (+ offset 5) limit))
+        (error "Invalid workspace stream"))
+      (let* ((flags (aref body offset))
+             (size 0)
+             (start (+ offset 5)))
+        (dotimes (index 4)
+          (setq size (+ (ash size 8) (aref body (+ offset 1 index)))))
+        (setq offset (+ start size))
+        (unless (and (memq flags '(0 2)) (<= offset limit))
+          (error "Invalid workspace stream envelope"))
+        (let ((message
+               (json-parse-string (decode-coding-string
+                                   (substring body
+                                              start offset)
+                                   'utf-8)
+                                  :object-type 'alist)))
+          (if (/= flags 2)
+              (push message messages)
+            (when-let* ((err (alist-get 'error message)))
+              (error
+               "%s"
+               (or (alist-get 'message err) (alist-get 'code err))))
+            (setq ended t)))))
+    (unless ended
+      (error "Incomplete workspace stream"))
+    (nreverse messages)))
+
+(defun omnigent-workspace--unavailable-message (base)
+  "Describe why the comparison BASE is unavailable, or return nil."
+  (when-let* ((unavailable (alist-get 'unavailable base)))
+    (format "Comparison unavailable: %s"
+            (or (alist-get 'problem unavailable) "unknown problem"))))
+
+(defun omnigent-workspace-branch-commits (session-id callback)
+  "List SESSION-ID's branch commits beyond the default branch.
+Call CALLBACK with (STATUS COMMITS) on success or (STATUS ERROR) on
+failure.  COMMITS is a list of alists, newest first."
+  (omnigent-transport--request
+   session-id
+   "POST"
+   (omnigent-workspace--rpc-path session-id "ListBranchCommits")
+   (lambda (status body)
+     (cond
+      ((not (omnigent-transport-success-p status))
+       (funcall callback status body))
+      ((not (listp body))
+       (funcall callback nil "Invalid ListBranchCommits response"))
+      ((omnigent-workspace--unavailable-message
+        (alist-get 'base body))
+       (funcall callback
+                nil
+                (omnigent-workspace--unavailable-message
+                 (alist-get 'base body))))
+      (t
+       (let ((commits (alist-get 'commits body)))
+         (if (or (null commits) (vectorp commits))
+             (funcall callback status (append commits nil))
+           (funcall callback
+                    nil
+                    "Invalid ListBranchCommits response"))))))
+   (make-hash-table :test 'equal)))
+
+(defun omnigent-workspace-commit-base (session-id commit callback)
+  "Resolve the parent of COMMIT in SESSION-ID for a single-commit diff.
+COMMIT is an alist from `omnigent-workspace-branch-commits'.  Call
+CALLBACK with (STATUS BASE) on success or (STATUS ERROR) on failure.
+A root commit uses the empty tree as its base."
+  (let ((object (alist-get 'object commit)))
+    (if (eq (alist-get 'root commit) t)
+        (funcall callback
+                 200
+                 (seq-find
+                  (lambda (tree)
+                    (= (length tree) (length object)))
+                  omnigent-workspace--empty-trees))
+      (omnigent-transport--request
+       session-id "POST"
+       (omnigent-workspace--rpc-path
+        session-id "ResolveWorkingCopyBase")
+       (lambda (status body)
+         (let* ((base (and (listp body) (alist-get 'base body)))
+                (parent (alist-get 'mergeBase base)))
+           (cond
+            ((not (omnigent-transport-success-p status))
+             (funcall callback status body))
+            ((omnigent-workspace--unavailable-message base)
+             (funcall callback
+                      nil
+                      (omnigent-workspace--unavailable-message base)))
+            ((and (stringp parent) (not (string-empty-p parent)))
+             (funcall callback status parent))
+            (t
+             (funcall callback
+                      nil
+                      "Invalid ResolveWorkingCopyBase response")))))
+       `((comparison
+          (kind . "COMPARISON_KIND_REVISIONS")
+          (baseRevision . ,(concat object "^"))
+          (headRevision . ,object)))))))
+
+(defun omnigent-workspace-comparison-patch
+    (session-id base head callback)
+  "Fetch the patch from BASE to HEAD in SESSION-ID, following all pages.
+BASE and HEAD are full commit names.  Call CALLBACK with (STATUS PATCH)
+on success or (STATUS ERROR) on failure.  Files too large for the
+server are listed in a trailing comment line."
+  (cl-labels
+   ((page
+     (cursor patches skipped)
+     (omnigent-transport--request
+      session-id
+      "POST"
+      (omnigent-workspace--rpc-path session-id "ReadComparisonPatch")
+      (lambda (status body)
+        (let ((messages
+               (and (omnigent-transport-success-p status)
+                    (stringp body)
+                    (condition-case err
+                        (omnigent-workspace--stream-messages body)
+                      (error
+                       err))))
+              next)
+          (cond
+           ((not (omnigent-transport-success-p status))
+            (funcall callback status body))
+           ((not (listp messages))
+            (funcall callback
+                     nil
+                     "Invalid ReadComparisonPatch response"))
+           ((eq (car messages) 'error)
+            (funcall callback nil (error-message-string messages)))
+           (t
+            (dolist (message messages)
+              (if-let* ((file (alist-get 'file message)))
+                  (if (eq (alist-get 'tooLarge file) t)
+                      (push (alist-get 'path file) skipped)
+                    (push (decode-coding-string
+                           (base64-decode-string
+                            (or (alist-get 'patch file) ""))
+                           'utf-8)
+                          patches))
+                (when-let* ((page (assq 'page message)))
+                  (setq next
+                        (alist-get 'nextStartAfter (cdr page))))))
+            (if (and (stringp next) (not (string-empty-p next)))
+                (if (equal next cursor)
+                    (funcall callback
+                             nil
+                             "Repeated ReadComparisonPatch page")
+                  (page next patches skipped))
+              (funcall callback
+                       status
+                       (concat
+                        (apply #'concat (reverse patches))
+                        (when skipped
+                          (format "# Omitted large files: %s\n"
+                                  (string-join (reverse skipped)
+                                               ", "))))))))))
+      (omnigent-workspace--frame
+       (encode-coding-string
+        (json-encode
+         `((base . ,base)
+           (head . ,head) ,@
+           (when cursor
+             `((startAfter . ,cursor)))))
+        'utf-8))
+      (omnigent-transport--merge-headers
+       (omnigent-transport--request-headers session-id)
+       '(("Content-Type" . "application/connect+json")
+         ("Connect-Protocol-Version" . "1"))))))
+   (page nil nil nil)))
 
 (provide 'omnigent-workspace)
 ;;; omnigent-workspace.el ends here

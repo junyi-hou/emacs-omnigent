@@ -179,6 +179,7 @@ argument to `omnigent-conversation-send' uses the other mode."
   '(("Rename" . omnigent-rename-session)
     ("Delete" . omnigent-session-delete-at-point)
     ("View workspace diff" . omnigent-workspace-diff)
+    ("View commit diff" . omnigent-workspace-commit-diff)
     ("Link PR" . omnigent-session-link-pr)
     ("Move" . omnigent-session-move-session)
     ("Archive" . omnigent-session-archive-at-point))
