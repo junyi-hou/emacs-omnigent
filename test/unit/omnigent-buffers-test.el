@@ -2588,6 +2588,10 @@ ls -la
        (equal
         (buffer-local-value 'major-mode edit)
         'omnigent-quote-edit-mode))
+      (with-current-buffer edit
+        (should (string-match-p "C-c C-c" header-line-format))
+        (should (string-match-p "C-c C-s" header-line-format))
+        (should (string-match-p "C-c C-k" header-line-format)))
       (omnigent-conversation-test--quote)
       (should (eq edit omnigent-conversation--quote-edit-buffer))
       (should

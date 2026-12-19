@@ -349,6 +349,11 @@
          (define-key
           map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
          map))
+      (setq-local header-line-format
+                  (substitute-command-keys
+                   (concat
+                    "  \\[omnigent-diff-add-comment] Save"
+                    "  \\[omnigent-diff-cancel-comment] Discard")))
       (setq-local omnigent-diff--editor editor)
       (add-hook 'kill-buffer-hook
                 (lambda ()
@@ -388,8 +393,7 @@
            (point)))
     (overlay-put omnigent-diff--editor 'file file)
     (overlay-put omnigent-diff--editor 'anchor anchor)
-    (omnigent-diff--open-draft omnigent-diff--editor)
-    (message "C-c C-c saves the comment. C-c C-k discards it.")))
+    (omnigent-diff--open-draft omnigent-diff--editor)))
 
 (defun omnigent-diff--close-editor ()
   "Close the draft posframe and remove the source highlight."

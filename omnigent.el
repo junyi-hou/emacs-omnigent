@@ -4169,12 +4169,18 @@ Refresh the session list and preserve conversation drafts."
       (insert (make-string (max 0 (- 2 newlines)) ?\n))))
   (insert text))
 
-(define-derived-mode omnigent-quote-edit-mode text-mode
-  "Omnigent Quote"
-  "Major mode for editing quoted agent replies before sending them.
+(define-derived-mode
+ omnigent-quote-edit-mode text-mode "Omnigent Quote"
+ "Major mode for editing quoted agent replies before sending them.
 \\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] puts the text in
 the composer, \\[omnigent-quote-edit-side-chat] puts it in a new side
-chat, and \\[omnigent-quote-edit-discard] discards it.")
+chat, and \\[omnigent-quote-edit-discard] discards it."
+ (setq-local header-line-format
+             (substitute-command-keys
+              (concat
+               "  \\[omnigent-quote-edit-commit] Composer"
+               "  \\[omnigent-quote-edit-side-chat] Side chat"
+               "  \\[omnigent-quote-edit-discard] Discard"))))
 
 (defun omnigent--quote-edit-append (source quote display)
   "Append QUOTE to the edit buffer of SOURCE, creating it when needed.
@@ -5127,10 +5133,15 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
 (defvar-local omnigent-queue-edit--entry nil
   "Queued entry edited in the current queue edit buffer.")
 
-(define-derived-mode omnigent-queue-edit-mode text-mode
-  "Omnigent Queue"
-  "Major mode for editing a queued message.
-\\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it.")
+(define-derived-mode
+ omnigent-queue-edit-mode text-mode "Omnigent Queue"
+ "Major mode for editing a queued message.
+\\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it."
+ (setq-local header-line-format
+             (substitute-command-keys
+              (concat
+               "  \\[omnigent-queue-edit-commit] Save"
+               "  \\[omnigent-queue-edit-discard] Discard"))))
 
 (defun omnigent-conversation-queue-edit ()
   "Edit the queued message at point in a separate buffer.
@@ -5157,9 +5168,7 @@ The message and every message after it wait until the edit ends."
         (add-hook 'kill-buffer-hook #'omnigent--queue-edit-release
                   nil
                   t))
-      (pop-to-buffer edit)
-      (message
-       "C-c C-c saves the message. C-c C-k discards the edit."))))
+      (pop-to-buffer edit))))
 
 (defun omnigent--queue-edit-release ()
   "Release the hold of the queued message edited in this buffer."

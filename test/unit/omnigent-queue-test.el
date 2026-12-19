@@ -169,6 +169,13 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
        omnigent-conversation--prompt-start (point-max))
       "a draft"))))
 
+(ert-deftest omnigent-queue-edit-header ()
+  "Show both queue edit commands in the header."
+  (with-temp-buffer
+    (omnigent-queue-edit-mode)
+    (should (string-match-p "C-c C-c" header-line-format))
+    (should (string-match-p "C-c C-k" header-line-format))))
+
 (ert-deftest omnigent-queue-edit-commit-keeps-place ()
   "Saving an edit replaces the prompt text and keeps attachments and order."
   (omnigent-queue-test--with-session
