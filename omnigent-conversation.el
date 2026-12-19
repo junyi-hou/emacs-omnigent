@@ -3148,6 +3148,47 @@ Return non-nil if the region contains an image link."
 (defvar-local omnigent-conversation--history-positioned nil
   "Non-nil after the first nonempty transcript receives its window position.")
 
+(defun omnigent-conversation--expanded-skill (item)
+  "Return the skill name and details for an expanded user ITEM."
+  (when (and (equal (alist-get 'type item) "message")
+             (equal (alist-get 'role item) "user"))
+    (let ((text (omnigent-conversation--text item))
+          (case-fold-search nil))
+      (when (string-match
+             (rx
+              string-start
+              (* space)
+              "<skill>"
+              (* space)
+              "<name>"
+              (group (+ (not (any "<\r\n"))))
+              "</name>"
+              (* space)
+              "<path>"
+              (group (+ (not (any "<\r\n"))))
+              "</path>"
+              (group (*? anything))
+              "</skill>"
+              (* space)
+              (optional
+               "<user_request>"
+               (group (* anything))
+               "</user_request>")
+              (* space)
+              string-end)
+             text)
+        (cons
+         (match-string 1 text)
+         (concat
+          "cwd: "
+          (match-string 2 text)
+          "\n\nskills:\n"
+          (string-trim (match-string 3 text))
+          (when-let* ((prompt (match-string 4 text))
+                      ((not (string-blank-p prompt))))
+            (concat
+             "\n\nadditional prompt:\n" (string-trim prompt)))))))))
+
 (defun omnigent-conversation--peer-message (item)
   "Return the sender ID and body of a peer message ITEM as a cons."
   (when (and (equal (alist-get 'type item) "message")
@@ -3240,6 +3281,7 @@ fetch the session once and return SENDER until the title arrives."
            (headed-responses (make-hash-table :test 'equal))
            (continuations (make-hash-table :test 'equal))
            (displayed (make-hash-table :test 'equal))
+           (skills (make-hash-table :test 'equal))
            (activity-groups (make-hash-table :test 'equal))
            (activity-parents (make-hash-table :test 'equal))
            (groups-with-calls (make-hash-table :test 'equal))
@@ -3275,6 +3317,13 @@ fetch the session once and return SENDER until the title arrives."
            ((and (eq omnigent-conversation-peer-message-display 'hide)
                  (omnigent-conversation--peer-message item))
             (setq previous-message-key nil))
+           ((when-let* ((skill
+                         (omnigent-conversation--expanded-skill
+                          item)))
+              (puthash id skill skills))
+            (setq previous-message-key nil)
+            (puthash id t displayed)
+            (push id display-order))
            ((member type '("function_call" "reasoning"))
             (setq previous-message-key nil)
             (let* ((previous-items
@@ -3313,6 +3362,12 @@ fetch the session once and return SENDER until the title arrives."
              (lambda (id)
                (let ((items (reverse (gethash id activity-groups))))
                  (cond
+                  ((gethash id skills)
+                   (let ((group (list 'skills id)))
+                     (puthash group t displayed)
+                     (puthash group (list id) activity-groups)
+                     (puthash id group activity-parents)
+                     (list group id)))
                   ((gethash id groups-with-calls)
                    (puthash id t displayed)
                    (dolist (item items)
@@ -3370,20 +3425,21 @@ fetch the session once and return SENDER until the title arrives."
                                   item))
                        (clrhash headed-responses))
                      nil)
-                    ("assistant"
-                     (when response-id
+                    ("assistant" (when response-id
                        (prog1 (gethash response-id headed-responses)
                          (puthash
                           response-id t headed-responses)))))))
                (signature
                 (if group
                     (list
-                     (omnigent-conversation--activity-heading
-                      (mapcar
-                       (lambda
-                         (call)
-                         (gethash call omnigent-conversation--items))
-                       group))
+                     (if (eq (car-safe id) 'skills)
+                         "used 1 skill"
+                       (omnigent-conversation--activity-heading
+                        (mapcar
+                         (lambda (call)
+                           (gethash
+                            call omnigent-conversation--items))
+                         group)))
                      (gethash fold-id omnigent-conversation--folds))
                   (cons
                    (list
@@ -3410,6 +3466,11 @@ fetch the session once and return SENDER until the title arrives."
                  (propertize (car signature)
                              'face 'omnigent-session-archived)
                  nil))
+               ((gethash id skills)
+                (let ((skill (gethash id skills)))
+                  (omnigent-conversation--fold
+                   id (car skill) (cdr skill)
+                   nil 'markdown)))
                (peer
                 (let ((body
                        (omnigent-conversation--user-display-text
