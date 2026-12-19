@@ -1,5 +1,19 @@
 # Agent Instructions
 
+## Project scope
+
+Support Emacs-native workflows for communicating with coding agents and
+reviewing their work. Before adding a feature, identify how it directly
+enables one of these workflows. Keep unrelated features out of the client.
+Use the [README](README.md#project-scope) for examples.
+
+- Reuse existing Emacs commands and conventions where they meet the need.
+  Feature parity with other Omnigent clients is not a goal.
+- Design for remote execution first. Keep chat and review usable without a
+  local checkout or direct access to the execution host's filesystem.
+- Prefer the Omnigent API for workspace operations. Avoid TRAMP calls during
+  routine buffer updates. Preserve support for existing TRAMP buffers.
+
 ## Design
 
 Follow the applicable design decisions in `docs/` and `docs/adr/` when implementing

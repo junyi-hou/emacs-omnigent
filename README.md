@@ -1,13 +1,24 @@
 # Omnigent for Emacs
 
-[Omnigent](https://github.com/omnigent-ai/omnigent) is a platform for running coding
-agents: multiple supported agents, persistent sessions, sandboxes, and policies. The
-goal of this project is to create a chat-centered omnigent interface in emacs: connect
-to an Omnigent server, pick a session, chat with the agent, and follow child sessions
-and workspace changes from inside Emacs.
+[Omnigent](https://github.com/omnigent-ai/omnigent) for Emacs gives you an
+Emacs-native way to communicate with coding agents and review their work.
+You need an Omnigent server and an execution host. Agents keep running on
+the host when you disconnect Emacs.
 
-The frontend requires an Omnigent server and an execution host. Agents keep running on
-their execution hosts when you disconnect Emacs.
+## Project scope
+
+Use Emacs to give an agent instructions, answer questions, inspect changes,
+and send feedback. The client also supports the connections, sessions, and
+projects you need for this work.
+
+The client is remote-first. You can browse workspace files and review diffs
+through the Omnigent API without a local checkout or a TRAMP connection.
+This keeps routine operations from blocking Emacs on remote file access.
+You can still [use existing TRAMP buffers](#tramp-performance).
+
+Features outside these workflows are unsupported. Examples include sharing
+sessions with other users, managing a separate inbox, and controlling a
+remote browser or terminal.
 
 ## Features
 
@@ -27,7 +38,8 @@ their execution hosts when you disconnect Emacs.
   expand tool output and reasoning. See the session status and context usage in
   the header.
 - Use slash commands and include workspace file references with `@`.
-- Answer agent questions and approval requests
+  Upload local files and images to a conversation draft.
+- Answer agent questions and approval requests.
 - Open a private side chat with `/btw` or `/side`. Call the Emacs Lisp API
   `omnigent-side-chat-ask` for a one-shot answer without opening a buffer.
 
@@ -46,26 +58,22 @@ their execution hosts when you disconnect Emacs.
 
 - Start or reuse a local server and execution host, or connect to an existing
   local or remote server. Agents keep running when Emacs disconnects.
-- Connect without credentials where the server permits it, or supply a personal
-  access token. Configure extra request headers when needed.
+- Sign in with a username and password or supply a personal access token.
+  Remote password login requires HTTPS. You can connect without credentials
+  if the server permits it. Configure extra request headers when needed.
 - Reconnect streams automatically and recover conversation state after temporary
   failures. Use the manual reconnect command when needed.
 
-### Current limits and gaps
+### Current limitations
 
-- **Authentication.** Personal access tokens are the only supported
-  authentication method. Interactive login is unavailable.
 - **Permissions and MCP.** Inline approvals work. Changing the agent's
   permission mode and managing MCP connections are unavailable.
 - **History and recovery.** Conversations load a bounded history. There is no
   command to fetch older items on demand. A failed send can leave its outcome
   unknown, so the client does not automatically retry it.
-- **Composer.** File references work for files in the workspace. File and image
-  uploads and built-in dictation are unavailable.
+- **Composer.** The composer has no built-in dictation.
 - **Workspace diffs.** Diffs require Git. A missing baseline can produce an
   incomplete or misleading diff.
-- **Collaboration and navigation.** The client has no session sharing controls,
-  collaborator presence display, or dedicated task and inbox views.
 
 ## Installation
 
