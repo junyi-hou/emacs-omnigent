@@ -2033,13 +2033,16 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
                     'face
                     'link))
 
+(defun omnigent-conversation--tool-base-name (item)
+  "Return the name of tool ITEM without an MCP server prefix, or nil."
+  (let ((name (alist-get 'name item)))
+    (and (stringp name)
+         (replace-regexp-in-string "\\`.*__" "" name))))
+
 (defun omnigent-conversation--tool-session-message-target (item)
   "Return the destination session ID of message tool ITEM, or nil."
-  (let ((name (alist-get 'name item)))
-    (when (and (stringp name)
-               (member
-                (replace-regexp-in-string "\\`.*__" "" name)
-                '("sys_session_message" "sys_session_send")))
+  (let ((name (omnigent-conversation--tool-base-name item)))
+    (when (member name '("sys_session_message" "sys_session_send"))
       (let ((target
              (alist-get
               'session_id
@@ -2059,6 +2062,38 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
       "Message "
       (omnigent-conversation--session-link target title)))))
 
+(defun omnigent-conversation--tool-session-create-p (item)
+  "Return non-nil when ITEM is a session create tool call."
+  (equal
+   (omnigent-conversation--tool-base-name item) "sys_session_create"))
+
+(defun omnigent-conversation--tool-session-create (id item outputs)
+  "Render session create ITEM for ID as `Create session @session'.
+Read the new session from the result in OUTPUTS.  Omit the link until
+the call returns a session ID."
+  (let* ((output (gethash (alist-get 'call_id item) outputs))
+         (result
+          (and output
+               (ignore-errors
+                 (json-parse-string (omnigent-conversation--string
+                                     (or (alist-get 'output output)
+                                         (alist-get 'content output)))
+                                    :object-type 'alist))))
+         (session
+          (and (listp result) (alist-get 'conversation_id result)))
+         (title (and (listp result) (alist-get 'title result))))
+    (omnigent-conversation--tool-render
+     id item outputs nil
+     (if (and (stringp session) (not (string-blank-p session)))
+         (concat
+          "Create session "
+          (omnigent-conversation--session-link
+           session
+           (if (and (stringp title) (not (string-blank-p title)))
+               (replace-regexp-in-string "[\r\n]+" " " title)
+             (omnigent-conversation--peer-title session))))
+       "Create session"))))
+
 (defconst omnigent-conversation--tool-handlers
   '((omnigent-conversation--tool-turn-diff-p
      .
@@ -2075,6 +2110,9 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
     (omnigent-conversation--tool-session-message-target
      .
      omnigent-conversation--tool-session-message)
+    (omnigent-conversation--tool-session-create-p
+     .
+     omnigent-conversation--tool-session-create)
     (omnigent-conversation--tool-patch-p
      .
      omnigent-conversation--tool-patch)
@@ -2835,6 +2873,7 @@ GROUPED displays reasoning text directly in its parent fold."
         (reads 0)
         (edits 0)
         (other 0)
+        (created 0)
         sessions)
     (dolist (item items)
       (cond
@@ -2845,6 +2884,8 @@ GROUPED displays reasoning text directly in its parent fold."
          (omnigent-conversation--tool-session-message-target item)
          sessions
          :test #'equal))
+       ((omnigent-conversation--tool-session-create-p item)
+        (cl-incf created))
        ((omnigent-conversation--tool-shell-p item)
         (cl-incf commands))
        ((member (alist-get 'name item) '("Read" "read"))
@@ -2868,6 +2909,7 @@ GROUPED displays reasoning text directly in its parent fold."
                (,reads "Read %d file")
                (,edits "Made %d edit")
                (,other "Called %d tool")
+               (,created "Created %d session")
                (,(length sessions) "Messaged %d session"))))))
       (when thought
         (push "Thought" tools))
