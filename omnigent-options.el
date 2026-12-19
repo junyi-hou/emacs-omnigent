@@ -137,6 +137,8 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "C-c C-c") #'omnigent-quote-edit-commit)
     (define-key map (kbd "C-c C-s") #'omnigent-quote-edit-side-chat)
     (define-key map (kbd "C-c C-k") #'omnigent-quote-edit-discard)
+    (define-key map (kbd "C-M-v") #'omnigent-quote-edit-scroll-up)
+    (define-key map (kbd "C-M-S-v") #'omnigent-quote-edit-scroll-down)
     map)
   "Keymap for `omnigent-quote-edit-mode'."
   :type 'keymap
