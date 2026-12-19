@@ -39,3 +39,13 @@ It fetches each path's before and after contents from the corresponding
 `diff/{path}` endpoint. It uses the local `diff` executable to combine them
 into a unified patch relative to Git HEAD. An individual request can fail if
 the workspace changes during the fetch.
+
+## Workspace commits
+
+The commit picker reads `ListBranchCommits` through the Workspace API
+relay. It lists at most 200 commits beyond the default branch. For the
+selected commit, the client resolves the parent with
+`ResolveWorkingCopyBase`, using the revision comparison `<sha>^` to
+`<sha>`. A root commit uses the Git empty tree as its base. The client
+then reads the patch from `ReadComparisonPatch` and follows its pages.
+The host names files that are too large to send in a trailing comment.
