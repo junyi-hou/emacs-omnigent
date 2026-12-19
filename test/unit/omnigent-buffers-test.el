@@ -3447,7 +3447,7 @@ ls -la
         (should-not omnigent-conversation--order)
         (should
          (string-match-p
-          "\\[queued\\] > sent message" (buffer-string)))
+          "\\[steering\\] > sent message" (buffer-string)))
         (omnigent-conversation-test--consume
          "committed" "sent message"
          "pending")
@@ -3842,7 +3842,7 @@ ls -la
       "output\n\n# Question\n\n> Approval" (buffer-string)))
     (should
      (string-match-p
-      "\\[queued\\] > first\n\n\\[queued\\] > second\n\n> draft"
+      "\\[steering\\] > first\n\n\\[steering\\] > second\n\n> draft"
       (buffer-string)))
     (should (= (point) (point-max)))
     (goto-char omnigent-conversation--pending-start)
@@ -3857,7 +3857,7 @@ ls -la
      "response.elicitation_resolved" '((elicitation_id . "q")))
     (should
      (string-match-p
-      "output\n\n\\[queued\\] > first" (buffer-string)))
+      "output\n\n\\[steering\\] > first" (buffer-string)))
     (omnigent-conversation-test--consume "first" "first" "1")
     (should (= (length omnigent-conversation--pending-inputs) 1))))
 
@@ -3889,7 +3889,7 @@ ls -la
      (overlay-get omnigent-conversation--busy-overlay 'before-string))
     (should
      (< (string-match "Agent:\ncurrent message" (buffer-string))
-        (string-match "\\[queued\\] > queued" (buffer-string))))))
+        (string-match "\\[steering\\] > queued" (buffer-string))))))
 
 (ert-deftest omnigent-conversation-consumption-before-post-response ()
   "Do not recreate consumed input when its POST acknowledgement arrives late."
@@ -3947,7 +3947,7 @@ ls -la
          'pending_id (car omnigent-conversation--pending-inputs))
         "pending-b"))
       (should
-       (= (how-many "\\[queued\\] > same" (point-min) (point-max))
+       (= (how-many "\\[steering\\] > same" (point-min) (point-max))
           1)))
     (omnigent-conversation-test--consume "unrelated" "other"
                                          "unknown-id")
@@ -4021,7 +4021,7 @@ ls -la
         (should-not omnigent-conversation--pending-inputs))
        ((alist-get 'pending_id (cdr response))
         (should
-         (string-match-p "\\[queued\\] > message" (buffer-string))))
+         (string-match-p "\\[steering\\] > message" (buffer-string))))
        ((memq (car response) '(nil 500))
         (should
          (string-match-p
@@ -4030,7 +4030,7 @@ ls -la
          (string-match-p "server may have accepted" (buffer-string))))
        (t
         (should-not
-         (string-match-p "\\[queued\\] > message" (buffer-string)))
+         (string-match-p "\\[steering\\] > message" (buffer-string)))
         (should-not
          (string-match-p
           "\\[unconfirmed\\] > message" (buffer-string)))))
@@ -4154,7 +4154,7 @@ ls -la
          'pending_id (car omnigent-conversation--pending-inputs))
         "keep"))
       (should
-       (string-match-p "\\[queued\\] > queued" (buffer-string)))
+       (string-match-p "\\[steering\\] > queued" (buffer-string)))
       (should (string-suffix-p "draft" (buffer-string))))))
 
 (ert-deftest

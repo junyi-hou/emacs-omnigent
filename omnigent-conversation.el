@@ -81,7 +81,7 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Submitted inputs in queue order, separate from committed transcript items.")
 (defvar-local omnigent-conversation--queue nil
   "Queued messages held by this buffer, in send order.
-Each entry is an alist with `text', `paths', `prompt', and `state'.  The
+Each entry is an alist with `text', `paths', `prompt', `steer', and `state'.  The
 state is `queued' or `editing'.  A non-nil `steer' asks to send the entry
 without waiting for the turn to end.")
 (defvar-local omnigent-conversation--queue-paused nil
