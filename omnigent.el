@@ -6673,7 +6673,7 @@ Append workspace comments directly to the session chat draft."
       (omnigent-diff--submit-comment)
     (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))
                  (source (current-buffer)))
-      (if omnigent-diff--workspace-p
+      (if (null omnigent-diff--revision)
           (let* ((label
                   (omnigent-diff--label
                    `((path . ,file) (anchor_metadata . ,anchor))))
