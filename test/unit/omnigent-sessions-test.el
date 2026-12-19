@@ -1061,7 +1061,7 @@
     ()
   "Send agent overrides on quick creation and after agent selection."
   (let ((omnigent-session-default-host "host")
-        (omnigent-session-default-workspace "/repo")
+        (omnigent-session-default-workspace nil)
         (omnigent-session-default-agent "a")
         (omnigent-session-agent-overrides
          '(("Codex" .
@@ -1081,9 +1081,15 @@
               ((symbol-function 'omnigent-transport-request)
                (lambda (method path callback &optional data)
                  (cond
-                  ((equal
-                    path "/v1/hosts/host/worktrees?path=%2Frepo")
-                   (funcall callback 400 nil))
+                  ((member path
+                           '("/v1/hosts/host/worktrees?path=%2Frepo"
+                             "/v1/hosts/host/worktrees?path=%2Fmain"))
+                   (funcall callback
+                            200
+                            '((data
+                               .
+                               [((path . "/main") (is_main . t))
+                                ((path . "/repo"))]))))
                   ((equal path "/v1/agents")
                    (funcall callback
                             200
@@ -1095,7 +1101,14 @@
                    (should (equal method "POST"))
                    (should (equal path "/v1/sessions"))
                    (setq payload data))))))
-      (omnigent-sessions-create)
+      (with-temp-buffer
+        (setq major-mode 'omnigent-conversation-mode)
+        (let ((omnigent-conversation-host-id "host")
+              (omnigent-conversation-header-data
+               '((workspace . "/repo"))))
+          (omnigent-sessions-create)))
+      (should (equal (cdr (assoc "workspace" payload)) "/main"))
+      (setq omnigent-session-default-workspace "/main")
       (should (equal (cdr (assoc "agent_id" payload)) "a"))
       (should (equal (cdr (assoc "reasoning_effort" payload)) "high"))
       (should
