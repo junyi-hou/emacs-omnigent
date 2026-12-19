@@ -1643,6 +1643,72 @@ A nil BODY indicates a group header whose children render separately."
    (omnigent-conversation--string
     (or (alist-get 'output output) (alist-get 'content output) ""))))
 
+(defun omnigent-conversation--tool-result-objects (text)
+  "Return the JSON objects in tool result TEXT.
+Unwrap an MCP content block list and parse the text of each block."
+  (let ((value
+         (and (< (length text) 200000)
+              (string-match-p "\\`[ \t\n]*[[{]" text)
+              (ignore-errors
+                (json-parse-string text
+                                   :object-type 'alist
+                                   :array-type 'list
+                                   :null-object nil
+                                   :false-object
+                                   :false)))))
+    (cond
+     ((and value
+           (listp value)
+           (consp (car value))
+           (symbolp (caar value)))
+      (list value))
+     ((and value (listp value))
+      (let (objects)
+        (dolist (block value)
+          (when (and (listp block)
+                     (consp (car block))
+                     (equal (alist-get 'type block) "text")
+                     (stringp (alist-get 'text block)))
+            (setq objects
+                  (append
+                   objects
+                   (omnigent-conversation--tool-result-objects
+                    (alist-get 'text block))))))
+        objects)))))
+
+(defun omnigent-conversation--tool-output-failed-p (output)
+  "Return non-nil when tool result item OUTPUT reports a failure.
+Check the error fields of the item and of a JSON result, a nonzero exit
+code, and the failure text that Claude Code and Codex write."
+  (when output
+    (let ((text
+           (omnigent-conversation--string
+            (or (alist-get 'output output)
+                (alist-get 'content output)
+                "")))
+          (case-fold-search nil))
+      (or (eq (alist-get 'is_error output) t)
+          (alist-get 'error output)
+          (string-match-p
+           "\\`\\(?:Exit code [1-9]\\|<tool_use_error>\\)" text)
+          (string-match-p
+           (concat
+            "\\(?:\\`\\|\n\\)\\(?:\\[exit code: -?[1-9][0-9]*\\]"
+            "\\|Process exited with code -?[1-9][0-9]*\\)[ \t\n]*\\'")
+           text)
+          (seq-some
+           (lambda (object)
+             (or (not (memq (alist-get 'error object) '(nil :false)))
+                 (eq (alist-get 'isError object) t)
+                 (eq (alist-get 'is_error object) t)
+                 (eq (alist-get 'success object) :false)
+                 (seq-some
+                  (lambda (key)
+                    (let ((code (alist-get key object)))
+                      (and (integerp code) (/= code 0))))
+                  '(exit_code exitCode returncode))))
+           (omnigent-conversation--tool-result-objects text))))))
+
 (defun omnigent-conversation--tool-render
     (id item outputs fallback &optional heading body body-mode)
   "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading.
@@ -1652,9 +1718,8 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
          (args (omnigent-conversation--string arguments))
          (status
           (cond
-           ((or (eq (alist-get 'is_error output) t)
-                (alist-get 'error output)
-                (equal (alist-get 'status item) "failed"))
+           ((or (equal (alist-get 'status item) "failed")
+                (omnigent-conversation--tool-output-failed-p output))
             "failed")
            (output
             "done")
