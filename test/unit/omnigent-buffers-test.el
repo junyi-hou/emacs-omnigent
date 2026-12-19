@@ -2477,7 +2477,7 @@ ls -la
       "   "))))
 
 (ert-deftest omnigent-diff-reuses-buffer-and-keeps-it-on-failure ()
-  "Use Diff mode and keep the same buffer when a PR diff fetch fails."
+  "Keep the Omnigent Diff buffer when a PR diff fetch fails."
   (save-window-excursion
     (let (buffer)
       (unwind-protect
@@ -2485,7 +2485,7 @@ ls -la
             (omnigent--diff-result
              "diff-test" "file" 200 "first diff\n")
             (setq buffer (current-buffer))
-            (should (eq major-mode 'diff-mode))
+            (should (eq major-mode 'omnigent-diff-mode))
             (omnigent--diff-result "diff-test" "file" 500 "bad")
             (should (equal (buffer-string) "first diff\n"))
             (omnigent--diff-result
@@ -2528,7 +2528,7 @@ ls -la
             (should (= (length displayed) 2))
             (should (eq (car displayed) (cadr displayed)))
             (with-current-buffer (car displayed)
-              (should (derived-mode-p 'diff-mode))
+              (should (eq major-mode 'omnigent-diff-mode))
               (should (equal (buffer-string) "workspace patch"))
               (should
                (equal default-directory (expand-file-name "~/")))))
