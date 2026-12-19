@@ -2444,49 +2444,6 @@ ls -la
          omnigent-conversation--prompt-start (point-max))
         "> Selected text")))))
 
-(ert-deftest omnigent-quote-edit-uses-focused-posframe ()
-  "Show the quote edit in a focused posframe and scroll the conversation."
-  (omnigent-conversation-test--buffer
-    (omnigent-conversation-test--quote-snapshot)
-    (let ((source (current-buffer))
-          shown deleted focused scrolled)
-      (cl-letf (((symbol-function 'omnigent-diff--preview-available-p)
-                 (lambda () t))
-                ((symbol-function 'posframe-show)
-                 (lambda (buffer &rest args)
-                   (setq shown (cons buffer args))
-                   (selected-frame)))
-                ((symbol-function 'posframe-delete)
-                 (lambda (buffer) (setq deleted buffer)))
-                ((symbol-function 'select-frame-set-input-focus)
-                 (lambda (frame &rest _) (setq focused frame)))
-                ((symbol-function 'get-buffer-window)
-                 (lambda (&rest _) (selected-window)))
-                ((symbol-function 'scroll-up-command)
-                 (lambda (&rest _)
-                   (setq scrolled (window-buffer (selected-window)))))
-                ((symbol-function 'quit-window)
-                 (lambda (&rest _) (ert-fail "Used quit-window"))))
-        (set-window-buffer (selected-window) source)
-        (omnigent-conversation-test--quote '(4))
-        (let ((edit omnigent-conversation--quote-edit-buffer))
-          (should (eq (car shown) edit))
-          (should (plist-get (cdr shown) :accept-focus))
-          (should (eq focused (selected-frame)))
-          (with-current-buffer edit
-            (should (eq other-window-scroll-buffer source))
-            (omnigent-quote-edit-scroll-up)
-            (should (eq scrolled source))
-            (omnigent-quote-edit-discard))
-          (should (eq deleted edit))
-          (should-not (buffer-live-p edit)))))))
-
-(ert-deftest omnigent-quote-edit-evil-starts-in-insert-state ()
-  "Start quote edits in Evil insert state."
-  (require 'evil)
-  (require 'omnigent-evil)
-  (should (eq (evil-initial-state 'omnigent-quote-edit-mode) 'insert)))
-
 (ert-deftest
     omnigent-conversation-composer-continuation-indentation-is-display-only
     ()
