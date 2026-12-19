@@ -1648,6 +1648,58 @@
         (arguments
          . "{\"session_id\":\"conv_a\",\"message\":\"hi\"}"))))
     "Called 1 tool, messaged 1 session")))
+(should
+ (equal
+  (omnigent-conversation--activity-heading
+   '(((type . "function_call")
+      (name . "mcp__omnigent__sys_session_create")
+      (arguments . "{}"))
+     ((type . "function_call")
+      (name . "sys_session_create")
+      (arguments . "{}"))))
+  "Created 2 sessions"))
+
+(ert-deftest omnigent-conversation-session-create-tool-heading ()
+  "Title a session create call with a link to the session it created."
+  (omnigent-conversation-test--buffer
+    (let (opened)
+      (cl-letf (((symbol-function 'omnigent-sessions-visible)
+                 #'ignore)
+                ((symbol-function 'omnigent-transport-get-session)
+                 #'ignore)
+                ((symbol-function 'omnigent-conversation-open)
+                 (lambda (id title) (setq opened (list id title)))))
+        (omnigent-conversation--event
+         "response.output_item.done"
+         '((item
+            .
+            ((id . "create")
+             (type . "function_call")
+             (call_id . "c1")
+             (name . "mcp__omnigent__sys_session_create")
+             (arguments . "{\"title\":\"Worker\"}")))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "▶ Created 1 session"))
+        (search-forward "Create session")
+        (should-not (looking-at " @"))
+        (omnigent-conversation--event
+         "response.output_item.done"
+         '((item
+            .
+            ((id . "create-output")
+             (type . "function_call_output") (call_id . "c1")
+             (output
+              .
+              "{\"conversation_id\":\"conv_worker\",\"title\":\"Worker\"}")))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (search-forward "Create session @Worker")
+        (should-not (search-forward "sys_session_create" nil t))
+        (goto-char (point-min))
+        (search-forward "@Worker")
+        (push-button (match-beginning 0))
+        (should (equal opened '("conv_worker" "Worker")))))))
 
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
