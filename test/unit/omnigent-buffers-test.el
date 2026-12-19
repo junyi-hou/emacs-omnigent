@@ -4102,7 +4102,8 @@ ls -la
     (setq
      omnigent-conversation--status "running"
      omnigent-conversation--queue
-     (list '((text . "first")) '((text . "second")) '((text . "third"))))
+     (list
+      '((text . "first")) '((text . "second")) '((text . "third"))))
     (omnigent-conversation--render-pending-inputs)
     (goto-char (point-min))
     (search-forward "seco")
@@ -4110,7 +4111,8 @@ ls -la
     (run-hooks 'omnigent-conversation-change-hook)
     (should (looking-at "nd"))
     (omnigent-conversation-queue-delete)
-    (should (equal omnigent-conversation--queue '(((text . "third")))))))
+    (should
+     (equal omnigent-conversation--queue '(((text . "third")))))))
 
 (ert-deftest
     omnigent-conversation-new-transcript-items-stay-above-queued-inputs

@@ -3535,7 +3535,8 @@ fetch the session once and return SENDER until the title arrives."
            (inhibit-modification-hooks t)
            (buffer-undo-list t)
            (queued
-            (get-text-property (point) 'omnigent-conversation-queue-entry))
+            (get-text-property
+             (point) 'omnigent-conversation-queue-entry))
            (offset
             (when queued
               (- (point)
