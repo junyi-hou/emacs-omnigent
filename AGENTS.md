@@ -5,7 +5,8 @@
 Support Emacs-native workflows for communicating with coding agents and
 reviewing their work. Before adding a feature, identify how it directly
 enables one of these workflows. Keep unrelated features out of the client.
-Use the [README](README.md#project-scope) for examples.
+Keep session sharing, a separate inbox, and remote browser or terminal
+control out of the client.
 
 - Reuse existing Emacs commands and conventions where they meet the need.
   Feature parity with other Omnigent clients is not a goal.

@@ -1,29 +1,55 @@
 # Omnigent for Emacs
 
-[Omnigent](https://github.com/omnigent-ai/omnigent) for Emacs gives you an
-Emacs-native way to communicate with coding agents and review their work.
-You need an Omnigent server and an execution host. Agents keep running on
-the host when you disconnect Emacs.
+[Omnigent](https://github.com/omnigent-ai/omnigent) is a server that
+coordinates multiple coding agents across local and remote hosts. This
+package provides an Emacs client for Omnigent. The Omnigent API enables a
+remote-first workflow in Emacs so you can chat with agents, browse files,
+and review changes without TRAMP.
 
-## Project scope
+## Why Omnigent?
 
-Use Emacs to give an agent instructions, answer questions, inspect changes,
-and send feedback. The client also supports the connections, sessions, and
-projects you need for this work.
+Omnigent separates the Emacs client, the server, and the hosts that run your
+agents. This design gives you four benefits.
 
-The client is remote-first. You can browse workspace files and review diffs
-through the Omnigent API without a local checkout or a TRAMP connection.
-This keeps routine operations from blocking Emacs on remote file access.
-You can still [use existing TRAMP buffers](#tramp-performance).
+- **Continue on another device.** Start a task in Emacs with the server and
+  agent running remotely. Close your laptop and answer the agent's questions
+  on your phone. Return to Emacs to review the changes.
 
-Features outside these workflows are unsupported. Examples include sharing
-sessions with other users, managing a separate inbox, and controlling a
-remote browser or terminal.
+- **Review remote work without TRAMP.** Browse files and inspect diffs through
+  the Omnigent API. You need no local checkout and avoid [delays from remote
+  file access](#tramp-performance).
 
-Pull request features support GitHub only. Other code hosts, such as GitLab,
-are unsupported for now.
+- **Choose an agent for each task.** Use Codex, Claude Code, Cursor, or Pi
+  with the same Emacs commands for chat and review.
+
+- **Track several tasks at once.** See sessions across hosts in one project
+  tree. Spot agents waiting for input and jump straight to the conversation.
+
+### How other Emacs clients compare
+
+Several clients support multiple agents. The main differences are where the
+work runs and how Emacs accesses remote files.
+
+- [agent-shell](https://github.com/xenodium/agent-shell) uses TRAMP to start
+  an agent when the working directory is remote.
+
+- [gptel](https://github.com/karthink/gptel) runs its client-side tools
+  inside Emacs. Those tools need Emacs to stay open.
+
+- [AI Code Interface](https://github.com/tninja/ai-code-interface.el) offers
+  common commands across backends. Its [handoff
+  workflow](https://github.com/tninja/ai-code-interface.el#readme) saves
+  context for another session. With Omnigent, you can open the same live
+  session on your phone.
 
 ## Features
+
+### Remote workspace review
+
+1. Open a session with `RET`. Press `C-c C-g` to see the workspace diff.
+2. Select lines on one side of a hunk. Press `C-c C-c` to write a comment.
+3. Press `RET` to add the comment to your draft. In the conversation,
+   press `C-c C-c` to send your feedback.
 
 ### Sessions and Projects
 
@@ -33,7 +59,7 @@ are unsupported for now.
   toggle archive, or delete them. Undo or redo moves and archive changes from the
   session list.
 - Create a session with your defaults or review its settings in a Transient menu. Start
-  a local session from a file buffer using its Emacs project or current directory.
+  a session from a local or TRAMP file buffer.
 
 ### Conversations
 
@@ -49,7 +75,7 @@ are unsupported for now.
 ### Workspace diffs and pull requests
 
 - Open a combined workspace diff from the session list or a conversation.
-  View one branch commit from the workspace without a local checkout.
+  Inspect a single commit or browse read-only files in the remote workspace.
   Syntax highlighting and dimmed inactive hunks help you read the changes.
 - Open a linked pull request (PR) in your browser or review it in Emacs.
   View individual commits or compare a commit with the PR head.
@@ -70,8 +96,9 @@ are unsupported for now.
 
 ### Current limitations
 
+- **Pull requests.** The client supports GitHub only.
 - **Permissions and MCP.** Inline approvals work. Changing the agent's
-  permission mode and managing MCP connections are unavailable.
+  permission mode requires agent support. You cannot manage MCP connections.
 - **History and recovery.** Conversations load a bounded history. There is no
   command to fetch older items on demand. A failed send can leave its outcome
   unknown, so the client does not automatically retry it.
@@ -117,15 +144,60 @@ With `use-package-vc` (Emacs 30 or later):
   :vc (:url "https://github.com/junyi-hou/omnigent-emacs"))
 ```
 
-For local execution, install and configure the
-[Omnigent CLI](https://github.com/omnigent-ai/omnigent#readme) and your chosen agent.
-The CLI must be available to Emacs as `omnigent`, or through
-`omnigent-executable`. An existing remote server does not require a local CLI.
+### Choose where to run Omnigent
 
-1. Run `M-x omnigent-start-server` to start or reuse a local server and host.
-   Alternatively, run `M-x omnigent-connect` to select an existing server.
-2. Press `c` in the session buffer to create a session.
-3. Type in the conversation composer. Press `C-c C-c` to send the message.
+The simplest setup runs the server and agent on the same machine as
+Emacs. Install the [Omnigent
+CLI](https://github.com/omnigent-ai/omnigent#readme) and configure your
+agent there. Make sure Emacs can find `omnigent` or set
+`omnigent-executable` to its path.
+
+To keep agents working when you close your laptop, run the server and agent
+on a remote machine that stays online. You do not need the CLI on your
+laptop. The examples below assume Omnigent listens on `127.0.0.1:6767` on
+the remote machine.
+
+#### SSH tunnel
+
+For reverse port forwarding, run this command on the remote machine. It
+requires SSH access to your laptop.
+
+```sh
+ssh -N -R 127.0.0.1:6767:127.0.0.1:6767 user@laptop
+```
+
+If you normally connect from your laptop to the remote machine, run this
+command on your laptop instead.
+
+```sh
+ssh -N -L 127.0.0.1:6767:127.0.0.1:6767 user@server
+```
+
+Keep the tunnel open while you use Emacs. Both commands give Emacs the
+server URL `http://127.0.0.1:6767`.
+
+#### HTTPS
+
+For access from multiple devices, enable Omnigent authentication before you
+expose the server. Point your domain at the remote machine and allow
+connections on ports 80 and 443. For example, run
+[Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) on that
+machine with your domain in place of `agents.example.com`.
+
+```sh
+caddy reverse-proxy --from agents.example.com --to 127.0.0.1:6767
+```
+
+### Connect and start a session
+
+- **Local server:** Run `M-x omnigent-start-server` to start or reuse the
+  local server and execution host.
+- **SSH tunnel:** Run `M-x omnigent-connect` and enter `http://127.0.0.1:6767`.
+- **HTTPS:** Run `M-x omnigent-connect` and enter your server URL, such as
+  `https://agents.example.com`.
+
+Press `c` in the session list to create a session. Type your message in the
+conversation composer and press `C-c C-c` to send it.
 
 For development setup and tests, see [AGENTS.md](AGENTS.md#tests) and the
 [integration testing guide](docs/integration-testing.md).
@@ -144,6 +216,10 @@ With Consult installed, run `M-x omnigent-workspace-search-content` from a
 conversation or session row. Type text to search the workspace on the server.
 The minibuffer updates with matching paths and lines. Select a match to open
 a read-only copy at that line. The runner needs workspace access and ripgrep.
+
+Set `omnigent-workspace-search-delay` to change how long Emacs waits after
+you type before it requests matching file names. The default is 0.5
+seconds.
 
 ### Session Buffer
 
@@ -170,9 +246,25 @@ periodically.
 | `A` | `omnigent-session-search-archived` | Search archived titles and messages. Confirm to unarchive and open a match. |
 | `d` | `omnigent-session-diff-at-point` | Open the workspace or PR diff at point. |
 
+Use `omnigent-archive` to archive or unarchive the selected session without
+deleting its history.
+
+Run `omnigent-session-toggle-unread` on a session row or in a conversation
+to mark the session as read or unread. Use `omnigent-session-toggle-mute`
+to mute or unmute a session or project. A project mute also applies to
+future sessions.
+
+The `x` menu provides these commands.
+
+| Row | Commands |
+|---|---|
+| Session | `omnigent-rename-session`, `omnigent-session-delete-at-point`, `omnigent-workspace-diff`, `omnigent-workspace-commit-diff`, `omnigent-session-link-pr`, `omnigent-session-move-session`, `omnigent-session-archive-at-point` |
+| Project | `omnigent-session-rename-project`, `omnigent-session-delete-project` |
+| PR | `omnigent-session-pull-request-diff`, `omnigent-session-pr-commit-diff`, `omnigent-session-pr-compare`, `omnigent-session-unlink-pr` |
+
 Customize `omnigent-session-actions`, `omnigent-session-project-actions`, and
 `omnigent-session-pr-actions` to change the actions for each row type. Each
-entry pairs a label with an interactive command that runs at point.
+entry pairs a label with a command or a PR action keyword.
 
 On a session row, press `x` and select Link PR. Enter a PR URL or a branch
 name. For a branch, select a PR from the results. To remove a link, press
@@ -218,6 +310,7 @@ session. A child uses its parent's runner. Press `P` to choose a project.
 | `omnigent-session-default-host` | Select an external execution host by ID. |
 | `omnigent-session-default-workspace` | Set an absolute path on the external host. |
 | `omnigent-session-use-random-worktree` | Start external Git sessions in fresh worktrees. |
+| `omnigent-remove-worktree-if-archive` | Remove the worktree on archive. Requires random worktrees and server support. The default is `nil`. **You can lose uncommitted changes.** |
 | `omnigent-session-default-agent` | Select an agent by registered name or ID. |
 | `omnigent-session-agent-overrides` | Apply fields for the configured or selected agent. |
 | `omnigent-session-default-sandbox` | Set defaults for managed sandboxes. |
@@ -269,13 +362,13 @@ chat draft. Send the draft when you finish the review.
 To write review comments, use a server that supports PR comments. Open
 the full PR diff and select lines on one side of a single hunk.
 
-| Key | Review action |
-|---|---|
-| `C-c C-c` | Start a comment on the selected lines. Press again in the editor to save it. |
-| `C-c C-k` | Discard the current draft. |
-| `C-c C-e` | Edit the saved comment at point. |
-| `C-c C-d` | Delete the saved comment at point after confirmation. |
-| `C-c C-a` | Choose saved comments to attach to the session's chat draft. |
+| Key | Command | Review action |
+|---|---|---|
+| `C-c C-c` | `omnigent-diff-add-comment` | Start a comment on the selected lines. Press again in the editor to save it. |
+| `C-c C-k` | `omnigent-diff-cancel-comment` | Discard the current draft. |
+| `C-c C-e` | `omnigent-diff-edit-comment` | Edit the saved comment at point. |
+| `C-c C-d` | `omnigent-diff-delete-comment` | Delete the saved comment at point after confirmation. |
+| `C-c C-a` | `omnigent-diff-attach-comments` | Choose saved comments to attach to the session's chat draft. |
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
@@ -315,8 +408,39 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c @ C-c` | `omnigent-conversation-close-block` | Collapse the tool or reasoning block at point. |
 | `C-c @ C-e` | `omnigent-conversation-open-block` | Expand the tool or reasoning block at point. |
 | `TAB`, `S-TAB` | `widget-forward`, `widget-backward` | Move between form fields and actions. |
+| `RET` on a link | `omnigent-conversation-follow-link` | Open the link. |
+| `C-y` | `omnigent-conversation-paste` | Paste an attachment or yank text. |
+| `DEL` | `omnigent-conversation-delete-backward` | Delete the preceding mention, attachment, or character. |
 
-Press `RET` on a session row to open its conversation.
+During a turn, `C-c C-c` sends the message for the agent's next checkpoint
+by default. Use `C-u C-c C-c` to queue it until the turn ends. Set
+`omnigent-conversation-default-delivery` to `queue` instead of `steer` to
+reverse these bindings.
+
+| Key on a queued message | Command |
+|---|---|
+| `e` | `omnigent-conversation-queue-edit` |
+| `d` | `omnigent-conversation-queue-delete` |
+| `s` | `omnigent-conversation-queue-steer` |
+| `r` | `omnigent-conversation-queue-resume` |
+
+Select part of an agent reply and run
+`omnigent-conversation-quote-response` to quote it in the composer. Use a
+prefix argument to collect quotes in an edit buffer.
+
+Use these bindings in the queue and quote editors.
+
+| Key | Queue editor | Quote editor |
+|---|---|---|
+| `C-c C-c` | `omnigent-queue-edit-commit` | `omnigent-quote-edit-commit` |
+| `C-c C-k` | `omnigent-queue-edit-discard` | `omnigent-quote-edit-discard` |
+| `C-c C-s` | | `omnigent-quote-edit-side-chat` |
+
+Use `omnigent-session-overview` to check context usage, costs, and
+workspace changes. Run `omnigent-conversation-upload-file` to attach a
+local file. Run `omnigent-conversation-clear` to clear the session and
+follow its replacement.
+
 Run `omnigent-attach-file-to-session` from a file buffer to add a reference
 to the file or active region to a matching session's composer. For a remote
 file, open it under the workspace path with the runner's TRAMP prefix. Emacs
@@ -333,8 +457,8 @@ Side chats use the current history and require a connected runner. Run
 See the [side-chat API](docs/conversation-buffer.md#side-chat).
 
 Session skills also support slash-command completion and invocation.
-Changing model permissions is not implemented. The `/permissions` command is
-unsupported. `/context`, `/mcp`, and `/help` are also unsupported.
+Use `C-c C-p` to change the permission mode. The client does not support
+`/permissions`, `/context`, `/mcp`, or `/help`.
 
 Corfu is the only supported autocomplete frontend for conversation buffers.
 To enable this integration, install Corfu and set `omnigent-completion-frontend`
@@ -345,6 +469,10 @@ to `corfu`. The integration is off by default.
 | `omnigent-completion-frontend` | `nil` | Set to `corfu` to enable Corfu in conversations and session search. |
 | `omnigent-side-chat-display-action` | Right side window, 40% width. | Choose where side chats open; `nil` leaves them undisplayed. |
 | `omnigent-conversation-mode-map` | See bindings above. | Customize conversation bindings. |
+| `omnigent-conversation-peer-message-display` | `collapse` | Use `collapse`, `show`, or `hide` for messages from other sessions. |
+| `omnigent-conversation-queue-map` | See above. | Customize queued message bindings. |
+| `omnigent-queue-edit-mode-map` | See above. | Customize the queue editor bindings. |
+| `omnigent-quote-edit-mode-map` | See above. | Customize the quote editor bindings. |
 | `omnigent-transport-history-limit` | `5000` | Limit committed conversation items loaded and retained. |
 | `omnigent-conversation-auto-recovery` | `t` | Retry temporary snapshot failures. |
 | `omnigent-conversation-recovery-event-limit` | `10000` | Limit live events buffered during recovery. |
@@ -377,6 +505,8 @@ server also closes existing conversation buffers.
 | `omnigent-auto-register-host` | `nil` | Register this machine as an execution host on remote connect. |
 | `omnigent-server-url` | `"http://127.0.0.1:6767"` | Set the server URL. |
 | `omnigent-auth-token-function` | `nil` | Supply a function that returns the personal access token for each request. |
+| `omnigent-username` | `nil` | Supply the username for password login. |
+| `omnigent-password-function` | `nil` | Supply a function with no arguments that returns the password. |
 | `omnigent-extra-headers` | `nil` | Add headers to REST, SSE, and WebSocket requests. |
 | `omnigent-transport-snapshot-timeout` | `30` | Limit snapshot loading time in seconds. |
 | `omnigent-transport-connect-timeout` | `30` | Limit stream or WebSocket connection time in seconds. |
@@ -417,9 +547,3 @@ From a regular remote file buffer, `omnigent-attach-file-to-session` checks
 whether the file path starts with a session's mapped workspace directory,
 including its TRAMP prefix. It compares the path text without resolving
 remote symlinks.
-
-## Alternatives
-
-For other ways to use AI agents in Emacs, see
-[gptel](https://github.com/karthink/gptel) and
-[agent-shell](https://github.com/xenodium/agent-shell).
