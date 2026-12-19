@@ -1634,6 +1634,21 @@
         (push-button (match-beginning 0))
         (should (equal opened '("conv_reviewer" "Reviewer")))))))
 
+(ert-deftest
+    omnigent-conversation-activity-heading-lowercases-later-parts
+    ()
+  "Capitalize only the first part of an activity heading."
+  (should
+   (equal
+    (omnigent-conversation--activity-heading
+     '(((type . "function_call")
+        (name . "custom_tool"))
+       ((type . "function_call")
+        (name . "sys_session_message")
+        (arguments
+         . "{\"session_id\":\"conv_a\",\"message\":\"hi\"}"))))
+    "Called 1 tool, messaged 1 session")))
+
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
   (omnigent-conversation-test--buffer
@@ -1662,7 +1677,7 @@
             . ,(concat "c-" (car tool)))
            (output . "done"))))))
     (goto-char (point-min))
-    (should (looking-at "▶ Ran 1 command, Read 1 file, Made 1 edit"))
+    (should (looking-at "▶ Ran 1 command, read 1 file, made 1 edit"))
     (should
      (eq
       (get-text-property (+ (point) 2) 'face)
@@ -1672,7 +1687,7 @@
     (goto-char (point-min))
     (omnigent-conversation-fold-at-point t)
     (should
-     (looking-at "▼ Ran 1 command, Read 1 file, Made 1 edit\n\n▶"))
+     (looking-at "▼ Ran 1 command, read 1 file, made 1 edit\n\n▶"))
     (should
      (eq
       (get-text-property (+ (point) 2) 'face)
@@ -1713,7 +1728,7 @@ ls -la
          (name . "bash")
          (arguments . "{\"command\":\"pwd\"}")))))
     (goto-char (point-min))
-    (should (looking-at "▼ Ran 2 commands, Read 1 file, Made 1 edit"))
+    (should (looking-at "▼ Ran 2 commands, read 1 file, made 1 edit"))
     (search-forward
      "```sh
 ls -la

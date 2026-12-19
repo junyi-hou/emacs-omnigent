@@ -2870,9 +2870,9 @@ GROUPED displays reasoning text directly in its parent fold."
                (,other "Called %d tool")
                (,(length sessions) "Messaged %d session"))))))
       (when thought
-        (setcar tools (downcase (car tools)))
         (push "Thought" tools))
-      (string-join tools ", "))))
+      (string-join (cons (car tools) (mapcar #'downcase (cdr tools)))
+                   ", "))))
 
 (defun omnigent-conversation--block-signature
     (id item outputs continuations)
