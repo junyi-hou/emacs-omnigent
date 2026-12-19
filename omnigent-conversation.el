@@ -2021,6 +2021,44 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
   "Render tool ITEM and OUTPUTS for ID with the default heading."
   (omnigent-conversation--tool-render id item outputs nil))
 
+(defun omnigent-conversation--session-link (id title)
+  "Return `@TITLE' as a button that opens session ID."
+  (make-text-button (concat "@" title) nil
+                    'action
+                    #'omnigent-conversation--open-mention
+                    'follow-link
+                    t
+                    'omnigent-session-mention
+                    (cons id title)
+                    'face
+                    'link))
+
+(defun omnigent-conversation--tool-session-message-target (item)
+  "Return the destination session ID of message tool ITEM, or nil."
+  (let ((name (alist-get 'name item)))
+    (when (and (stringp name)
+               (member
+                (replace-regexp-in-string "\\`.*__" "" name)
+                '("sys_session_message" "sys_session_send")))
+      (let ((target
+             (alist-get
+              'session_id
+              (omnigent-conversation--tool-arguments item))))
+        (and (stringp target)
+             (not (string-blank-p target))
+             target)))))
+
+(defun omnigent-conversation--tool-session-message (id item outputs)
+  "Render message tool ITEM for ID as `Message @session' with OUTPUTS."
+  (let* ((target
+          (omnigent-conversation--tool-session-message-target item))
+         (title (omnigent-conversation--peer-title target)))
+    (omnigent-conversation--tool-render
+     id item outputs nil
+     (concat
+      "Message "
+      (omnigent-conversation--session-link target title)))))
+
 (defconst omnigent-conversation--tool-handlers
   '((omnigent-conversation--tool-turn-diff-p
      .
@@ -2034,6 +2072,9 @@ Unwrap only quoted scripts that need no shell escape or expansion handling."
     (omnigent-conversation--tool-read-p
      .
      omnigent-conversation--tool-read)
+    (omnigent-conversation--tool-session-message-target
+     .
+     omnigent-conversation--tool-session-message)
     (omnigent-conversation--tool-patch-p
      .
      omnigent-conversation--tool-patch)
@@ -2793,11 +2834,17 @@ GROUPED displays reasoning text directly in its parent fold."
         (commands 0)
         (reads 0)
         (edits 0)
-        (other 0))
+        (other 0)
+        sessions)
     (dolist (item items)
       (cond
        ((equal (alist-get 'type item) "reasoning")
         (setq thought t))
+       ((omnigent-conversation--tool-session-message-target item)
+        (cl-pushnew
+         (omnigent-conversation--tool-session-message-target item)
+         sessions
+         :test #'equal))
        ((omnigent-conversation--tool-shell-p item)
         (cl-incf commands))
        ((member (alist-get 'name item) '("Read" "read"))
@@ -2820,7 +2867,8 @@ GROUPED displays reasoning text directly in its parent fold."
              `((,commands "Ran %d command")
                (,reads "Read %d file")
                (,edits "Made %d edit")
-               (,other "Called %d tool"))))))
+               (,other "Called %d tool")
+               (,(length sessions) "Messaged %d session"))))))
       (when thought
         (setcar tools (downcase (car tools)))
         (push "Thought" tools))
@@ -2863,6 +2911,58 @@ GROUPED displays reasoning text directly in its parent fold."
              text)
         (cons
          (match-string 1 text) (substring text (match-end 0)))))))
+
+(defvar-local omnigent-conversation--peer-titles nil
+  "Hash table of peer session IDs to fetched titles, or `pending' or `failed'.")
+
+(defun omnigent-conversation--peer-title-received
+    (buffer sender status body)
+  "Store SENDER's title from STATUS and BODY in BUFFER and render again."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((title
+             (and (omnigent-transport-success-p status)
+                  (listp body)
+                  (alist-get 'title body))))
+        (puthash
+         sender
+         (if (and (stringp title) (not (string-blank-p title)))
+             title
+           'failed)
+         omnigent-conversation--peer-titles)
+        (when (stringp title)
+          (omnigent-conversation--transcript-render))))))
+
+(defun omnigent-conversation--peer-title (sender)
+  "Return a display name for peer session SENDER.
+Use the visible session row or a fetched title.  When neither is known,
+fetch the session once and return SENDER until the title arrives."
+  (unless omnigent-conversation--peer-titles
+    (setq omnigent-conversation--peer-titles
+          (make-hash-table :test 'equal)))
+  (let* ((row
+          (cl-find
+           sender
+           (omnigent-sessions-visible)
+           :key (lambda (row) (alist-get 'id row))
+           :test #'equal))
+         (visible (alist-get 'title row))
+         (cached (gethash sender omnigent-conversation--peer-titles))
+         (title
+          (cond
+           ((and (stringp visible) (not (string-blank-p visible)))
+            visible)
+           ((stringp cached)
+            cached))))
+    (unless (or title row cached)
+      (puthash sender 'pending omnigent-conversation--peer-titles)
+      (omnigent-transport-get-session
+       sender
+       (apply-partially #'omnigent-conversation--peer-title-received
+                        (current-buffer) sender)))
+    (if title
+        (replace-regexp-in-string "[\r\n]+" " " title)
+      sender)))
 
 (defun omnigent-conversation--transcript-render ()
   "Refresh only transcript text, preserving composer, forms, folds and reading."
@@ -2981,24 +3081,15 @@ GROUPED displays reasoning text directly in its parent fold."
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
                (peer (omnigent-conversation--peer-message item))
+               (peer-title
+                (when peer
+                  (omnigent-conversation--peer-title (car peer))))
                (peer-heading
                 (when peer
-                  (let* ((sender (car peer))
-                         (session
-                          (cl-find
-                           sender
-                           (omnigent-sessions-visible)
-                           :key
-                           (lambda (row) (alist-get 'id row))
-                           :test #'equal))
-                         (title (alist-get 'title session)))
-                    (concat
-                     "Received 1 message from "
-                     (if (and (stringp title)
-                              (not (string-blank-p title)))
-                         (replace-regexp-in-string
-                          "[\r\n]+" " " title)
-                       sender)))))
+                  (concat
+                   "From "
+                   (omnigent-conversation--session-link
+                    (car peer) peer-title))))
                (group (gethash id activity-groups))
                (parent (gethash id activity-parents))
                (fold-key (or parent id))
@@ -3069,6 +3160,12 @@ GROUPED displays reasoning text directly in its parent fold."
                 (let ((body
                        (omnigent-conversation--user-display-text
                         (cdr peer))))
+                  (insert
+                   (propertize "Peer Agent:\n"
+                               'face
+                               'omnigent-conversation-prompt
+                               'font-lock-face
+                               'omnigent-conversation-prompt))
                   (if (eq
                        omnigent-conversation-peer-message-display
                        'show)

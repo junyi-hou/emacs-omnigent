@@ -1516,7 +1516,9 @@
     (let ((omnigent-conversation-peer-message-display 'collapse))
       (cl-letf (((symbol-function 'omnigent-sessions-visible)
                  (lambda ()
-                   '(((id . "reviewer") (title . "Reviewer"))))))
+                   '(((id . "reviewer") (title . "Reviewer")))))
+                ((symbol-function 'omnigent-transport-get-session)
+                 #'ignore))
         (omnigent-conversation--put-item
          '((id . "snapshot-peer")
            (type . "message")
@@ -1543,26 +1545,94 @@
                 "[Message from session builder]\nStream report")))))))
         (omnigent-conversation--transcript-render)
         (goto-char (point-min))
-        (should (looking-at "▶ Received 1 message from Reviewer"))
+        (should (looking-at "Peer Agent:\n▶ From @Reviewer"))
+        (forward-line)
         (omnigent-conversation-fold-at-point t)
         (goto-char (point-min))
-        (should (looking-at "▼ Received 1 message from Reviewer"))
+        (should (looking-at "Peer Agent:\n▼ From @Reviewer"))
         (search-forward "Snapshot report")
         (should-not (invisible-p (match-beginning 0)))
-        (search-forward "▶ Received 1 message from builder")
+        (search-forward "Peer Agent:\n▶ From @builder")
         (search-forward "Stream report")
         (should (invisible-p (match-beginning 0)))
         (setq omnigent-conversation-peer-message-display 'show)
         (omnigent-conversation--transcript-render)
         (goto-char (point-min))
-        (should (looking-at "Received 1 message from Reviewer"))
+        (should (looking-at "Peer Agent:\nFrom @Reviewer"))
         (search-forward "Stream report")
         (should-not (invisible-p (match-beginning 0)))
         (setq omnigent-conversation-peer-message-display 'hide)
         (omnigent-conversation--transcript-render)
         (goto-char (point-min))
-        (should-not (search-forward "Received 1 message" nil t))
+        (should-not (search-forward "Peer Agent:" nil t))
+        (should-not (search-forward "From @" nil t))
         (should-not (search-forward "Stream report" nil t))))))
+
+(ert-deftest omnigent-conversation-peer-title-fetches-unlisted-sender
+    ()
+  "Fetch an unlisted sender's title once and show it after rendering again."
+  (omnigent-conversation-test--buffer
+    (let ((omnigent-conversation-peer-message-display 'show)
+          (requests 0)
+          callback)
+      (cl-letf (((symbol-function 'omnigent-sessions-visible)
+                 #'ignore)
+                ((symbol-function 'omnigent-transport-get-session)
+                 (lambda (id cb)
+                   (should (equal id "shared"))
+                   (setq
+                    requests (1+ requests)
+                    callback cb))))
+        (omnigent-conversation--put-item
+         '((id . "peer")
+           (type . "message")
+           (data
+            .
+            ((role . "user")
+             (content . "[Message from session shared]\nHello")))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "Peer Agent:\nFrom @shared"))
+        (omnigent-conversation--transcript-render)
+        (should (= requests 1))
+        (funcall callback
+                 200
+                 '((id . "shared") (title . "Shared reviewer")))
+        (goto-char (point-min))
+        (should (looking-at "Peer Agent:\nFrom @Shared reviewer"))
+        (should (= requests 1))))))
+
+(ert-deftest omnigent-conversation-session-message-tool-heading ()
+  "Title a session message tool call with a link to its destination."
+  (omnigent-conversation-test--buffer
+    (let (opened)
+      (cl-letf (((symbol-function 'omnigent-sessions-visible)
+                 (lambda ()
+                   '(((id . "conv_reviewer") (title . "Reviewer")))))
+                ((symbol-function 'omnigent-transport-get-session)
+                 #'ignore)
+                ((symbol-function 'omnigent-conversation-open)
+                 (lambda (id title) (setq opened (list id title)))))
+        (omnigent-conversation--event
+         "response.output_item.done"
+         '((item
+            .
+            ((id . "out")
+             (type . "function_call")
+             (call_id . "c1")
+             (name . "mcp__omnigent__sys_session_message")
+             (arguments
+              .
+              "{\"session_id\":\"conv_reviewer\",\"message\":\"Rebased\"}")))))
+        (omnigent-conversation--transcript-render)
+        (goto-char (point-min))
+        (should (looking-at "▶ Messaged 1 session"))
+        (search-forward "Message @Reviewer")
+        (should-not (search-forward "sys_session_message" nil t))
+        (goto-char (point-min))
+        (search-forward "@Reviewer")
+        (push-button (match-beginning 0))
+        (should (equal opened '("conv_reviewer" "Reviewer")))))))
 
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
