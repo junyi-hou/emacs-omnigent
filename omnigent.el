@@ -6502,19 +6502,38 @@ compare a selected commit to the PR head."
   (omnigent-diff--pull-request commit))
 
 (defun omnigent-diff-add-comment (&optional begin end)
-  "Edit a comment on selected lines from BEGIN to END, or save the draft."
+  "Comment on lines from BEGIN to END, or save the draft.
+Append workspace comments directly to the session chat draft."
   (interactive (unless omnigent-diff--editor
                  (list (region-beginning) (region-end))))
   (if omnigent-diff--editor
       (omnigent-diff--submit-comment)
     (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))
                  (source (current-buffer)))
-      (omnigent-diff--review-supported
-       (lambda ()
-         (when (buffer-live-p source)
-           (with-current-buffer source
-             (unless omnigent-diff--editor
-               (omnigent-diff--edit-comment file anchor)))))))))
+      (if omnigent-diff--workspace-p
+          (let* ((label
+                  (omnigent-diff--label
+                   `((path . ,file) (anchor_metadata . ,anchor))))
+                 (body
+                  (string-trim
+                   (read-string (format "Comment on %s: " label)))))
+            (when (string-empty-p body)
+              (user-error "The comment is empty"))
+            (with-current-buffer (omnigent-conversation-open
+                                  omnigent--workspace-id)
+              (goto-char
+               (or (car (omnigent--attachment-bounds)) (point-max)))
+              (unless (or (bolp)
+                          (= (point)
+                             omnigent-conversation--prompt-start))
+                (insert "\n"))
+              (insert label ": " body "\n")))
+        (omnigent-diff--review-supported
+         (lambda ()
+           (when (buffer-live-p source)
+             (with-current-buffer source
+               (unless omnigent-diff--editor
+                 (omnigent-diff--edit-comment file anchor))))))))))
 
 (defun omnigent-diff-edit-comment ()
   "Edit the saved PR review comment at point."
