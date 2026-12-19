@@ -336,19 +336,17 @@
                                              (point-max))))))))
 
 (defun omnigent-diff--open-draft (editor)
-  "Display EDITOR in a focused child frame."
+  "Open a text buffer for EDITOR."
   (omnigent-diff--clear-preview)
-  (let ((draft (generate-new-buffer " *Omnigent review draft*"))
+  (let ((draft (generate-new-buffer "*Omnigent review draft*"))
         (source (current-buffer)))
     (overlay-put editor 'draft draft)
     (overlay-put editor 'face '(:underline t))
     (with-current-buffer draft
-      (use-local-map
-       (let ((map (make-sparse-keymap)))
-         (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
-         (define-key
-          map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
-         map))
+      (text-mode)
+      (use-local-map (copy-keymap (current-local-map)))
+      (local-set-key (kbd "C-c C-c") #'omnigent-diff-add-comment)
+      (local-set-key (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
       (setq-local header-line-format
                   (substitute-command-keys
                    (concat
@@ -362,25 +360,13 @@
                       (delete-overlay editor)
                       (setq omnigent-diff--editor nil))))
                 nil t))
-    (select-frame-set-input-focus
-     (posframe-show
-      draft
-      :position (point)
-      :accept-focus t
-      :width 72
-      :height 8
-      :border-width 1
-      :border-color
-      (face-foreground 'default nil t)
-      :poshandler #'omnigent-diff--preview-position))))
+    (pop-to-buffer draft)))
 
 (defun omnigent-diff--edit-comment (file anchor)
   "Open a draft on FILE at ANCHOR."
   (when-let* ((side (alist-get 'side anchor))
               (line (alist-get 'line anchor))
               (pos (omnigent-diff--line-position file side line)))
-    (unless (omnigent-diff--preview-available-p)
-      (user-error "Review comments require a posframe"))
     (goto-char pos)
     (end-of-line)
     (deactivate-mark)
@@ -396,15 +382,12 @@
     (omnigent-diff--open-draft omnigent-diff--editor)))
 
 (defun omnigent-diff--close-editor ()
-  "Close the draft posframe and remove the source highlight."
-  (let* ((editor omnigent-diff--editor)
-         (source (overlay-buffer editor)))
-    (with-current-buffer source
-      (delete-overlay editor)
-      (setq omnigent-diff--editor nil)
-      (when-let* ((window (get-buffer-window source t)))
-        (select-frame-set-input-focus (window-frame window)))
-      (posframe-delete (overlay-get editor 'draft)))))
+  "Close the draft buffer and let its kill hook remove the highlight."
+  (let ((draft (overlay-get omnigent-diff--editor 'draft)))
+    (when-let* ((window (get-buffer-window draft t)))
+      (quit-window t window))
+    (when (buffer-live-p draft)
+      (kill-buffer draft))))
 
 (defun omnigent-diff--comment-at-point ()
   "Return the saved comment overlay at point, prompting for overlaps."
@@ -558,7 +541,7 @@
     (posframe-hide omnigent-diff--popup)))
 
 (defun omnigent-diff--delete-preview ()
-  "Release the posframes when closing this diff."
+  "Close the draft and preview when closing this diff."
   (when omnigent-diff--editor
     (omnigent-diff--close-editor))
   (when (buffer-live-p omnigent-diff--popup)
