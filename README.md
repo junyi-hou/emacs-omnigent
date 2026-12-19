@@ -20,6 +20,9 @@ Features outside these workflows are unsupported. Examples include sharing
 sessions with other users, managing a separate inbox, and controlling a
 remote browser or terminal.
 
+Pull request features support GitHub only. Other code hosts, such as GitLab,
+are unsupported for now.
+
 ## Features
 
 ### Sessions and Projects
