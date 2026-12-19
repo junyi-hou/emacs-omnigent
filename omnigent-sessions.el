@@ -2689,6 +2689,24 @@ The caller must obtain confirmation first."
 (defvar omnigent-session--pull-requests (make-hash-table :test 'equal)
   "Linked pull requests by session ID.")
 
+(defun omnigent-session--descendant-has-pr-p (id url)
+  "Return non-nil if a descendant of session ID links to URL."
+  (seq-some
+   (lambda (child)
+     (let ((child-id (alist-get 'id child)))
+       (or (seq-some
+            (lambda (pr) (equal url (alist-get 'url pr)))
+            (gethash child-id omnigent-session--pull-requests))
+           (omnigent-session--descendant-has-pr-p child-id url))))
+   (omnigent-session--display-children id)))
+
+(defun omnigent-session--display-pull-requests (id)
+  "Return pull requests for session ID that no descendant links to."
+  (seq-remove
+   (lambda (pr)
+     (omnigent-session--descendant-has-pr-p id (alist-get 'url pr)))
+   (gethash id omnigent-session--pull-requests)))
+
 (defun omnigent-session--session-branch-p (id)
   "Return non-nil when ID has displayed descendants or linked PRs."
   (or (omnigent-session--display-children id)
@@ -2837,7 +2855,7 @@ Use FACE for the full button label."
          'omnigent-session-dot)
        face))
     (unless folded
-      (dolist (pr (gethash id omnigent-session--pull-requests))
+      (dolist (pr (omnigent-session--display-pull-requests id))
         (let* ((state (downcase (or (alist-get 'state pr) "")))
                (status
                 (cond

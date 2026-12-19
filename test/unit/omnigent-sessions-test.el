@@ -2,6 +2,26 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-session-display-pull-requests ()
+  "Show shared PRs under descendants and keep unrelated links."
+  (let ((omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--side-chats (make-hash-table :test 'equal))
+        (omnigent-session--family-members nil)
+        (omnigent-session--pull-requests (make-hash-table :test 'equal))
+        (shared '((url . "a/pull/1") (number . 1)))
+        (other '((url . "b/pull/1") (number . 1))))
+    (puthash "parent" '(((id . "child"))) omnigent-sessions--children)
+    (puthash "child" '(((id . "chat"))) omnigent-sessions--side-chats)
+    (puthash "parent" (list shared other) omnigent-session--pull-requests)
+    (puthash "chat" (list (cons '(state . "open") shared))
+             omnigent-session--pull-requests)
+    (should (equal (omnigent-session--display-pull-requests "parent")
+                   (list other)))
+    (should (omnigent-session--display-pull-requests "chat"))
+    (remhash "chat" omnigent-session--pull-requests)
+    (should (equal (omnigent-session--display-pull-requests "parent")
+                   (list shared other)))))
+
 (ert-deftest omnigent-session-create-project-repository ()
   "Link a GitHub CLI repository or URL, and skip lookup with a prefix."
   (let ((default-directory "/ssh:remote:/repo/")
