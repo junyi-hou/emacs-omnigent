@@ -2485,7 +2485,16 @@ ls -la
   "Start quote edits in Evil insert state."
   (require 'evil)
   (require 'omnigent-evil)
-  (should (eq (evil-initial-state 'omnigent-quote-edit-mode) 'insert)))
+  (should (eq (evil-initial-state 'omnigent-quote-edit-mode) 'insert))
+  (dolist (binding
+           '(("C-e" . omnigent-quote-edit-scroll-line-up)
+             ("C-y" . omnigent-quote-edit-scroll-line-down)
+             ("C-d" . omnigent-quote-edit-scroll-half-up)))
+    (should
+     (eq (lookup-key
+          (evil-get-auxiliary-keymap omnigent-quote-edit-mode-map 'normal)
+          (kbd (car binding)))
+         (cdr binding)))))
 
 (ert-deftest
     omnigent-conversation-composer-continuation-indentation-is-display-only

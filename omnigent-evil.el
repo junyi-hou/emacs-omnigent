@@ -37,8 +37,16 @@
 (evil-define-key* 'normal omnigent-quote-edit-mode-map
   (kbd "C-f") #'omnigent-quote-edit-scroll-up
   (kbd "C-b") #'omnigent-quote-edit-scroll-down
+  (kbd "C-e") #'omnigent-quote-edit-scroll-line-up
+  (kbd "C-y") #'omnigent-quote-edit-scroll-line-down
+  (kbd "C-d") #'omnigent-quote-edit-scroll-half-up
   "ZZ" #'omnigent-quote-edit-commit
   "ZQ" #'omnigent-quote-edit-discard)
+
+(defvar evil-want-C-u-scroll)
+(when evil-want-C-u-scroll
+  (evil-define-key* 'normal omnigent-quote-edit-mode-map
+    (kbd "C-u") #'omnigent-quote-edit-scroll-half-down))
 
 (provide 'omnigent-evil)
 ;;; omnigent-evil.el ends here

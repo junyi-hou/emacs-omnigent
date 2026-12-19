@@ -4343,6 +4343,28 @@ and display it.  While that buffer exists, later quotes go to it too."
   (interactive)
   (omnigent--quote-edit-scroll #'scroll-down-command))
 
+(defun omnigent-quote-edit-scroll-line-up ()
+  "Scroll the conversation of this quote edit forward one line."
+  (interactive)
+  (omnigent--quote-edit-scroll #'scroll-up-line))
+
+(defun omnigent-quote-edit-scroll-line-down ()
+  "Scroll the conversation of this quote edit back one line."
+  (interactive)
+  (omnigent--quote-edit-scroll #'scroll-down-line))
+
+(defun omnigent-quote-edit-scroll-half-up ()
+  "Scroll the conversation of this quote edit forward half a screen."
+  (interactive)
+  (omnigent--quote-edit-scroll
+   (lambda () (scroll-up (max 1 (/ (window-body-height) 2))))))
+
+(defun omnigent-quote-edit-scroll-half-down ()
+  "Scroll the conversation of this quote edit back half a screen."
+  (interactive)
+  (omnigent--quote-edit-scroll
+   (lambda () (scroll-down (max 1 (/ (window-body-height) 2))))))
+
 (defun omnigent-quote-edit-discard ()
   "Discard the edit buffer and its quotes."
   (interactive)
