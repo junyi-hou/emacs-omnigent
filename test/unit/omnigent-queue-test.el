@@ -16,7 +16,8 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
      (let ((posted nil)
            (callbacks nil)
            (omnigent-conversation-default-delivery 'steer))
-       (cl-letf (((symbol-function 'omnigent-transport-post-session-event)
+       (cl-letf (((symbol-function
+                   'omnigent-transport-post-session-event)
                   (lambda (_id data cb)
                     (setq posted
                           (append
@@ -27,7 +28,8 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
                               "text"
                               (aref
                                (cdr
-                                (assoc "content" (cdr (assoc "data" data))))
+                                (assoc
+                                 "content" (cdr (assoc "data" data))))
                                0))))))
                     (setq callbacks (append callbacks (list cb)))))
                  ((symbol-function 'run-at-time)
@@ -42,8 +44,9 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
 
 (defun omnigent-queue-test--texts ()
   "Return the texts of the queued messages."
-  (mapcar (lambda (entry) (alist-get 'text entry))
-          omnigent-conversation--queue))
+  (mapcar
+   (lambda (entry) (alist-get 'text entry))
+   omnigent-conversation--queue))
 
 (ert-deftest omnigent-queue-delivery-mode-and-prefix ()
   "Steer by default during a turn, and queue with a prefix argument."
@@ -54,9 +57,10 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
     (omnigent-queue-test--send "later" t)
     (should (equal posted '("now")))
     (should (equal (omnigent-queue-test--texts) '("later")))
-    (should (string-empty-p
-             (buffer-substring-no-properties
-              omnigent-conversation--prompt-start (point-max))))))
+    (should
+     (string-empty-p
+      (buffer-substring-no-properties
+       omnigent-conversation--prompt-start (point-max))))))
 
 (ert-deftest omnigent-queue-default-queue-inverts ()
   "With queue as the default, a prefix argument steers instead."
@@ -96,14 +100,20 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
     (omnigent-queue-test--send "a" t)
     (omnigent-queue-test--send "b" t)
     (omnigent-queue-test--send "c" t)
-    (setf (alist-get 'state (nth 1 omnigent-conversation--queue)) 'editing)
-    (should-not (omnigent-conversation--queue-held
-                 (nth 0 omnigent-conversation--queue)))
-    (should (omnigent-conversation--queue-held
-             (nth 2 omnigent-conversation--queue)))
-    (should (equal (mapcar #'omnigent-conversation--queue-label
-                           omnigent-conversation--queue)
-                   '("queued" "editing" "held")))
+    (setf (alist-get 'state (nth 1 omnigent-conversation--queue))
+          'editing)
+    (should-not
+     (omnigent-conversation--queue-held
+      (nth 0 omnigent-conversation--queue)))
+    (should
+     (omnigent-conversation--queue-held
+      (nth 2 omnigent-conversation--queue)))
+    (should
+     (equal
+      (mapcar
+       #'omnigent-conversation--queue-label
+       omnigent-conversation--queue)
+      '("queued" "editing" "held")))
     (setq omnigent-conversation--status "idle")
     (omnigent--conversation-queue-drain)
     (should (equal posted '("a")))
@@ -118,9 +128,11 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
     (omnigent-queue-test--send "a" t)
     (omnigent-conversation--event "session.interrupted" nil)
     (should omnigent-conversation--queue-paused)
-    (should (equal (omnigent-conversation--queue-label
-                    (car omnigent-conversation--queue))
-                   "paused"))
+    (should
+     (equal
+      (omnigent-conversation--queue-label
+       (car omnigent-conversation--queue))
+      "paused"))
     (setq omnigent-conversation--status "idle")
     (omnigent--conversation-queue-drain)
     (should-not posted)
@@ -151,27 +163,33 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
     (funcall (car callbacks) 400 nil)
     (should (equal (omnigent-queue-test--texts) '("a")))
     (should omnigent-conversation--queue-paused)
-    (should (equal (buffer-substring-no-properties
-                    omnigent-conversation--prompt-start (point-max))
-                   "a draft"))))
+    (should
+     (equal
+      (buffer-substring-no-properties
+       omnigent-conversation--prompt-start (point-max))
+      "a draft"))))
 
 (ert-deftest omnigent-queue-edit-commit-keeps-place ()
   "Saving an edit replaces the prompt text and keeps attachments and order."
   (omnigent-queue-test--with-session
     (setq omnigent-conversation--queue
-          (list (list (cons 'state 'editing)
-                      (cons 'text "old\n[file]")
-                      (cons 'paths '("f"))
-                      (cons 'prompt "old"))
-                (list (cons 'state 'queued) (cons 'text "z"))))
+          (list
+           (list
+            (cons 'state 'editing)
+            (cons 'text "old\n[file]")
+            (cons 'paths '("f"))
+            (cons 'prompt "old"))
+           (list (cons 'state 'queued) (cons 'text "z"))))
     (let ((source (current-buffer))
           (entry (car omnigent-conversation--queue)))
       (with-temp-buffer
         (insert "new")
-        (setq omnigent-queue-edit--source source
-              omnigent-queue-edit--entry entry)
+        (setq
+         omnigent-queue-edit--source source
+         omnigent-queue-edit--entry entry)
         (omnigent-queue-edit-commit))
-      (should (equal (omnigent-queue-test--texts) '("new\n[file]" "z")))
+      (should
+       (equal (omnigent-queue-test--texts) '("new\n[file]" "z")))
       (should (equal (alist-get 'prompt entry) "new"))
       (should (eq (alist-get 'state entry) 'queued)))))
 
@@ -180,7 +198,8 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
   (omnigent-queue-test--with-session
     (omnigent-queue-test--send "a" t)
     (let ((entry (car omnigent-conversation--queue)))
-      (insert (propertize "x" 'omnigent-conversation-queue-entry entry))
+      (insert
+       (propertize "x" 'omnigent-conversation-queue-entry entry))
       (backward-char)
       (omnigent-conversation-queue-delete)
       (should-not omnigent-conversation--queue))))

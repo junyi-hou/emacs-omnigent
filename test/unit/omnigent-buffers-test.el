@@ -313,16 +313,20 @@
     (puthash "a" 'unread omnigent-session--last-visits)
     (should (omnigent-session--updated-since-visit-p row))))
 
-(ert-deftest omnigent-session-toggle-unread-from-row-and-conversation ()
+(ert-deftest omnigent-session-toggle-unread-from-row-and-conversation
+    ()
   "Toggle the row marker and keep a manual mark until the next visit."
   (let* ((session '((id . "a") (title . "Example") (updated_at . 2)))
          (omnigent-sessions (list session))
          (omnigent-session--visiting "a")
-         (omnigent-session--last-visits (make-hash-table :test 'equal)))
+         (omnigent-session--last-visits
+          (make-hash-table :test 'equal)))
     (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
               ((symbol-function 'omnigent-session--fringe-p) #'ignore)
-              ((symbol-function 'omnigent--session-age) (lambda (_) "1m"))
-              ((symbol-function 'frame-visible-p) (lambda (&optional _) t))
+              ((symbol-function 'omnigent--session-age)
+               (lambda (_) "1m"))
+              ((symbol-function 'frame-visible-p)
+               (lambda (&optional _) t))
               ((symbol-function 'current-time) (lambda () 3)))
       (save-window-excursion
         (with-temp-buffer
@@ -339,12 +343,15 @@
             (should (eq (get-text-property (point) 'face) 'success))
             (should (search-forward "• 1m" nil t))
             (call-interactively #'omnigent-session-toggle-unread)
-            (should-not (omnigent-session--updated-since-visit-p session))
+            (should-not
+             (omnigent-session--updated-since-visit-p session))
             (call-interactively #'omnigent-session-toggle-unread)
-            (should (omnigent-session--updated-since-visit-p session)))
+            (should
+             (omnigent-session--updated-since-visit-p session)))
           (set-window-buffer (selected-window) (current-buffer))
           (omnigent--selection)
-          (should-not (omnigent-session--updated-since-visit-p session)))))))
+          (should-not
+           (omnigent-session--updated-since-visit-p session)))))))
 
 (ert-deftest omnigent-session-render-truncates-title-to-window-width
     ()
@@ -2353,8 +2360,7 @@ ls -la
    '((items
       .
       [((id . "reply")
-        (type . "message")
-        (role . "assistant")
+        (type . "message") (role . "assistant")
         (content . "Selected text"))])
      (pending_inputs . []) (pending_elicitations . []))))
 
@@ -2368,7 +2374,9 @@ ls -la
     (cl-letf (((symbol-function 'pop-to-buffer) #'ignore))
       (call-interactively #'omnigent-conversation-quote-response))))
 
-(ert-deftest omnigent-conversation-quote-response-prefix-uses-edit-buffer ()
+(ert-deftest
+    omnigent-conversation-quote-response-prefix-uses-edit-buffer
+    ()
   "Open an edit buffer with a prefix and keep appending to it afterwards."
   (omnigent-conversation-test--buffer
     (omnigent-conversation-test--quote-snapshot)
@@ -2377,13 +2385,16 @@ ls -la
     (let ((edit omnigent-conversation--quote-edit-buffer))
       (should (buffer-live-p edit))
       (should
-       (equal (buffer-local-value 'major-mode edit)
-              'omnigent-quote-edit-mode))
+       (equal
+        (buffer-local-value 'major-mode edit)
+        'omnigent-quote-edit-mode))
       (omnigent-conversation-test--quote)
       (should (eq edit omnigent-conversation--quote-edit-buffer))
       (should
-       (equal (with-current-buffer edit (buffer-string))
-              "> Selected text\n\n> Selected text"))
+       (equal
+        (with-current-buffer edit
+          (buffer-string))
+        "> Selected text\n\n> Selected text"))
       (should
        (equal
         (buffer-substring-no-properties
@@ -2427,7 +2438,8 @@ ls -la
         (omnigent-conversation-test--quote-snapshot)
         (omnigent-conversation-test--quote '(4))
         (let ((edit omnigent-conversation--quote-edit-buffer))
-          (cl-letf (((symbol-function 'omnigent-conversation-side-chat)
+          (cl-letf (((symbol-function
+                      'omnigent-conversation-side-chat)
                      (lambda (result) (setq callback result)))
                     ((symbol-function 'quit-window) #'ignore)
                     ((symbol-function 'omnigent--conversation-message)
@@ -3384,22 +3396,45 @@ ls -la
               (((symbol-function 'omnigent-transport--request)
                 (lambda (id method path callback &optional _)
                   (should (equal (list id method) '("items" "GET")))
-                  (let ((query (concat "?pr_url=" (url-hexify-string url))))
+                  (let ((query
+                         (concat "?pr_url=" (url-hexify-string url))))
                     (cond
-                     ((equal path (concat "/v1/sessions/items/resources/github" query))
-                      (funcall callback 200 '((pr (base_sha . "base") (head_sha . "head")))))
+                     ((equal
+                       path
+                       (concat
+                        "/v1/sessions/items/resources/github" query))
+                      (funcall callback
+                               200
+                               '((pr
+                                  (base_sha . "base")
+                                  (head_sha . "head")))))
                      (t
                       (should
-                       (equal path (concat "/v1/sessions/items/resources/github/diff"
-                                           query "&base_sha=base&head_sha=head")))
-                      (funcall callback 200 '((patch . "PR patch")
-                                              (base_sha . "base") (head_sha . "head"))))))))
+                       (equal
+                        path
+                        (concat
+                         "/v1/sessions/items/resources/github/diff"
+                         query
+                         "&base_sha=base&head_sha=head")))
+                      (funcall callback
+                               200
+                               '((patch . "PR patch")
+                                 (base_sha . "base")
+                                 (head_sha . "head"))))))))
                ((symbol-function 'omnigent--diff-result)
                 (lambda (id target status patch revision)
-                  (setq displayed (list id target status patch revision)))))
+                  (setq displayed
+                        (list id target status patch revision)))))
             (call-interactively (key-binding (kbd "d")))
             (should
-             (equal displayed (list "items" url 200 "PR patch" (list url "base" "head"))))))
+             (equal
+              displayed
+              (list
+               "items"
+               url
+               200
+               "PR patch"
+               (list url "base" "head"))))))
       (kill-buffer "*omnigent-sessions*"))))
 
 (ert-deftest omnigent-removal-freezes-draft-and-rejects-late-prs ()
@@ -4620,7 +4655,8 @@ ls -la
       (search-forward "code")
       (should (get-text-property (1- (point)) 'face)))))
 
-(ert-deftest omnigent-session-renders-family-subagents-and-side-chats ()
+(ert-deftest omnigent-session-renders-family-subagents-and-side-chats
+    ()
   "Group family siblings, subagents, and saved side chats in the same tree."
   (let ((omnigent-sessions
          '(((id . "sibling")
@@ -4665,7 +4701,9 @@ ls -la
            (string-match-p "^        Subagent" (buffer-string)))
           (should
            (string-match-p "^        Side chat" (buffer-string)))
-          (should (alist-get 'omnigent-side-chat (omnigent-sessions-row "side")))
+          (should
+           (alist-get
+            'omnigent-side-chat (omnigent-sessions-row "side")))
           (should-not (omnigent-sessions-children "root"))
           (should
            (equal

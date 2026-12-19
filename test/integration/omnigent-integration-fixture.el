@@ -145,8 +145,10 @@ and explicitly configured test values are inherited from the parent."
                 (process-live-p process))
       (condition-case nil
           (let ((response
-                 (url-retrieve-synchronously
-                  (concat url (or endpoint "/health")) t t 1)))
+                 (url-retrieve-synchronously (concat
+                                              url
+                                              (or endpoint "/health"))
+                                             t t 1)))
             (when response
               (with-current-buffer response
                 (setq ready
@@ -158,14 +160,17 @@ and explicitly configured test values are inherited from the parent."
       (unless ready
         (sleep-for 0.1)))
     (unless ready
-      (error "Service did not become healthy: %s"
-             (omnigent-integration--log-text log)))))
+      (error
+       "Service did not become healthy: %s"
+       (omnigent-integration--log-text log)))))
 
 (defun omnigent-integration--get-json (path)
   "Read a JSON object from PATH on the test server."
   (let ((response
          (url-retrieve-synchronously
-          (concat omnigent-server-url path) t t
+          (concat omnigent-server-url path)
+          t
+          t
           (if omnigent-integration--deadline
               (max 0 (- omnigent-integration--deadline (float-time)))
             omnigent-integration--timeout))))
@@ -197,7 +202,8 @@ TIMEOUT defaults to `omnigent-integration--timeout'."
          (url-request-data (json-encode data))
          (buffer
           (url-retrieve-synchronously
-           url t t omnigent-integration--timeout)))
+           url
+           t t omnigent-integration--timeout)))
     (unless buffer
       (error "No response from %s" url))
     (with-current-buffer buffer
@@ -346,8 +352,8 @@ an `unwind-protect' cleanup clause."
     (unless repo
       (error "Set OMNIGENT_REPO to an official Omnigent checkout"))
     (unless (file-exists-p mock-script)
-      (error "Official Omnigent mock server not found: %s"
-             mock-script))
+      (error
+       "Official Omnigent mock server not found: %s" mock-script))
     (unless omnigent
       (error
        "The omnigent executable is required for integration tests"))
@@ -555,7 +561,8 @@ an `unwind-protect' cleanup clause."
         (goto-char (point-min))
         (when-let* ((match
                      (text-property-search-forward
-                      'omnigent-session-id id t)))
+                      'omnigent-session-id
+                      id t)))
           (prop-match-beginning match))))))
 
 (defun omnigent-integration--open-session-row (id)
@@ -690,8 +697,9 @@ Return the output buffer.  Its exit status is in
                             (< (float-time) deadline))
                   (accept-process-output process 0.1)))
               (when (process-live-p process)
-                (error "Harness timed out after %s seconds"
-                       omnigent-integration--harness-timeout))
+                (error
+                 "Harness timed out after %s seconds"
+                 omnigent-integration--harness-timeout))
               (with-current-buffer buffer
                 (setq-local omnigent-integration-exit-status
                             (process-exit-status process)))

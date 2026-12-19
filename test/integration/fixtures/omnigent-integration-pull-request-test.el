@@ -79,7 +79,8 @@
       (goto-char (point-min))
       (when-let* ((match
                    (text-property-search-forward
-                    'omnigent-session-resource resource t)))
+                    'omnigent-session-resource
+                    resource t)))
         (prop-match-beginning match)))))
 
 (defun omnigent-integration--expand-pr-branch (id number)

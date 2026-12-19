@@ -29,22 +29,27 @@ Check that MIRROR also receives and clears the request, if supplied."
                (json-encode
                 `((elicitation_id . ,request-id)
                   (params . ,params)))))
-          (url-retrieve
-           (concat
-            omnigent-server-url
-            path
-            "/hooks/antigravity-elicitation-request")
-           (lambda (status)
-             (unwind-protect
-                 (setq result
-                       (if (or (plist-get status :error)
-                               (not
-                                (eq url-http-response-status 200)))
-                           (list status url-http-response-status)
-                         (goto-char url-http-end-of-headers)
-                         (json-parse-buffer :object-type 'alist)))
-               (kill-buffer (current-buffer))))
-           nil t t))))
+          (url-retrieve (concat
+                         omnigent-server-url
+                         path
+                         "/hooks/antigravity-elicitation-request")
+                        (lambda (status)
+                          (unwind-protect
+                              (setq result
+                                    (if (or (plist-get status :error)
+                                            (not
+                                             (eq
+                                              url-http-response-status
+                                              200)))
+                                        (list
+                                         status
+                                         url-http-response-status)
+                                      (goto-char
+                                       url-http-end-of-headers)
+                                      (json-parse-buffer
+                                       :object-type 'alist)))
+                            (kill-buffer (current-buffer))))
+                        nil t t))))
     (unwind-protect
         (progn
           (dolist (buffer (delq nil (list (current-buffer) mirror)))

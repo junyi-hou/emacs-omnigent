@@ -190,7 +190,8 @@
               (omnigent-integration--session-row-face id)
               'omnigent-session-idle)
              (not (omnigent-integration--session-row-spinner id))))))
-    (should-not (omnigent-integration--message-position "[steering] >"))
+    (should-not
+     (omnigent-integration--message-position "[steering] >"))
     (omnigent-integration--check-messaging-history history)
     (should
      (= (how-many "before the last part of this reply arrives"

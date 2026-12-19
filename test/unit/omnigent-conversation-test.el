@@ -1852,8 +1852,7 @@
           (should-not (omnigent-conversation--retry-p))
           (setq
            visibility t
-           omnigent-sessions-updates
-           (omnigent-transport--make-session-updates))
+           omnigent-sessions-updates (omnigent-transport--make-session-updates))
           (should-not (omnigent-conversation--retry-p))
           (setf (omnigent-session-updates-connected
                  omnigent-sessions-updates)
@@ -1870,49 +1869,51 @@
       (setq
        omnigent-conversation-session-id "retry"
        omnigent-conversation--status "running"
-       omnigent-conversation--stream
-       (omnigent-transport--make-stream)
-       omnigent-sessions--buffers
-       (list (cons "retry" (current-buffer))))
+       omnigent-conversation--stream (omnigent-transport--make-stream)
+       omnigent-sessions--buffers (list (cons "retry" (current-buffer))))
       (cl-letf (((symbol-function 'run-at-time)
                  (lambda (_delay _repeat callback &rest _) callback))
                 ((symbol-function 'omnigent--conversation-connect)
                  (lambda () (setq connected t))))
-        (ert-info ("Wait while the server is unreachable")
-          (omnigent-conversation--invalidate 503 nil)
-          (should omnigent-conversation--invalid)
-          (should-not omnigent-conversation--retry-timer)
-          (omnigent--recover-conversations)
-          (should-not connected))
-        (ert-info ("Retry when the WebSocket opens")
-          (setf (omnigent-session-updates-connected
-                 omnigent-sessions-updates)
-                t)
-          (omnigent--recover-conversations)
-          (should connected)
-          (should-not omnigent-conversation--invalid))
-        (ert-info ("Check the rule again when the timer fires")
-          (setq connected nil)
-          (omnigent-conversation--invalidate 503 nil)
-          (should omnigent-conversation--retry-timer)
-          (setf (omnigent-session-updates-connected
-                 omnigent-sessions-updates)
-                nil)
-          (funcall omnigent-conversation--retry-timer)
-          (should-not connected)
-          (should-not omnigent-conversation--retry-timer)
-          (setf (omnigent-session-updates-connected
-                 omnigent-sessions-updates)
-                t)
-          (omnigent--recover-conversations)
-          (should connected))
-        (ert-info ("Never retry a failure that is not temporary")
-          (setq connected nil)
-          (omnigent-conversation--invalidate
-           nil "Invalid session snapshot")
-          (should-not omnigent-conversation--retry-timer)
-          (omnigent--recover-conversations)
-          (should-not connected))))))
+        (ert-info
+         ("Wait while the server is unreachable")
+         (omnigent-conversation--invalidate 503 nil)
+         (should omnigent-conversation--invalid)
+         (should-not omnigent-conversation--retry-timer)
+         (omnigent--recover-conversations)
+         (should-not connected))
+        (ert-info
+         ("Retry when the WebSocket opens")
+         (setf (omnigent-session-updates-connected
+                omnigent-sessions-updates)
+               t)
+         (omnigent--recover-conversations)
+         (should connected)
+         (should-not omnigent-conversation--invalid))
+        (ert-info
+         ("Check the rule again when the timer fires")
+         (setq connected nil)
+         (omnigent-conversation--invalidate 503 nil)
+         (should omnigent-conversation--retry-timer)
+         (setf (omnigent-session-updates-connected
+                omnigent-sessions-updates)
+               nil)
+         (funcall omnigent-conversation--retry-timer)
+         (should-not connected)
+         (should-not omnigent-conversation--retry-timer)
+         (setf (omnigent-session-updates-connected
+                omnigent-sessions-updates)
+               t)
+         (omnigent--recover-conversations)
+         (should connected))
+        (ert-info
+         ("Never retry a failure that is not temporary")
+         (setq connected nil)
+         (omnigent-conversation--invalidate
+          nil "Invalid session snapshot")
+         (should-not omnigent-conversation--retry-timer)
+         (omnigent--recover-conversations)
+         (should-not connected))))))
 
 (ert-deftest
     omnigent-conversation-recovery-failure-freezes-and-rejects-late-work

@@ -22,7 +22,8 @@
             ("error"
              (should (stringp (alist-get 'message item)))
              (cons "Error" (alist-get 'message item)))
-            ("message" (cons
+            ("message"
+             (cons
               (if (equal (alist-get 'role item) "user")
                   "You"
                 "codex-native-ui")
@@ -95,15 +96,17 @@
                        (omnigent-stream-process idle-stream))
                       (omnigent-integration--wait
                        (lambda ()
-                         (and (> (omnigent-stream-attempt idle-stream)
-                                 attempt)
-                              (process-live-p
-                               (omnigent-stream-process idle-stream))
-                              (not omnigent-conversation--loading))))))
+                         (and
+                          (> (omnigent-stream-attempt idle-stream)
+                             attempt)
+                          (process-live-p
+                           (omnigent-stream-process idle-stream))
+                          (not omnigent-conversation--loading))))))
                    (ert-info
                     ("Wait for a prompt after a hidden idle drop")
                     (dolist (window
-                             (get-buffer-window-list conversation nil t))
+                             (get-buffer-window-list
+                              conversation nil t))
                       (set-window-buffer
                        window (get-buffer-create "*scratch*")))
                     (delete-process

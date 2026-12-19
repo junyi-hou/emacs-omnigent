@@ -24,7 +24,8 @@
 (defvar-local omnigent--workspace-id nil
   "Session ID for the current diff buffer.")
 
-(declare-function omnigent-diff-add-comment "omnigent" (&optional begin end))
+(declare-function omnigent-diff-add-comment "omnigent"
+                  (&optional begin end))
 (declare-function omnigent-diff-cancel-comment "omnigent" ())
 (declare-function omnigent-diff-attach-comments "omnigent" ())
 
@@ -345,7 +346,8 @@
       (use-local-map
        (let ((map (make-sparse-keymap)))
          (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
-         (define-key map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
+         (define-key
+          map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
          map))
       (setq-local omnigent-diff--editor editor)
       (add-hook 'kill-buffer-hook
@@ -357,9 +359,14 @@
                 nil t))
     (select-frame-set-input-focus
      (posframe-show
-      draft :position (point) :accept-focus t
-      :width 72 :height 8 :border-width 1
-      :border-color (face-foreground 'default nil t)
+      draft
+      :position (point)
+      :accept-focus t
+      :width 72
+      :height 8
+      :border-width 1
+      :border-color
+      (face-foreground 'default nil t)
       :poshandler #'omnigent-diff--preview-position))))
 
 (defun omnigent-diff--edit-comment (file anchor)
@@ -375,7 +382,8 @@
     (setq omnigent-diff--editor
           (make-overlay
            (or (omnigent-diff--line-position
-                file side (alist-get 'start_line anchor))
+                file side
+                (alist-get 'start_line anchor))
                pos)
            (point)))
     (overlay-put omnigent-diff--editor 'file file)
@@ -460,7 +468,8 @@
          (body
           (with-current-buffer draft
             (string-trim
-             (buffer-substring-no-properties (point-min) (point-max))))))
+             (buffer-substring-no-properties
+              (point-min) (point-max))))))
     (when (overlay-get editor 'pending)
       (user-error "The comment is being saved"))
     (when (string-empty-p body)
@@ -470,16 +479,19 @@
       (setq buffer-read-only t))
     (with-current-buffer source
       (condition-case err
-          (funcall (if-let* ((original (overlay-get editor 'original)))
-                       (apply-partially #'omnigent-diff--change-comment
-                                        original)
+          (funcall (if-let* ((original
+                              (overlay-get editor 'original)))
+                       (apply-partially
+                        #'omnigent-diff--change-comment
+                        original)
                      (apply-partially #'omnigent-diff--save-comment
                                       omnigent--workspace-id
                                       (overlay-get editor 'file)
                                       (overlay-get editor 'anchor)))
                    body
                    (lambda (comment error)
-                     (when (and (buffer-live-p source) (buffer-live-p draft))
+                     (when (and (buffer-live-p source)
+                                (buffer-live-p draft))
                        (with-current-buffer source
                          (overlay-put editor 'pending nil)
                          (if comment
@@ -488,12 +500,14 @@
                                (omnigent-diff--show-comments
                                 source (list comment))
                                (message "Saved PR comment"))
-                           (with-current-buffer draft (setq buffer-read-only nil))
+                           (with-current-buffer draft
+                             (setq buffer-read-only nil))
                            (message "%s" error))))))
         ((error quit)
          (when (eq omnigent-diff--editor editor)
            (overlay-put editor 'pending nil)
-           (with-current-buffer draft (setq buffer-read-only nil)))
+           (with-current-buffer draft
+             (setq buffer-read-only nil)))
          (signal (car err) (cdr err)))))))
 
 (defvar-local omnigent-diff--popup nil

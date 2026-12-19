@@ -135,8 +135,10 @@ Nil leaves the conversation buffer undisplayed."
 `steer' sends it to the server now, and the agent reads it at its next
 checkpoint.  `queue' holds it in the buffer until the turn ends.  A prefix
 argument to `omnigent-conversation-send' uses the other mode."
-  :type '(choice (const :tag "Steer into the running turn" steer)
-                 (const :tag "Queue until the turn ends" queue))
+  :type
+  '(choice
+    (const :tag "Steer into the running turn" steer)
+    (const :tag "Queue until the turn ends" queue))
   :group 'omnigent)
 
 (defcustom omnigent-conversation-queue-map

@@ -741,11 +741,13 @@ Call the user's token function separately for each request."
                    path
                    (format "/v1/sessions/%s?include_items=false" id)))
                  (pcase id
-                   ("side" (funcall callback
+                   ("side"
+                    (funcall callback
                              200
                              '((host_id)
                                (side_chat_parent_id . "parent"))))
-                   ("parent" (funcall callback
+                   ("parent"
+                    (funcall callback
                              200
                              '((host_id . "source-host"))))))))
       (omnigent-transport-refresh-session-stream stream))
