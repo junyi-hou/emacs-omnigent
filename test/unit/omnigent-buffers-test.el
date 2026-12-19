@@ -2516,9 +2516,31 @@ ls -la
         (should (buffer-live-p displayed))
         (unwind-protect
             (with-current-buffer displayed
-              (should (eq major-mode 'diff-mode))
+              (should (eq major-mode 'omnigent-diff-mode))
               (should (equal omnigent--workspace-id "conv_test"))
-              (should (string-search "-old\n+new\n" (buffer-string))))
+              (should (search-forward "-old\n+new"))
+              (let ((transient-mark-mode t)
+                    (patch (current-buffer)))
+                (set-mark (line-beginning-position))
+                (activate-mark)
+                (with-temp-buffer
+                  (let ((draft (current-buffer)))
+                    (setq-local omnigent-conversation--prompt-start 1)
+                    (insert "Existing draft")
+                    (with-current-buffer patch
+                      (cl-letf (((symbol-function 'read-string)
+                                 (lambda (&rest _) "Explain this"))
+                                ((symbol-function
+                                  'omnigent-conversation-open)
+                                 (lambda (id)
+                                   (should (equal id "conv_test"))
+                                   draft)))
+                        (call-interactively
+                         (key-binding (kbd "C-c C-c")))))
+                    (should
+                     (equal
+                      (buffer-string)
+                      "Existing draft\nsrc/some file:1 (new): Explain this\n"))))))
           (kill-buffer displayed))))))
 
 (ert-deftest omnigent-workspace-diff-directory ()

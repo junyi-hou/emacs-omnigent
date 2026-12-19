@@ -245,6 +245,10 @@ subject and view its diff. Press `C-u C-u d` to select a base commit and
 compare it to the pinned PR head. The picker labels commits that head
 related PRs when the server supplies this information.
 
+In a workspace diff, select lines on one side of a hunk and press
+`C-c C-c`. Type a comment and press `RET` to add it to the session’s
+chat draft. Send the draft when you finish the review.
+
 To write review comments, use graphical Emacs with a server that supports
 PR comments. Open the full PR diff and select lines on one side of a
 single hunk.

@@ -12,6 +12,9 @@
 (require 'seq)
 (require 'subr-x)
 
+(defvar-local omnigent-diff--workspace-p nil
+  "Non-nil for a workspace patch.")
+
 (defvar-local omnigent-diff--revision nil
   "PR URL and immutable revisions for this diff.")
 (defvar-local omnigent-diff--comments nil
@@ -161,9 +164,10 @@
 
 (defun omnigent-diff--range (begin end)
   "Return the file and anchor for the active region from BEGIN to END."
-  (unless (and omnigent-diff--revision (use-region-p) (< begin end))
-    (user-error
-     "Select lines in a full PR diff with known revisions"))
+  (unless (and (or omnigent-diff--workspace-p omnigent-diff--revision)
+               (use-region-p)
+               (< begin end))
+    (user-error "Select lines in a workspace or full PR diff"))
   (let* ((source (get-text-property begin 'omnigent-diff-source))
          (file (nth 0 source))
          (hunk (nth 1 source))
@@ -189,7 +193,8 @@
               2)
             source))
           (last (or right left)))
-      (pcase-let ((`(,url ,base ,head) omnigent-diff--revision))
+      (pcase-let ((`(,url ,base ,head)
+                   (or omnigent-diff--revision '(nil nil nil))))
         (cons
          file
          `((pr_url . ,url)
@@ -734,14 +739,15 @@
               (setq default-directory (expand-file-name "~/" "/"))
               (erase-buffer)
               (insert diff)
-              (if revision
+              (if (or revision (eq target :workspace))
                   (omnigent-diff-mode)
                 (diff-mode))
               (setq
                omnigent--workspace-id id
                omnigent-diff--revision revision
+               omnigent-diff--workspace-p (eq target :workspace)
                buffer-read-only t)
-              (when revision
+              (when (or revision omnigent-diff--workspace-p)
                 (with-silent-modifications
                   (omnigent-diff--index-lines)))
               (set-buffer-modified-p nil)
