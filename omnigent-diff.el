@@ -739,14 +739,11 @@
               (setq default-directory (expand-file-name "~/" "/"))
               (erase-buffer)
               (insert diff)
-              (if (or revision (eq target :workspace))
-                  (omnigent-diff-mode)
-                (diff-mode))
+              (omnigent-diff-mode)
               (setq
                omnigent--workspace-id id
                omnigent-diff--revision revision
-               omnigent-diff--workspace-p (eq target :workspace)
-               buffer-read-only t)
+               omnigent-diff--workspace-p (eq target :workspace))
               (when (or revision omnigent-diff--workspace-p)
                 (with-silent-modifications
                   (omnigent-diff--index-lines)))
