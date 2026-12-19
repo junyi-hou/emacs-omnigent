@@ -2273,6 +2273,99 @@
       (should (string-prefix-p "[Attached file: src/b.el]\n\n" sent))
       (should (equal draft (buffer-string))))))
 
+(defmacro omnigent-conversation-test--with-image-reads
+    (reads &rest body)
+  "Run BODY with stubbed image reads recorded in READS.
+Workspace reads return PNG bytes; family reads return GIF bytes.
+Images are lists of the bytes and the maximum width."
+  (declare (indent 1))
+  `(cl-letf (((symbol-function 'omnigent-workspace-read-file)
+              (lambda (id path callback)
+                (push (list 'workspace id path) ,reads)
+                (funcall callback 200 "png")))
+             ((symbol-function 'omnigent-workspace-read-family-file)
+              (lambda (id path callback)
+                (push (list 'family id path) ,reads)
+                (funcall callback 200 "gif")))
+             ((symbol-function 'omnigent-conversation--image-create)
+              (lambda (bytes pixels) (list 'image bytes pixels)))
+             ((symbol-function 'frame-char-width)
+              (lambda (&rest _) 10)))
+     ,@body))
+
+(ert-deftest omnigent-conversation-renders-workspace-images ()
+  "Show workspace and family images inline, fitted to the given width."
+  (with-temp-buffer
+    (let ((omnigent-conversation-session-id "session")
+          (omnigent-conversation--workspace-context
+           '((workspace . "/workspace")))
+          reads)
+      (insert "![a](shots/a.png) and ![b](/child/b.png)")
+      (omnigent-conversation-test--with-image-reads reads
+        (should
+         (omnigent-conversation--markdown-images
+          (point-min) (point-max) 60)))
+      (should
+       (equal
+        (reverse reads)
+        '((workspace "session" "shots/a.png")
+          (family "session" "/child/b.png"))))
+      (goto-char (point-min))
+      (should
+       (equal
+        (get-text-property (point) 'display) '(image "png" 600)))
+      (search-forward "![b]")
+      (should
+       (equal
+        (get-text-property (point) 'display) '(image "gif" 600)))
+      (should
+       (eq
+        (get-text-property (point) 'keymap)
+        omnigent-conversation--markdown-link-map)))))
+
+(ert-deftest omnigent-conversation-refits-images-without-download ()
+  "Re-render a cached image at a new width without downloading it again."
+  (with-temp-buffer
+    (let ((omnigent-conversation-session-id "session")
+          (omnigent-conversation--workspace-context
+           '((workspace . "/workspace")))
+          reads)
+      (insert "![a](a.png)")
+      (omnigent-conversation-test--with-image-reads reads
+        (omnigent-conversation--markdown-images
+         (point-min) (point-max) 60)
+        (omnigent-conversation--markdown-images
+         (point-min) (point-max) 30))
+      (should (= (length reads) 1))
+      (should
+       (equal
+        (get-text-property (point-min) 'display)
+        '(image "png" 300))))))
+
+(ert-deftest omnigent-conversation-keeps-image-link-on-failure ()
+  "Leave the link and skip later downloads when an image read fails."
+  (with-temp-buffer
+    (let ((omnigent-conversation-session-id "session")
+          (omnigent-conversation--workspace-context
+           '((workspace . "/workspace")))
+          (reads 0))
+      (insert
+       "![a](a.png) ![b](https://example.com/b.png) ![c](c.txt)")
+      (cl-letf (((symbol-function 'omnigent-workspace-read-file)
+                 (lambda (_id _path callback)
+                   (setq reads (1+ reads))
+                   (funcall callback 404 "missing"))))
+        (omnigent-conversation--markdown-images
+         (point-min) (point-max) 60)
+        (omnigent-conversation--markdown-images
+         (point-min) (point-max) 60))
+      (should (= reads 1))
+      (should
+       (eq (gethash "a.png" omnigent-conversation--images) 'failed))
+      (should-not
+       (text-property-not-all
+        (point-min) (point-max) 'display nil)))))
+
 (ert-deftest omnigent-conversation-follows-workspace-file-links ()
   "Use the session API for rendered relative and absolute workspace links."
   (dolist (target '("src/a.el:3" "/workspace/src/a.el:3"))
