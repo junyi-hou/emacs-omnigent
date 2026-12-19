@@ -233,14 +233,15 @@ read, so older servers cannot return an unrelated file."
                (not (directory-name-p path))
                (not
                 (seq-some
-                 (lambda (part) (member part '("" "." "..")))
+                 (lambda (part)
+                   (member part '("" "." "..")))
                  (cdr (split-string path "/")))))
     (user-error "Expected an absolute host file path"))
   (omnigent-transport--request
-   session-id
-   "GET"
+   session-id "GET"
    (concat
-    (omnigent-workspace--filesystem-path session-id (substring path 1))
+    (omnigent-workspace--filesystem-path
+     session-id (substring path 1))
     "?scope=family&base=host")
    (lambda (status body)
      (cond
@@ -248,11 +249,12 @@ read, so older servers cannot return an unrelated file."
        (funcall callback status body))
       ((not
         (equal
-         (omnigent-transport-response-header "X-Omnigent-File-Scope")
+         (omnigent-transport-response-header
+          "X-Omnigent-File-Scope")
          "family"))
-       (funcall callback
-                nil
-                "Server cannot read files from other session workspaces"))
+       (funcall
+        callback
+        nil "Server cannot read files from other session workspaces"))
       (t
        (let ((result
               (condition-case err

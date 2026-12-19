@@ -320,9 +320,11 @@ Bound only while a response callback runs.")
           headers)
       (forward-line 1)
       (while (re-search-forward
-              "^\\([^:\r\n]+\\):[ \t]*\\([^\r\n]*\\)" end t)
-        (push (cons (downcase (match-string-no-properties 1))
-                    (string-trim-right (match-string-no-properties 2)))
+              "^\\([^:\r\n]+\\):[ \t]*\\([^\r\n]*\\)"
+              end t)
+        (push (cons
+               (downcase (match-string-no-properties 1))
+               (string-trim-right (match-string-no-properties 2)))
               headers))
       (nreverse headers))))
 

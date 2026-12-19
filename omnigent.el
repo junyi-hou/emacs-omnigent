@@ -458,24 +458,24 @@ from a child session's workspace."
     (user-error "No session at point"))
   (let ((generation omnigent-transport--generation)
         (source (current-buffer)))
-    (funcall
-     (if (file-name-absolute-p path)
-         #'omnigent-workspace-read-family-file
-       #'omnigent-workspace-read-file)
-     session-id path
-     (lambda (status body)
-       (when (and (= generation omnigent-transport--generation)
-                  (buffer-live-p source))
-         (if (omnigent-transport-success-p status)
-             (condition-case err
-                 (omnigent--workspace-visit-copy
-                  session-id path line body)
-               (error
-                (message "Open workspace file: %s"
-                         (error-message-string err))))
-           (message "%s"
-                    (omnigent-transport-error-message
-                     "Open workspace file" status body))))))))
+    (funcall (if (file-name-absolute-p path)
+                 #'omnigent-workspace-read-family-file
+               #'omnigent-workspace-read-file)
+             session-id path
+             (lambda (status body)
+               (when (and (= generation
+                             omnigent-transport--generation)
+                          (buffer-live-p source))
+                 (if (omnigent-transport-success-p status)
+                     (condition-case err
+                         (omnigent--workspace-visit-copy
+                          session-id path line body)
+                       (error
+                        (message "Open workspace file: %s"
+                                 (error-message-string err))))
+                   (message "%s"
+                            (omnigent-transport-error-message
+                             "Open workspace file" status body))))))))
 
 (defun omnigent--workspace-visit-copy (session-id path line bytes)
   "Visit a local copy of BYTES from SESSION-ID and PATH at LINE."

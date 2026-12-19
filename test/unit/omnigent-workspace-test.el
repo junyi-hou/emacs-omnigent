@@ -123,10 +123,12 @@
                     callback
                     200
                     '((object
-                       . "session.environment.filesystem.file_content")
+                       .
+                       "session.environment.filesystem.file_content")
                       (encoding . "base64") (content . "AP8=")))))))
       (omnigent-workspace-read-family-file
-       "parent" "/repo-worktrees/child/shot 1.png"
+       "parent"
+       "/repo-worktrees/child/shot 1.png"
        (lambda (status bytes) (setq result (list status bytes)))))
     (should (equal result (list 200 (unibyte-string 0 255))))
     (should
@@ -148,18 +150,25 @@
                      . "session.environment.filesystem.file_content")
                     (encoding . "base64") (content . "AP8="))))))
       (omnigent-workspace-read-family-file
-       "parent" "/child/shot.png"
+       "parent"
+       "/child/shot.png"
        (lambda (status error) (setq result (list status error)))))
     (should (null (car result)))
     (should (stringp (cadr result)))))
 
-(ert-deftest omnigent-workspace-family-read-rejects-non-canonical-paths ()
+(ert-deftest
+    omnigent-workspace-family-read-rejects-non-canonical-paths
+    ()
   "Reject relative and non-canonical paths before any request."
   (cl-letf (((symbol-function 'omnigent-transport--request)
              (lambda (&rest _) (error "Unexpected request"))))
-    (dolist (path '("child/shot.png" "//child/shot.png"
-                    "/child/../shot.png" "/child//shot.png"
-                    "/child/./shot.png" "/child/"))
+    (dolist (path
+             '("child/shot.png"
+               "//child/shot.png"
+               "/child/../shot.png"
+               "/child//shot.png"
+               "/child/./shot.png"
+               "/child/"))
       (should-error
        (omnigent-workspace-read-family-file path path #'ignore)
        :type 'user-error))))
