@@ -450,7 +450,7 @@ from a child session's workspace."
     (button-get button 'omnigent-workspace-path))))
 
 (defvar-local omnigent--workspace-file-source nil
-  "Connection generation, session ID, and relative path of this preview.")
+  "Connection generation, session ID, and server path of this preview.")
 
 (defun omnigent--workspace-open-file (session-id path &optional line)
   "Download PATH from SESSION-ID and open a read-only copy at LINE."
@@ -492,11 +492,8 @@ from a child session's workspace."
                 (enable-local-eval nil))
             (setq buffer (find-file-noselect file)))
           (with-current-buffer buffer
-            ;; Family files have no workspace-relative path to attach.
             (setq
-             omnigent--workspace-file-source
-             (unless (file-name-absolute-p path)
-               (list omnigent-transport--generation session-id path))
+             omnigent--workspace-file-source (list omnigent-transport--generation session-id path)
              buffer-read-only t)
             (add-hook 'kill-buffer-hook
                       (lambda ()

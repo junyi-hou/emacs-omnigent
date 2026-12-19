@@ -410,7 +410,7 @@ displays the patch in Emacs.
 
 When you open a workspace file from a transcript link or attachment button,
 Emacs downloads it through the session API and opens a read-only local copy.
-The preview keeps the session and the relative path for attaching the file
+The preview keeps the session and the original server path to attach the file
 or selected lines.
 
 From a regular remote file buffer, `omnigent-attach-file-to-session` checks
