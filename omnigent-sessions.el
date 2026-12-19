@@ -2689,6 +2689,11 @@ The caller must obtain confirmation first."
 (defvar omnigent-session--pull-requests (make-hash-table :test 'equal)
   "Linked pull requests by session ID.")
 
+(defun omnigent-session--owned-pull-requests (session)
+  "Return linked PRs for SESSION unless it is a side chat."
+  (unless (alist-get 'omnigent-side-chat session)
+    (gethash (alist-get 'id session) omnigent-session--pull-requests)))
+
 (defun omnigent-session--descendant-has-pr-p (id url)
   "Return non-nil if a descendant of session ID links to URL."
   (seq-some
@@ -2696,21 +2701,23 @@ The caller must obtain confirmation first."
      (let ((child-id (alist-get 'id child)))
        (or (seq-some
             (lambda (pr) (equal url (alist-get 'url pr)))
-            (gethash child-id omnigent-session--pull-requests))
+            (omnigent-session--owned-pull-requests child))
            (omnigent-session--descendant-has-pr-p child-id url))))
    (omnigent-session--display-children id)))
 
-(defun omnigent-session--display-pull-requests (id)
-  "Return pull requests for session ID that no descendant links to."
+(defun omnigent-session--display-pull-requests (session)
+  "Return pull requests for SESSION that no descendant links to."
   (seq-remove
    (lambda (pr)
-     (omnigent-session--descendant-has-pr-p id (alist-get 'url pr)))
-   (gethash id omnigent-session--pull-requests)))
+     (omnigent-session--descendant-has-pr-p
+      (alist-get 'id session) (alist-get 'url pr)))
+   (omnigent-session--owned-pull-requests session)))
 
 (defun omnigent-session--session-branch-p (id)
   "Return non-nil when ID has displayed descendants or linked PRs."
   (or (omnigent-session--display-children id)
-      (gethash id omnigent-session--pull-requests)))
+      (and (gethash id omnigent-session--pull-requests)
+           (not (alist-get 'omnigent-side-chat (omnigent-sessions-row id))))))
 
 (defun omnigent-session--open-resource-button (button)
   "Open the session resource represented by BUTTON."
@@ -2749,7 +2756,7 @@ Use FACE for the full button label."
          (id (alist-get 'id session))
          (children (omnigent-session--display-children id))
          (branch
-          (or children (gethash id omnigent-session--pull-requests)))
+          (or children (omnigent-session--owned-pull-requests session)))
          (folded
           (and branch
                (not (member id omnigent-session--expanded-sessions))))
@@ -2855,7 +2862,7 @@ Use FACE for the full button label."
          'omnigent-session-dot)
        face))
     (unless folded
-      (dolist (pr (omnigent-session--display-pull-requests id))
+      (dolist (pr (omnigent-session--display-pull-requests session))
         (let* ((state (downcase (or (alist-get 'state pr) "")))
                (status
                 (cond
