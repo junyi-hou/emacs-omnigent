@@ -164,7 +164,7 @@
 
 (defun omnigent-diff--range (begin end)
   "Return the file and anchor for the active region from BEGIN to END."
-  (unless (and (or omnigent-diff--workspace-p omnigent-diff--revision)
+  (unless (and (or omnigent-diff--revision omnigent-diff--workspace-p)
                (use-region-p)
                (< begin end))
     (user-error "Select lines in a workspace or full PR diff"))

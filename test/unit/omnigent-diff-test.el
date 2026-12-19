@@ -112,6 +112,7 @@
       (setq
        omnigent-diff--revision revision
        omnigent--workspace-id "session")
+      (makunbound (make-local-variable 'omnigent-diff--workspace-p))
       (with-silent-modifications
         (omnigent-diff--index-lines))
       (should (derived-mode-p 'diff-mode))
