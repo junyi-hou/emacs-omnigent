@@ -420,7 +420,9 @@ For CLEANUP, check write permission independently of conversation state."
       (markdown-follow-thing-at-point nil)))))
 
 (defun omnigent--workspace-link-path (path)
-  "Return PATH relative to the current conversation workspace."
+  "Return PATH relative to the current conversation workspace.
+Return an absolute PATH outside the workspace unchanged, for a read
+from a child session's workspace."
   (when (file-remote-p path)
     (user-error "Expected a path in the session workspace"))
   (let ((root
@@ -432,9 +434,10 @@ For CLEANUP, check write permission independently of conversation state."
     (if (and (stringp root) (string-prefix-p "/" root))
         (let* ((directory (file-name-as-directory root))
                (absolute (expand-file-name path directory)))
-          (unless (string-prefix-p directory absolute)
-            (user-error "File is outside the session workspace"))
-          (substring absolute (length directory)))
+          ;; The server resolves other paths against family workspaces.
+          (if (string-prefix-p directory absolute)
+              (substring absolute (length directory))
+            absolute))
       (when (file-name-absolute-p path)
         (user-error "Session workspace root is unavailable"))
       path)))
@@ -455,7 +458,10 @@ For CLEANUP, check write permission independently of conversation state."
     (user-error "No session at point"))
   (let ((generation omnigent-transport--generation)
         (source (current-buffer)))
-    (omnigent-workspace-read-file
+    (funcall
+     (if (file-name-absolute-p path)
+         #'omnigent-workspace-read-family-file
+       #'omnigent-workspace-read-file)
      session-id path
      (lambda (status body)
        (when (and (= generation omnigent-transport--generation)
@@ -486,8 +492,11 @@ For CLEANUP, check write permission independently of conversation state."
                 (enable-local-eval nil))
             (setq buffer (find-file-noselect file)))
           (with-current-buffer buffer
+            ;; Family files have no workspace-relative path to attach.
             (setq
-             omnigent--workspace-file-source (list omnigent-transport--generation session-id path)
+             omnigent--workspace-file-source
+             (unless (file-name-absolute-p path)
+               (list omnigent-transport--generation session-id path))
              buffer-read-only t)
             (add-hook 'kill-buffer-hook
                       (lambda ()

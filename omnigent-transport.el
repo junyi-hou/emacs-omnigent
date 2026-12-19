@@ -301,6 +301,35 @@ Preserve Connect JSON stream frames as bytes.  Return nil for an empty body."
             (json-parse-error
              raw))))))))
 
+(defvar omnigent-transport--response-headers nil
+  "Alist of lowercase header names and values for the current response.
+Bound only while a response callback runs.")
+
+(defun omnigent-transport--parse-response-headers ()
+  "Return the current HTTP response headers as a lowercase-name alist."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((end
+           (if (and (boundp 'url-http-end-of-headers)
+                    (markerp url-http-end-of-headers))
+               (marker-position url-http-end-of-headers)
+             (save-excursion
+               (if (re-search-forward "\r?\n\r?\n" nil t)
+                   (point)
+                 (point-max)))))
+          headers)
+      (forward-line 1)
+      (while (re-search-forward
+              "^\\([^:\r\n]+\\):[ \t]*\\([^\r\n]*\\)" end t)
+        (push (cons (downcase (match-string-no-properties 1))
+                    (string-trim-right (match-string-no-properties 2)))
+              headers))
+      (nreverse headers))))
+
+(defun omnigent-transport-response-header (name)
+  "Return response header NAME while a response callback runs."
+  (cdr (assoc (downcase name) omnigent-transport--response-headers)))
+
 (defun omnigent-transport--url-callback (status callback generation)
   "Call CALLBACK with STATUS and the response for current GENERATION.
 Use the HTTP status when available, and always kill the response buffer."
@@ -313,9 +342,11 @@ Use the HTTP status when available, and always kill the response buffer."
                     url-http-response-status)))
           (when (or (null generation)
                     (= generation omnigent-transport--generation))
-            (funcall callback
-                     (or http-status status)
-                     (omnigent-transport--response-body))))
+            (let ((omnigent-transport--response-headers
+                   (omnigent-transport--parse-response-headers)))
+              (funcall callback
+                       (or http-status status)
+                       (omnigent-transport--response-body)))))
       (when (buffer-live-p response-buffer)
         (kill-buffer response-buffer)))))
 

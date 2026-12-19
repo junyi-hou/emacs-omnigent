@@ -109,6 +109,61 @@
          "GET"
          "/v1/sessions/session/resources/environments/default/filesystem/src/a%20b"))))))
 
+;; Live servers acknowledge family reads with a response header.
+(ert-deftest omnigent-workspace-reads-family-file-by-host-path ()
+  "Read an absolute path through the family scope of the REST route."
+  (let (request
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id method url callback &rest _)
+                 (setq request (list id method url))
+                 (let ((omnigent-transport--response-headers
+                        '(("x-omnigent-file-scope" . "family"))))
+                   (funcall
+                    callback
+                    200
+                    '((object
+                       . "session.environment.filesystem.file_content")
+                      (encoding . "base64") (content . "AP8=")))))))
+      (omnigent-workspace-read-family-file
+       "parent" "/repo-worktrees/child/shot 1.png"
+       (lambda (status bytes) (setq result (list status bytes)))))
+    (should (equal result (list 200 (unibyte-string 0 255))))
+    (should
+     (equal
+      request
+      '("parent"
+        "GET"
+        "/v1/sessions/parent/resources/environments/default/filesystem/repo-worktrees/child/shot%201.png?scope=family&base=host")))))
+
+(ert-deftest omnigent-workspace-family-read-requires-scope-header ()
+  "Reject a successful response that the server did not mark as family."
+  (let (result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method _url callback &rest _)
+                 (funcall
+                  callback
+                  200
+                  '((object
+                     . "session.environment.filesystem.file_content")
+                    (encoding . "base64") (content . "AP8="))))))
+      (omnigent-workspace-read-family-file
+       "parent" "/child/shot.png"
+       (lambda (status error) (setq result (list status error)))))
+    (should (null (car result)))
+    (should (stringp (cadr result)))))
+
+(ert-deftest omnigent-workspace-family-read-rejects-non-canonical-paths ()
+  "Reject relative and non-canonical paths before any request."
+  (cl-letf (((symbol-function 'omnigent-transport--request)
+             (lambda (&rest _) (error "Unexpected request"))))
+    (dolist (path '("child/shot.png" "//child/shot.png"
+                    "/child/../shot.png" "/child//shot.png"
+                    "/child/./shot.png" "/child/"))
+      (should-error
+       (omnigent-workspace-read-family-file path path #'ignore)
+       :type 'user-error))))
+
 (ert-deftest omnigent-workspace-directory-fallback-restarts-pagination
     ()
   "Discard partial relay pages and start REST at the first page."
