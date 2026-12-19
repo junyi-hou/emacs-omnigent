@@ -4133,10 +4133,69 @@ Refresh the session list and preserve conversation drafts."
       (with-current-buffer (cdr entry)
         (omnigent-conversation-reconnect)))))
 
+(defvar-local omnigent-conversation--quote-edit-buffer nil
+  "Quote edit buffer collecting quotes for this conversation, if any.")
+
+(defvar-local omnigent-quote-edit--source nil
+  "Conversation buffer that a quote edit buffer belongs to.")
+
+(defun omnigent--composer-insert-block (text)
+  "Insert TEXT in the composer before attachments, after a blank line."
+  (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
+  (unless (= (point) omnigent-conversation--prompt-start)
+    (let ((newlines
+           (save-excursion
+             (- (skip-chars-backward
+                 "\n"
+                 omnigent-conversation--prompt-start)))))
+      (insert (make-string (max 0 (- 2 newlines)) ?\n))))
+  (insert text))
+
+(define-derived-mode
+ omnigent-quote-edit-mode
+ text-mode
+ "Omnigent Quote"
+ "Major mode for editing quoted agent replies before sending them.
+\\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] puts the text in
+the composer, \\[omnigent-quote-edit-side-chat] puts it in a new side
+chat, and \\[omnigent-quote-edit-discard] discards it.")
+
+(defun omnigent--quote-edit-append (source quote display)
+  "Append QUOTE to the edit buffer of SOURCE, creating it when needed.
+Display and select the buffer when DISPLAY is non-nil."
+  (let ((buffer
+         (if (buffer-live-p
+              (buffer-local-value
+               'omnigent-conversation--quote-edit-buffer source))
+             (buffer-local-value
+              'omnigent-conversation--quote-edit-buffer source)
+           (with-current-buffer
+               (generate-new-buffer
+                (format "*omnigent-quote: %s*" (buffer-name source)))
+             (omnigent-quote-edit-mode)
+             (setq omnigent-quote-edit--source source)
+             (with-current-buffer source
+               (setq omnigent-conversation--quote-edit-buffer
+                     (current-buffer)))
+             (current-buffer)))))
+    (with-current-buffer buffer
+      (goto-char (point-max))
+      (unless (bobp)
+        (insert
+         (make-string
+          (max 0
+               (- 2 (save-excursion (- (skip-chars-backward "\n")))))
+          ?\n)))
+      (insert quote))
+    (if display
+        (pop-to-buffer buffer)
+      (message "Quoted into %s" (buffer-name buffer)))))
+
 (defun omnigent-conversation-quote-response
-    (start end &optional side-chat)
+    (start end &optional edit)
   "Append the selected agent response text from START to END as a quote.
-With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
+With a prefix argument EDIT, put the quote in a dedicated edit buffer
+and display it.  While that buffer exists, later quotes go to it too."
   (interactive (if (use-region-p)
                    (list
                     (region-beginning)
@@ -4164,27 +4223,67 @@ With a prefix argument SIDE-CHAT, put the quote in a new side chat draft."
                            (buffer-substring-no-properties start end)
                            "\n")
                           "\n")))
-    (if side-chat
-        (omnigent-conversation-side-chat
-         (lambda (status body)
-           (if (omnigent-transport-success-p status)
+    (if (or edit
+            (buffer-live-p omnigent-conversation--quote-edit-buffer))
+        (omnigent--quote-edit-append (current-buffer) quote edit)
+      (omnigent--composer-insert-block quote))
+    (deactivate-mark)))
+
+(defun omnigent--quote-edit-source ()
+  "Return the live conversation buffer for the current quote edit buffer."
+  (unless (derived-mode-p 'omnigent-quote-edit-mode)
+    (user-error "Not in a quote edit buffer"))
+  (if (buffer-live-p omnigent-quote-edit--source)
+      omnigent-quote-edit--source
+    (user-error "The conversation buffer no longer exists")))
+
+(defun omnigent--quote-edit-finish ()
+  "Kill the current quote edit buffer and restore its window."
+  (let ((edit (current-buffer)))
+    (quit-window t)
+    (when (buffer-live-p edit)
+      (kill-buffer edit))))
+
+(defun omnigent-quote-edit-commit ()
+  "Put the edit buffer text in the composer of its conversation."
+  (interactive)
+  (let ((source (omnigent--quote-edit-source))
+        (text (string-trim-right (buffer-string))))
+    (with-current-buffer source
+      (when buffer-read-only
+        (user-error "This session is read-only"))
+      (let ((inhibit-read-only t))
+        (omnigent--composer-insert-block text)))
+    (omnigent--quote-edit-finish)
+    (pop-to-buffer source)))
+
+(defun omnigent-quote-edit-side-chat ()
+  "Put the edit buffer text in a new side chat draft."
+  (interactive)
+  (let ((source (omnigent--quote-edit-source))
+        (edit (current-buffer))
+        (text (string-trim-right (buffer-string))))
+    (with-current-buffer source
+      (omnigent-conversation-side-chat
+       (lambda (status body)
+         (if (omnigent-transport-success-p status)
+             (progn
                (with-current-buffer body
                  (let ((inhibit-read-only t))
                    (goto-char (point-max))
-                   (insert quote)))
-             (message "%s"
-                      (omnigent-transport-error-message
-                       "Open side chat" status body)))))
-      (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
-      (unless (= (point) omnigent-conversation--prompt-start)
-        (let ((newlines
-               (save-excursion
-                 (- (skip-chars-backward
-                     "\n"
-                     omnigent-conversation--prompt-start)))))
-          (insert (make-string (max 0 (- 2 newlines)) ?\n))))
-      (insert quote))
-    (deactivate-mark)))
+                   (insert text)))
+               (when (buffer-live-p edit)
+                 (with-current-buffer edit
+                   (omnigent--quote-edit-finish))))
+           (message "%s"
+                    (omnigent-transport-error-message
+                     "Open side chat" status body))))))))
+
+(defun omnigent-quote-edit-discard ()
+  "Discard the edit buffer and its quotes."
+  (interactive)
+  (omnigent--quote-edit-source)
+  (omnigent--quote-edit-finish))
 
 (defun omnigent--composer-clear (text)
   "Clear TEXT from the composer if it has not changed."
