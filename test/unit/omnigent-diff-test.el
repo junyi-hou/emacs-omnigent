@@ -94,6 +94,8 @@
         (should (= (overlay-end editor) (line-end-position)))
         (should (equal (overlay-get editor 'face) '(:underline t)))
         (with-current-buffer draft
+          (should (string-match-p "C-c C-c" header-line-format))
+          (should (string-match-p "C-c C-k" header-line-format))
           (call-interactively #'omnigent-diff-cancel-comment))
         (should-not (buffer-live-p draft))
         (should-not (overlay-buffer editor))
