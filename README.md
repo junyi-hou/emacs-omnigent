@@ -77,10 +77,12 @@ remote browser or terminal.
 
 ## Installation
 
-Use Emacs 29.1 or later (CI runs only on Emacs 30.2 and 31.1). The package requires
-`websocket`, `markdown-mode`, `transient`, and `posframe`. The package manager installs these
-dependencies. In addition to the Emacs dependencies, we need `curl` for session streams
-and `diff` to display workspace patches.
+Use graphical Emacs 29.1 or later (CI runs only on Emacs 30.2 and
+31.1). Emacs in a terminal frame is unsupported. The package requires
+`websocket`, `markdown-mode`, `transient`, and `posframe`. The package
+manager installs these dependencies. In addition to the Emacs
+dependencies, we need `curl` for session streams and `diff` to display
+workspace patches.
 
 Optional Emacs integration:
 
@@ -257,9 +259,8 @@ In a workspace diff, select lines on one side of a hunk and press
 `C-c C-c`. Type a comment and press `RET` to add it to the session’s
 chat draft. Send the draft when you finish the review.
 
-To write review comments, use graphical Emacs with a server that supports
-PR comments. Open the full PR diff and select lines on one side of a
-single hunk.
+To write review comments, use a server that supports PR comments. Open
+the full PR diff and select lines on one side of a single hunk.
 
 | Key | Review action |
 |---|---|

@@ -11,6 +11,8 @@ Use the [README](README.md#project-scope) for examples.
   Feature parity with other Omnigent clients is not a goal.
 - Design for remote execution first. Keep chat and review usable without a
   local checkout or direct access to the execution host's filesystem.
+- Support graphical Emacs only. Do not add fallbacks or tests for
+  terminal frames.
 - Prefer the Omnigent API for workspace operations. Avoid TRAMP calls during
   routine buffer updates. Preserve support for existing TRAMP buffers.
 
