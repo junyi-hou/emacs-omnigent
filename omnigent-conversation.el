@@ -3177,17 +3177,18 @@ Return non-nil if the region contains an image link."
               (* space)
               string-end)
              text)
-        (cons
-         (match-string 1 text)
-         (concat
-          "cwd: "
-          (match-string 2 text)
-          "\n\nskills:\n"
-          (string-trim (match-string 3 text))
-          (when-let* ((prompt (match-string 4 text))
-                      ((not (string-blank-p prompt))))
-            (concat
-             "\n\nadditional prompt:\n" (string-trim prompt)))))))))
+        (let ((name (match-string 1 text))
+              (path (match-string 2 text))
+              (body (match-string 3 text))
+              (prompt (match-string 4 text)))
+          (cons
+           name
+           (concat
+            "cwd: " path "\n\nskills:\n" (string-trim body)
+            (when (and prompt (not (string-blank-p prompt)))
+              (concat
+               "\n\nadditional prompt:\n"
+               (string-trim prompt))))))))))
 
 (defun omnigent-conversation--peer-message (item)
   "Return the sender ID and body of a peer message ITEM as a cons."
