@@ -237,13 +237,17 @@
                                     omnigent-conversation--busy-overlay
                                     'before-string)))
                                (should (member next frames))
-                               (should
-                                (omnigent-integration--session-row-spinner
-                                 parent))
-                               (should
-                                (omnigent-integration--session-row-spinner
-                                 child))
+                               ;; Upstream v0.25.0 can report the running
+                               ;; child as idle for a moment, in the child
+                               ;; list and in session updates, and the row
+                               ;; then shows no spinner.  Require both
+                               ;; spinners when the frame advances instead
+                               ;; of on every poll.
                                (and
+                                (omnigent-integration--session-row-spinner
+                                 parent)
+                                (omnigent-integration--session-row-spinner
+                                 child)
                                 (not (equal next frame))
                                 (not
                                  (equal
