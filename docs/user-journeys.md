@@ -1,9 +1,9 @@
 # User journeys
 
 This list maps each critical user journey to the integration test that
-drives it. When you add or change a journey, update this list and the test in
-the same change. Mark a journey as `none` only while a test for it is in
-progress.
+drives it. A journey marked `none` has no test yet. See
+[the integration test instructions](../test/integration/AGENTS.md) for when
+and how to update this list.
 
 | Journey | Integration test |
 |---|---|

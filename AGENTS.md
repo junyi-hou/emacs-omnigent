@@ -42,29 +42,12 @@ implementation or the decision.
 
 - Put unit tests in `test/unit/` in files named `*-test.el`. Use unit tests for
   behavior you can check without starting the Omnigent server or the local mock.
-- Put each live integration test in its own `*-test.el` file in
-  `test/integration/fixtures/`. Define exactly one `ert-deftest` per file.
-- Call `omnigent-integration-with-run` once per integration test. The macro
-  starts an isolated environment for the test and cleans up its resources.
-  Keep shared setup and cleanup in `test/integration/omnigent-integration-fixture.el`.
-- When a change adds or changes a user journey, add integration test coverage
-  for it in the same change. A user journey is a sequence of user-visible
-  steps that reaches a goal, such as showing a workspace image inline in a
-  reply. Extend the integration test that covers the closest existing
-  journey, or add a new fixture file if no test covers it. Drive the journey
-  through the steps below and check the visible result. Unit tests alone
-  are not sufficient for a new journey. Update
-  [the user journey list](docs/user-journeys.md) to name the test.
-- Act as the user in integration tests with the steps in
-  `test/integration/omnigent-integration-steps.el`. Press keys, choose menu
-  items, and answer prompts through these steps. Do not call private
-  `omnigent--` functions to skip a menu or a prompt. Add a step when a
-  journey needs a user action that no step covers.
+- When a change adds or changes a user journey, add or update its
+  integration test in the same change. Follow
+  [the integration test instructions](test/integration/AGENTS.md) for what
+  to test, how to test it, and which records to update.
 - Run `make test-deps` to install the unit test dependencies in `.tools/test-elpa`.
   Then run `make unit-test` to check unit test changes.
-- Run `make integration-deps` to install the integration test dependencies.
-  Then run `make integration-test` to check integration test changes.
-  See the [integration testing guide](docs/integration-testing.md) for setup details.
 
 ## Markdown
 
