@@ -1,0 +1,37 @@
+# User journeys
+
+This list maps each critical user journey to the integration test that
+drives it. When you add or change a journey, update this list and the test in
+the same change. Mark a journey as `none` only while a test for it is in
+progress.
+
+| Journey | Integration test |
+|---|---|
+| Log in with a password | `omnigent-integration-auth-test.el` |
+| Log in to a host from the minibuffer | `omnigent-integration-host-login-test.el` |
+| Create and manage sessions in the list | `omnigent-integration-session-management-test.el` |
+| Select a parent session | `omnigent-integration-parent-session-test.el` |
+| Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
+| Show embedded assistant images | `omnigent-integration-messaging-test.el` |
+| Answer an elicitation | `omnigent-integration-elicitation-test.el` |
+| Interrupt a turn | `omnigent-integration-interrupt-test.el` |
+| Fork a session | `omnigent-integration-fork-test.el` |
+| Ask in a side chat | `omnigent-integration-side-chat-test.el` |
+| Move a session to another host | `omnigent-integration-move-test.el` |
+| Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
+| Search workspace contents | `omnigent-integration-workspace-search-test.el` |
+| Recover after sleep or a stream drop | `omnigent-integration-sleep-recovery-test.el`, `omnigent-integration-stream-drop-test.el` |
+| Add, edit, attach and delete PR review comments | none |
+| Quote an agent reply | none |
+| Upload or paste a file into the composer | none |
+| Edit a queued message | none |
+| Mention a session in the composer | none |
+| Show a workspace image inline | none |
+| Open a workspace file or linked file | none |
+| Open a child-session file from a parent reply | none |
+| Rewind a Claude session | none |
+| Set a goal | none |
+| Change the permission mode | none |
+| Mute a session or toggle unread | none |
+| Create a session with Smart Routing | none |
+| Change a pull request state or merge it | none |

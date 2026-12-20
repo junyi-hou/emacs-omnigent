@@ -47,6 +47,14 @@ implementation or the decision.
 - Call `omnigent-integration-with-run` once per integration test. The macro
   starts an isolated environment for the test and cleans up its resources.
   Keep shared setup and cleanup in `test/integration/omnigent-integration-fixture.el`.
+- When a change adds or changes a user journey, add integration test coverage
+  for it in the same change. A user journey is a sequence of user-visible
+  steps that reaches a goal, such as showing a workspace image inline in a
+  reply. Extend the integration test that covers the closest existing
+  journey, or add a new fixture file if no test covers it. Drive the journey
+  through the steps below and check the visible result. Unit tests alone
+  are not sufficient for a new journey. Update
+  [the user journey list](docs/user-journeys.md) to name the test.
 - Act as the user in integration tests with the steps in
   `test/integration/omnigent-integration-steps.el`. Press keys, choose menu
   items, and answer prompts through these steps. Do not call private
