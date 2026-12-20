@@ -1025,7 +1025,7 @@ A fork inherits the agent, model, effort and launch arguments."
        . ,(or omnigent-session-default-host-type "external"))
       (host_id . ,omnigent-session-default-host)
       (workspace . ,omnigent-session-default-workspace)
-      (routing . pending)
+      ,(cons 'routing 'pending)
       (agent_reference . ,omnigent-session-default-agent)
       (sandbox_provider . ,(alist-get 'sandbox_provider sandbox))
       (sandbox_profile_id . ,profile)
