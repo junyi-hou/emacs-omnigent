@@ -10,6 +10,74 @@
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
 
+(ert-deftest omnigent-integration-runs-selected-tests-by-file ()
+  "Share one run within a file and release it before the next file."
+  (let ((first (make-symbol "first"))
+        (second (make-symbol "second"))
+        (other (make-symbol "other"))
+        active
+        sessions
+        stopped)
+    (dolist (name (list first second other))
+      (let ((test-name name))
+        (ert-set-test
+         name
+         (make-ert-test
+          :name name
+          :file-name
+          (if (eq name other)
+              "other.el"
+            "shared.el")
+          :body
+          (lambda ()
+            (omnigent-integration-with-run
+             run
+             (should (eq run active))
+             (should-not (getenv "TEST_SESSION"))
+             (push (cons test-name run) sessions)
+             (setenv "TEST_SESSION" "changed")))))))
+    (cl-letf (((symbol-function 'omnigent-integration-start)
+               (lambda ()
+                 (should-not active)
+                 (setq active
+                       (omnigent-integration--make-run
+                        :root "/fixture"))))
+              ((symbol-function 'omnigent-integration-stop)
+               (lambda (run)
+                 (should (eq active run))
+                 (push run stopped)
+                 (setq active nil))))
+      (should
+       (zerop
+        (omnigent-integration-run-fixtures
+         (list 'member first other second))))
+      (should-not active)
+      (should (= (length stopped) 2))
+      (should (= (length sessions) 3))
+      (should
+       (eq (alist-get first sessions) (alist-get second sessions)))
+      (should-not
+       (eq (alist-get first sessions) (alist-get other sessions))))))
+
+(ert-deftest omnigent-integration-stops-shared-run-on-error ()
+  "Release the shared run even if ERT exits the group early."
+  (let ((run (omnigent-integration--make-run :root "/fixture"))
+        stopped)
+    (cl-letf (((symbol-function 'omnigent-integration-start)
+               (lambda () run))
+              ((symbol-function 'omnigent-integration-stop)
+               (lambda (value) (push value stopped)))
+              ((symbol-function 'ert-run-tests-batch)
+               (lambda (_selector)
+                 (omnigent-integration-with-run
+                  current (error "Abort fixture")))))
+      (should-error
+       (omnigent-integration-run-fixtures
+        '(member
+          omnigent-integration-runs-selected-tests-by-file
+          omnigent-integration-stops-shared-run-on-error)))
+      (should (equal stopped (list run))))))
+
 (ert-deftest omnigent-integration-disconnect-preserves-caller-hosts ()
   "Keep the caller's remote daemons out of integration test cleanup."
   (let* ((root "/fixture")
