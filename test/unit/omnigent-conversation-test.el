@@ -2323,6 +2323,21 @@ Images are lists of the bytes and the maximum width."
         (get-text-property (point) 'keymap)
         omnigent-conversation--markdown-link-map)))))
 
+(ert-deftest omnigent-conversation-table-width-keeps-point ()
+  "Measure windows that show the buffer without moving point to them."
+  (save-window-excursion
+    (let ((buffer (generate-new-buffer " *table-width*")))
+      (unwind-protect
+          (let ((window (split-window)))
+            (set-window-buffer window buffer)
+            (with-current-buffer buffer
+              (insert (make-string 300 ?x))
+              (set-window-point window 10)
+              (goto-char 250)
+              (should (> (omnigent-conversation--table-width) 0))
+              (should (= (point) 250))))
+        (kill-buffer buffer)))))
+
 (ert-deftest omnigent-conversation-refits-images-without-download ()
   "Re-render a cached image at a new width without downloading it again."
   (with-temp-buffer
