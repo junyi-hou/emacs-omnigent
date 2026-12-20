@@ -78,4 +78,57 @@
     (should-error (omnigent-integration-press "C-c C-z")
                   :type 'ert-test-failed)))
 
+(defvar omnigent-integration-steps-test--pressed nil
+  "Keys that the fixture menu ran, newest first.")
+
+(defvar omnigent-integration-steps-test--locked nil
+  "Non-nil when the fixture menu's locked suffix is inapt.")
+
+(defun omnigent-integration-steps-test--first ()
+  "Record the first fixture suffix."
+  (interactive)
+  (push "a" omnigent-integration-steps-test--pressed))
+
+(defun omnigent-integration-steps-test--second ()
+  "Record the second fixture suffix."
+  (interactive)
+  (push "b" omnigent-integration-steps-test--pressed))
+
+(transient-define-prefix
+ omnigent-integration-steps-test--menu
+ ()
+ "Fixture menu for menu key steps."
+ ["Fixture"
+  ("a" "First" omnigent-integration-steps-test--first)
+  ("b" "Second" omnigent-integration-steps-test--second
+   :inapt-if (lambda () omnigent-integration-steps-test--locked))])
+
+(ert-deftest omnigent-integration-answering-presses-menu-keys ()
+  "Press the listed keys, one each time the Transient menu opens."
+  (let ((omnigent-integration-steps-test--pressed nil)
+        (omnigent-integration-steps-test--locked nil))
+    (omnigent-integration-answering
+        '((omnigent-integration-steps-test--menu "b" "a"))
+      (omnigent-integration-steps-test--menu)
+      (omnigent-integration-steps-test--menu)
+      (omnigent-integration-steps-test--menu))
+    (should (equal '("a" "b") omnigent-integration-steps-test--pressed))))
+
+(ert-deftest omnigent-integration-answering-fails-inapt-menu-keys ()
+  "Fail the test when the listed key is inapt in the Transient menu."
+  (let ((omnigent-integration-steps-test--locked t))
+    (should-error
+     (omnigent-integration-answering
+         '((omnigent-integration-steps-test--menu "b"))
+       (omnigent-integration-steps-test--menu))
+     :type 'ert-test-failed)))
+
+(ert-deftest omnigent-integration-answering-fails-unknown-menu-keys ()
+  "Fail the test when the Transient menu has no listed key."
+  (should-error
+   (omnigent-integration-answering
+       '((omnigent-integration-steps-test--menu "z"))
+     (omnigent-integration-steps-test--menu))
+   :type 'ert-test-failed))
+
 ;;; omnigent-integration-steps-test.el ends here

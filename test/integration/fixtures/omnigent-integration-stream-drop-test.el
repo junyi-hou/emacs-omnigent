@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--committed-transcript (id)
   "Read server items for ID and return their visible labels and text."
@@ -77,7 +78,7 @@
                    (omnigent-integration--open-session-row id)
                  (goto-char (point-max))
                  (insert first-prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (and (omnigent-integration--message-position

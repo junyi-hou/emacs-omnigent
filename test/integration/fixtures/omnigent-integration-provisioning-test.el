@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--managed-server-command
     (omnigent root port)
@@ -68,7 +69,7 @@
          (unwind-protect
              (progn
                (omnigent-connect omnigent-server-url)
-               (funcall #'omnigent-sessions-create)
+               (omnigent-integration-run-command #'omnigent-sessions-create)
                (setq buffer
                      (omnigent-integration--wait
                       (lambda ()
@@ -111,7 +112,7 @@
                               "")))))
                  (goto-char (point-max))
                  (insert prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (and (omnigent-conversation-ready-p)
@@ -207,7 +208,38 @@
                      (cdr listing)))
                    (unwind-protect
                        (with-current-buffer buffer
-                         (omnigent--workspace-open-file id path)
+                         (omnigent-integration-answering
+                             ;; Hosts without file search browse one
+                             ;; directory per prompt: "Workspace file /DIR/: ".
+                             `(("\\`Workspace file\\(?: /\\([^:]*\\)\\)?: " .
+                                ,(lambda (prompt table)
+                                   (let ((choice
+                                          (if (string-match
+                                               "\\`Workspace file /\\([^:]*\\): "
+                                               prompt)
+                                              (let ((rest
+                                                     (string-remove-prefix
+                                                      (match-string 1 prompt)
+                                                      path)))
+                                                (if (string-match
+                                                     "\\`[^/]*/" rest)
+                                                    (match-string 0 rest)
+                                                  rest))
+                                            path)))
+                                     (should
+                                      (member
+                                       choice (all-completions "" table)))
+                                     choice))))
+                           (omnigent-integration-run-command
+                            #'omnigent-workspace-find-file)
+                           (omnigent-integration--wait
+                            (lambda ()
+                              (seq-find
+                               (lambda (candidate)
+                                 (buffer-local-value
+                                  'omnigent--workspace-file-source
+                                  candidate))
+                               (buffer-list)))))
                          (setq
                           preview
                           (omnigent-integration--wait

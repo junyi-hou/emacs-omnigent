@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--check-session-list-option (run)
   "Check when the session list opens on the server for RUN."
@@ -22,7 +23,7 @@
                  (window-live-p
                   (get-buffer-window "*omnigent-sessions*")))
               (should-not (get-buffer-window "*omnigent-sessions*"))
-              (funcall #'omnigent-session-list)
+              (omnigent-integration-run-command #'omnigent-session-list)
               (should
                (window-live-p
                 (get-buffer-window "*omnigent-sessions*"))))
@@ -81,20 +82,17 @@
             (dolist (select-agent '(nil t))
               (setq created nil)
               (if select-agent
-                  (cl-letf (((symbol-function 'omnigent--create-menu)
-                             #'ignore)
-                            ((symbol-function 'completing-read)
-                             (lambda (_prompt choices &rest _)
-                               (should (assoc selected-name choices))
-                               selected-name)))
-                    (omnigent-sessions-create '(4))
-                    (omnigent--create-agent)
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (alist-get
-                        'agent_id (cdr omnigent--create-draft))))
-                    (omnigent--create-submit))
-                (omnigent-sessions-create))
+                  (omnigent-integration-answering
+                      `((omnigent--create-menu "a" "RET")
+                        ("\\`Agent: " .
+                         ,(lambda (_prompt choices)
+                            (should (assoc selected-name choices))
+                            selected-name)))
+                    (omnigent-integration-run-command
+                     #'omnigent-sessions-create '(4))
+                    (omnigent-integration--wait (lambda () created)))
+                (omnigent-integration-run-command
+                 #'omnigent-sessions-create))
               (let ((session
                      (omnigent-integration--get-json
                       (omnigent-transport--session-path

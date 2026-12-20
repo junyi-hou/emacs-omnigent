@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-host-login ()
   "Prompt in the minibuffer after a host 403 and retry using the CLI login."
@@ -55,24 +56,21 @@
         "esac\n"))
      (set-file-modes omnigent-executable #o700)
      (unwind-protect
-         (cl-letf (((symbol-function 'omnigent--start) #'ignore)
-                   ((symbol-function 'read-string)
-                    (lambda (prompt &optional initial &rest _)
-                      (should
-                       (equal prompt "Omnigent CLI username: "))
-                      (should (equal initial "test-operator"))
-                      (push 'username prompts)
-                      "test-operator"))
-                   ((symbol-function 'read-passwd)
-                    (lambda (prompt &rest _)
-                      (should
-                       (equal prompt "Omnigent CLI password: "))
-                      (push 'password prompts)
-                      "test-password"))
-                   ((symbol-function 'pop-to-buffer)
-                    (lambda (&rest _)
-                      (ert-fail
-                       "The CLI login terminal should stay hidden"))))
+         (omnigent-integration-answering
+             `(("\\`Omnigent CLI username: \\'" .
+                ,(lambda (_prompt initial)
+                   (should (equal initial "test-operator"))
+                   (push 'username prompts)
+                   "test-operator"))
+               ("\\`Omnigent CLI password: \\'" .
+                ,(lambda (_prompt _choices)
+                   (push 'password prompts)
+                   "test-password")))
+          (cl-letf (((symbol-function 'omnigent--start) #'ignore)
+                    ((symbol-function 'pop-to-buffer)
+                     (lambda (&rest _)
+                       (ert-fail
+                        "The CLI login terminal should stay hidden"))))
            (omnigent-connect omnigent-server-url)
            (setq terminal-name
                  (format "*Omnigent CLI Login %d*"
@@ -86,7 +84,7 @@
            (with-current-buffer (get-buffer terminal-name)
              (should-not (get-buffer-window (current-buffer) t))
              (should-not
-              (string-match-p "test-password" (buffer-string)))))
+              (string-match-p "test-password" (buffer-string))))))
        (dolist (name
                 (delq nil (list terminal-name registration-name)))
          (when-let* ((buffer (get-buffer name)))

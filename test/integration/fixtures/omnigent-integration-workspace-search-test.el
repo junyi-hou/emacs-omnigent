@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-workspace-search ()
   "Search a session workspace and open a match at its line without SSH."
@@ -39,7 +40,7 @@
                    (omnigent-integration--open-session-row id)
                  (goto-char (point-max))
                  (insert "Start the workspace search fixture")
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-integration--message-position
