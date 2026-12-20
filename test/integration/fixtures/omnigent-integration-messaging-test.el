@@ -749,4 +749,161 @@ Journeys, in order:
                        (lambda () (not (buffer-live-p edit))))))))))
          (omnigent-disconnect))))))
 
+(defun omnigent-integration--queue-entry (text)
+  "Return the start of the queued message whose text is TEXT, or nil.
+Return nil unless the message carries a queue entry."
+  (when-let* ((position (omnigent-integration--message-position text)))
+    (and (get-text-property
+          position 'omnigent-conversation-queue-entry)
+         position)))
+
+(defun omnigent-integration--queue-label (text)
+  "Return the label shown before the queued message TEXT, or nil."
+  (when-let* ((position (omnigent-integration--queue-entry text)))
+    (save-excursion
+      (goto-char position)
+      (and (looking-back "\\[\\([a-z]+\\)\\] > " (line-beginning-position))
+           (match-string-no-properties 1)))))
+
+(ert-deftest omnigent-integration-messaging-queue ()
+  "Queue messages during a turn, edit, delete, and steer them.
+Journeys, in order:
+1. Queue two messages with a prefix argument while a reply streams.
+2. Press e on the first queued message, edit it in its own buffer, and
+   see the message after it held until the edit is saved.
+3. Press d on the second queued message to delete it.
+4. Queue a third message and press s to steer it into the running turn.
+5. See the edited message sent when the turn ends, and reopen the
+   session to see the steered and edited messages in the history,
+   without the deleted or original text."
+  (unless (executable-find "codex")
+    (error "The messaging integration test requires codex on PATH"))
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (first "Queue fixture first queued")
+          (edited "Queue fixture revised message")
+          (second "Queue fixture second queued")
+          (steered "Queue fixture steered")
+          (long-reply
+           "Queue turn starts and streams slowly so that messages can wait in the queue while this reply is still arriving from the model.")
+          (edited-reply "Queue fixture edited reply."))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Messaging queue journey"))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (omnigent-integration-mock-reply
+                  run "Queue fixture start"
+                  `(((text . ,long-reply)
+                     (stream . t)
+                     (chunk_delay . 0.35))))
+                 (omnigent-integration-mock-reply
+                  run edited
+                  `(((text . ,edited-reply) (stream . t))))
+                 (goto-char (point-max))
+                 (insert "Queue fixture start: write a long reply")
+                 (omnigent-integration-press "C-c C-c")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (omnigent-integration--message-position
+                     "Queue turn starts")))
+                 (ert-info
+                  ("Queue two messages with a prefix argument")
+                  (dolist (text (list first second))
+                    (goto-char (point-max))
+                    (insert text)
+                    (omnigent-integration-press "C-c C-c" '(4))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (equal (omnigent-integration--queue-label text)
+                              "queued"))))
+                  (should
+                   (< (omnigent-integration--queue-entry first)
+                      (omnigent-integration--queue-entry second)))
+                  (should-not
+                   (omnigent-integration--message-position
+                    (concat "[steering] > " first))))
+                 (ert-info
+                  ("Press e to edit the first queued message")
+                  (goto-char (omnigent-integration--queue-entry first))
+                  (omnigent-integration-press "e")
+                  (let ((edit (current-buffer)))
+                    (should (derived-mode-p 'omnigent-queue-edit-mode))
+                    (should (equal (buffer-string) first))
+                    (with-current-buffer buffer
+                      (should
+                       (equal (omnigent-integration--queue-label first)
+                              "editing"))
+                      (should
+                       (equal (omnigent-integration--queue-label second)
+                              "held")))
+                    (erase-buffer)
+                    (insert edited)
+                    (omnigent-integration-press "C-c C-c")
+                    (should-not (buffer-live-p edit)))
+                  (set-buffer buffer)
+                  (should
+                   (equal (omnigent-integration--queue-label edited)
+                          "queued"))
+                  (should-not (omnigent-integration--queue-entry first)))
+                 (ert-info
+                  ("Press d to delete the second queued message")
+                  (goto-char (omnigent-integration--queue-entry second))
+                  (omnigent-integration-press "d")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not (omnigent-integration--message-position
+                           second)))))
+                 (ert-info
+                  ("Queue a message and press s to steer it now")
+                  (goto-char (point-max))
+                  (insert steered)
+                  (omnigent-integration-press "C-c C-c" '(4))
+                  (goto-char
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (omnigent-integration--queue-entry steered))))
+                  (omnigent-integration-press "s")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not (omnigent-integration--queue-entry steered))))
+                  (should
+                   (equal (omnigent-integration--queue-label edited)
+                          "queued")))
+                 (ert-info
+                  ("See the edited message sent when the turn ends")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-integration--message-position
+                           edited-reply)
+                          (not (omnigent-integration--queue-entry
+                                edited))
+                          (omnigent-conversation-ready-p)))))
+                 (kill-buffer buffer))
+               (ert-info
+                ("Reopen the session and check the sent messages")
+                (with-current-buffer
+                    (omnigent-integration--open-session-row id)
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      edited-reply)))
+                  (omnigent-integration--check-message-history
+                   (list steered edited edited-reply))
+                  (should-not
+                   (omnigent-integration--message-position second))
+                  (should-not
+                   (omnigent-integration--message-position first))))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
+
 ;;; omnigent-integration-messaging-test.el ends here
