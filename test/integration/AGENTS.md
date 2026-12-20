@@ -5,25 +5,23 @@ you add or change an integration test.
 
 ## What to test
 
-A user journey is a sequence of user-visible steps that reaches a goal. For
-example: open a PR diff, comment on a line, and attach the comment to the
-chat draft. A change adds or changes a journey if it does one of these:
+A user journey is the sequence of steps a user takes to reach a goal.
+For example, a user opens a PR diff, comments on a line, and attaches the
+comment to the chat draft.
 
-- Adds an interactive command, a key binding, or a menu item.
-- Changes what a command shows, asks, or sends to the server.
-- Changes which window or buffer a command selects, or where it leaves point.
-- Adds a new kind of content to a buffer, such as an inline image or a
-  folded block.
+Whenever a change adds or affects a user journey, add or update its
+integration test and journey record in the same change. Compare the
+journey before and after the change. At each step, consider what the user
+can do, what they must do, and what they see. A difference at any
+step counts, even when the command and the final result stay the same.
 
 For each journey, the test must:
 
 1. Start the journey from the command, key binding, or menu item that the
    user uses.
 2. Answer each prompt that the journey asks.
-3. Check the result that the user sees in the buffer, the session list, or
-   the echo area.
-   For focus or point changes, check the selected window, its buffer, and
-   point before the test switches buffers or moves point.
+3. Check the result of each affected step before the next test action
+   can hide or change that result.
 4. Check the server state through the API when the journey changes it.
 5. Check the failure or cancel path when the journey has one that the user
    can reach, such as a confirmation that the user declines.
