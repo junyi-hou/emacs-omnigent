@@ -2408,14 +2408,18 @@ repository.  Keep the session ID and the unsent composer draft."
 
 (defun omnigent--move-sandbox-p ()
   "Return the selected provider for a sandbox destination."
-  (alist-get 'provider omnigent--move-draft))
+  (when (alist-get 'managed omnigent--move-draft)
+    (alist-get 'provider omnigent--move-draft)))
 
 (defun omnigent--move-type ()
   "Switch between machine and sandbox destinations."
   (interactive)
-  (setf (alist-get 'provider omnigent--move-draft)
-        (unless (omnigent--move-sandbox-p)
-          (car (alist-get 'providers omnigent--move-draft))))
+  (when-let* ((providers (alist-get 'providers omnigent--move-draft)))
+    (unless (alist-get 'provider omnigent--move-draft)
+      (setf (alist-get 'provider omnigent--move-draft)
+            (car providers)))
+    (setf (alist-get 'managed omnigent--move-draft)
+          (not (omnigent--move-sandbox-p))))
   (omnigent--move-menu))
 
 (defun omnigent--move-host ()
@@ -2575,34 +2579,50 @@ repository.  Keep the session ID and the unsent composer draft."
  omnigent--move-menu
  ()
  "Choose where to run the current conversation."
- [["Destination" ("t" omnigent--move-type
-    :if (lambda () (alist-get 'providers omnigent--move-draft))
-    :description
-    (lambda ()
-      (if (omnigent--move-sandbox-p)
-          "Type: Sandbox"
-        "Type: Machine")))
+ ["Destination" ("t" omnigent--move-type
+   :inapt-if-not (lambda () (alist-get 'providers omnigent--move-draft))
+   :description
+   (lambda ()
+     (if (omnigent--move-sandbox-p)
+         "Execution host type (New managed sandbox)"
+       "Execution host type (External host)")))]
+ [[:description
+   (lambda ()
+     (if (omnigent--move-sandbox-p)
+         (propertize "External host" 'face 'shadow)
+       "External host"))
    ("h"
     omnigent--move-host
-    :if-not omnigent--move-sandbox-p
+    :inapt-if omnigent--move-sandbox-p
     :description (lambda () (omnigent--move-label "Host" 'host)))
-   ("p"
-    omnigent--move-provider
-    :if omnigent--move-sandbox-p
-    :description (lambda () (omnigent--move-label "Provider" 'provider)))]
-  ["Workspace" ("w"
+   ("w"
     omnigent--move-directory
-    :if-not omnigent--move-sandbox-p
-    :description (lambda () (omnigent--move-label "Directory" 'directory)))
+    :inapt-if omnigent--move-sandbox-p
+    :description (lambda () (omnigent--move-label "Directory" 'directory)))]
+  [:description
+   (lambda ()
+     (cond
+      ((omnigent--move-sandbox-p)
+       "New managed sandbox")
+      ((alist-get 'providers omnigent--move-draft)
+       (propertize "New managed sandbox" 'face 'shadow))
+      (t
+       (propertize "New managed sandbox (unavailable)"
+                   'face
+                   'shadow))))
+   ("s"
+    omnigent--move-provider
+    :inapt-if-not omnigent--move-sandbox-p
+    :description (lambda () (omnigent--move-label "Sandbox provider" 'provider)))
    ("r" omnigent--move-repository
-    :if omnigent--move-sandbox-p
+    :inapt-if-not omnigent--move-sandbox-p
     :description
     (lambda ()
       (format "Repository: %s"
               (or (alist-get 'repository omnigent--move-draft)
-                  "Empty"))))
+                  "Server default"))))
    ("b" omnigent--move-branch
-    :if
+    :inapt-if-not
     (lambda ()
       (and (omnigent--move-sandbox-p)
            (alist-get 'repository omnigent--move-draft)))
