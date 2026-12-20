@@ -54,6 +54,33 @@
     (omnigent-sessions-move-host
      '((id . "conv_a")) "new" "/repo" nil #'ignore)))
 
+(ert-deftest omnigent-move-destination-type ()
+  "Keep the chosen provider across destination changes and omit the default repo."
+  (let ((omnigent--move-draft
+         (list
+          (cons 'providers '("one" "two"))
+          (cons 'directory "/work"))))
+    (cl-letf (((symbol-function 'omnigent--move-menu) #'ignore)
+              ((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method _path _callback &optional data)
+                 (should
+                  (equal data '((sandbox_provider . "two")))))))
+      (should-not (omnigent--move-sandbox-p))
+      (omnigent--move-type)
+      (should (equal (omnigent--move-sandbox-p) "one"))
+      (setf (alist-get 'provider omnigent--move-draft) "two")
+      (omnigent--move-type)
+      (should-not (omnigent--move-sandbox-p))
+      (should
+       (equal (alist-get 'directory omnigent--move-draft) "/work"))
+      (omnigent--move-type)
+      (omnigent-sessions-move-host
+       '((id . "conv_a"))
+       nil
+       (alist-get 'repository omnigent--move-draft)
+       (omnigent--move-sandbox-p)
+       #'ignore))))
+
 (ert-deftest omnigent-move-sandbox ()
   "Use only eligible providers and send a repository instead of a native path."
   (let ((info
