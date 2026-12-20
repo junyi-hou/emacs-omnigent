@@ -4326,9 +4326,9 @@ chat, and \\[omnigent-quote-edit-discard] discards it."
                "  \\[omnigent-quote-edit-side-chat] Side chat"
                "  \\[omnigent-quote-edit-discard] Discard"))))
 
-(defun omnigent--quote-edit-append (source quote display)
+(defun omnigent--quote-edit-append (source quote)
   "Append QUOTE to the edit buffer of SOURCE, creating it when needed.
-Display and select the buffer when DISPLAY is non-nil."
+Select the edit buffer and leave point at the end of QUOTE."
   (let ((buffer
          (if (buffer-live-p
               (buffer-local-value
@@ -4345,6 +4345,7 @@ Display and select the buffer when DISPLAY is non-nil."
              (with-current-buffer source
                (setq omnigent-conversation--quote-edit-buffer edit))
              edit))))
+    (pop-to-buffer buffer)
     (with-current-buffer buffer
       (goto-char (point-max))
       (unless (bobp)
@@ -4353,15 +4354,12 @@ Display and select the buffer when DISPLAY is non-nil."
           (max 0
                (- 2 (save-excursion (- (skip-chars-backward "\n")))))
           ?\n)))
-      (insert quote))
-    (if display
-        (pop-to-buffer buffer)
-      (message "Quoted into %s" (buffer-name buffer)))))
+      (insert quote))))
 
 (defun omnigent-conversation-quote-response (start end &optional edit)
   "Append the selected agent response text from START to END as a quote.
 With a prefix argument EDIT, put the quote in a dedicated edit buffer
-and display it.  While that buffer exists, later quotes go to it too."
+and select it.  Later quotes also select that buffer while it exists."
   (interactive (if (use-region-p)
                    (list
                     (region-beginning)
@@ -4389,11 +4387,11 @@ and display it.  While that buffer exists, later quotes go to it too."
                            (buffer-substring-no-properties start end)
                            "\n")
                           "\n")))
+    (deactivate-mark)
     (if (or edit
             (buffer-live-p omnigent-conversation--quote-edit-buffer))
-        (omnigent--quote-edit-append (current-buffer) quote edit)
-      (omnigent--composer-insert-block quote))
-    (deactivate-mark)))
+        (omnigent--quote-edit-append (current-buffer) quote)
+      (omnigent--composer-insert-block quote))))
 
 (defun omnigent--quote-edit-source ()
   "Return the live conversation buffer for the current quote edit buffer."
