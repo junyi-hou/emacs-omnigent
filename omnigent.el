@@ -1048,10 +1048,9 @@ A fork inherits the agent, model, effort and launch arguments."
        (alist-get 'git (cdr draft)) nil)
       t)))
 
-(defun omnigent--create-project-defaults (draft project finish)
-  "Set creation defaults for PROJECT in DRAFT, then call FINISH."
-  (let* ((fields (cdr draft))
-         (row
+(defun omnigent--project-repository-url (project)
+  "Return the configured repository URL for PROJECT, if available."
+  (let* ((row
           (cl-find
            project
            omnigent-sessions-projects
@@ -1059,7 +1058,12 @@ A fork inherits the agent, model, effort and launch arguments."
            :test #'equal))
          (config (alist-get 'config row))
          (url (alist-get 'url (alist-get 'repository config))))
-    (when (and (stringp url) (not (string-empty-p url)))
+    (and (stringp url) (not (string-empty-p url)) url)))
+
+(defun omnigent--create-project-defaults (draft project finish)
+  "Set creation defaults for PROJECT in DRAFT, then call FINISH."
+  (let ((fields (cdr draft)))
+    (when-let* ((url (omnigent--project-repository-url project)))
       (setf (alist-get 'workspaces fields) (vector url)))
     (if (omnigent--create-managed-p)
         (funcall finish)
@@ -2309,6 +2313,12 @@ Call CANCEL after reporting a worktree lookup failure."
 (defvar omnigent--move-draft nil
   "Destination and source session for the active host menu.")
 
+(defun omnigent--move-repository-url-p (url)
+  "Return non-nil if URL is a repository URL for a sandbox move."
+  (string-match-p
+   "\\`\\(?:https://[^/@[:space:]]+/\\|git@[^:[:space:]]+:\\)[^#[:space:]]+\\'"
+   url))
+
 (defun omnigent--move-providers (info)
   "Return sandbox providers that accept session moves according to INFO."
   (when (and (eq t (alist-get 'managed_sandboxes_enabled info))
@@ -2394,7 +2404,14 @@ repository.  Keep the session ID and the unsent composer draft."
                       (host)
                       (directory)
                       (provider)
-                      (repository)
+                      (repository
+                       .
+                       ,(when-let* ((url
+                                     (omnigent--project-repository-url
+                                      (alist-get 'project_id source)))
+                                    ((omnigent--move-repository-url-p
+                                      url)))
+                          url))
                       (branch)
                       (providers
                        .
@@ -2466,12 +2483,8 @@ repository.  Keep the session ID and the unsent composer draft."
           (read-string "Repository URL: "
                        (alist-get
                         'repository omnigent--move-draft)))))
-    (unless
-        (or
-         (string-empty-p url)
-         (string-match-p
-          "\\`\\(?:https://[^/@[:space:]]+/\\|git@[^:[:space:]]+:\\)[^#[:space:]]+\\'"
-          url))
+    (unless (or (string-empty-p url)
+                (omnigent--move-repository-url-p url))
       (user-error
        "Use an HTTPS or git@host:path URL and set the branch separately"))
     (setf
