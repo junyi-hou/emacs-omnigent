@@ -1025,6 +1025,7 @@ A fork inherits the agent, model, effort and launch arguments."
        . ,(or omnigent-session-default-host-type "external"))
       (host_id . ,omnigent-session-default-host)
       (workspace . ,omnigent-session-default-workspace)
+      (routing . pending)
       (agent_reference . ,omnigent-session-default-agent)
       (sandbox_provider . ,(alist-get 'sandbox_provider sandbox))
       (sandbox_profile_id . ,profile)
@@ -1334,6 +1335,64 @@ When KEEP is non-nil, retain fields already set in the draft."
      (alist-get 'skill_harness (cdr draft)) (alist-get 'harness agent)
      (alist-get 'agent_reference (cdr draft)) nil)))
 
+(defun omnigent--create-routing (info)
+  "Return the initial routing choice for server INFO, or nil if unavailable."
+  (when (and (eq (alist-get 'smart_routing_enabled info) t)
+             (or (not (assq 'smart_routing_sources info))
+                 (eq
+                  (alist-get
+                   'external (alist-get 'smart_routing_sources info))
+                  t)))
+    (pcase omnigent-session-default-smart-routing
+      ('auto 'auto)
+      ('manual
+       (if (eq (alist-get 'smart_routing_automatic_approval info) t)
+           'manual
+         'off))
+      (_ 'off))))
+
+(defun omnigent--create-check-routing (continue)
+  "Check routing once for the current draft before calling CONTINUE."
+  (let ((draft omnigent--create-draft)
+        (default omnigent-session-default-smart-routing))
+    (omnigent--create-discover
+     draft "/v1/info"
+     (lambda (status body)
+       (let ((info
+              (and (omnigent-transport-success-p status)
+                   (listp body)
+                   body))
+             (omnigent-session-default-smart-routing default))
+         (setf
+          (alist-get 'routing (cdr draft)) (omnigent--create-routing info)
+          (alist-get 'routing_review (cdr draft)) (eq (alist-get 'smart_routing_automatic_approval info) t))
+         (funcall continue))))))
+
+(defun omnigent--create-routing-p ()
+  "Return non-nil for a routed top-level draft."
+  (let ((fields (cdr omnigent--create-draft)))
+    (and (not (alist-get 'parent_session_id fields))
+         (memq (alist-get 'routing fields) '(auto manual)))))
+
+(defun omnigent--create-toggle-routing ()
+  "Toggle Smart Routing for this draft."
+  (interactive)
+  (setf (alist-get 'routing (cdr omnigent--create-draft))
+        (if (omnigent--create-routing-p)
+            'off
+          'auto))
+  (omnigent--create-menu))
+
+(defun omnigent--create-toggle-review ()
+  "Toggle automatic and manual review for this routed draft."
+  (interactive)
+  (let ((fields (cdr omnigent--create-draft)))
+    (setf (alist-get 'routing fields)
+          (if (eq (alist-get 'routing fields) 'manual)
+              'auto
+            'manual)))
+  (omnigent--create-menu))
+
 (defun omnigent--create-resolve (draft &optional session menu)
   "Resolve DRAFT using SESSION context and submit.
 When MENU is non-nil, restore the draft after a failed request."
@@ -1356,7 +1415,18 @@ When MENU is non-nil, restore the draft after a failed request."
                                          (menu
                                           (omnigent--create-menu))))
                                       session t))
-     ((not (alist-get 'agent_id fields))
+     ((and (omnigent--create-routing-p)
+           (not (alist-get 'routing_agent fields)))
+      ;; The server replaces this native wrapper after routing.
+      (omnigent-sessions--read-agent
+       (car draft)
+       (lambda (id)
+         (when (and id (eq draft omnigent--create-draft))
+           (setf (alist-get 'routing_agent (cdr draft)) id)
+           (omnigent--create-resolve draft nil menu)))
+       nil "claude-native-ui"))
+     ((and (not (omnigent--create-routing-p))
+           (not (alist-get 'agent_id fields)))
       (omnigent-sessions--read-agent
        (car draft)
        (lambda (agent)
@@ -1388,9 +1458,36 @@ When MENU is non-nil, restore the draft after a failed request."
 (defun omnigent--create-send (draft menu)
   "Send DRAFT and restore MENU after a failed request when non-nil."
   (let* ((fields (copy-alist (cdr draft)))
-         (selection (alist-get 'worktree_selection fields)))
-    (setq fields (assq-delete-all 'worktree_selection fields))
-    (setq fields (assq-delete-all 'skill_harness fields))
+         (selection (alist-get 'worktree_selection fields))
+         (routing
+          (and (omnigent--create-routing-p)
+               (alist-get 'routing fields)))
+         (prompt
+          (and routing
+               (read-string "First message to route and send: "))))
+    (when routing
+      (when (string-blank-p prompt)
+        (user-error "Smart Routing requires a first message"))
+      (dolist (key
+               '(agent_reference
+                 model_override
+                 reasoning_effort
+                 terminal_launch_args
+                 permission_mode
+                 approval_mode
+                 automatic_approval))
+        (setq fields (assq-delete-all key fields)))
+      (setf
+       (alist-get 'agent_id fields) (alist-get 'routing_agent fields)
+       (alist-get 'harness_override fields) "auto"
+       (alist-get 'cost_control_mode_override fields) "on"
+       (alist-get 'smart_routing_message fields) prompt)
+      (when (eq routing 'manual)
+        (setf (alist-get 'automatic_approval fields) :json-false)))
+    (dolist (key
+             '(worktree_selection
+               skill_harness routing routing_agent routing_review))
+      (setq fields (assq-delete-all key fields)))
     (cond
      ((alist-get 'parent_session_id fields)
       ;; A child uses its parent's runner.
@@ -1409,7 +1506,9 @@ When MENU is non-nil, restore the draft after a failed request."
     (let ((host (alist-get 'host_id fields))
           (path (alist-get 'workspace fields))
           (agent (alist-get 'agent_id fields))
-          (harness (alist-get 'skill_harness (cdr draft)))
+          (harness
+           (unless routing
+             (alist-get 'skill_harness (cdr draft))))
           buffer
           preview)
       ;; Either request can finish first. Never delay creation for skills.
@@ -1439,12 +1538,15 @@ When MENU is non-nil, restore the draft after a failed request."
        (car draft) fields
        (lambda (status body)
          (omnigent-sessions--created status body)
-         (when (and harness
+         (when (and (or harness prompt)
                     (omnigent-transport-success-p status)
                     (listp body)
                     (alist-get 'id body))
            (setq buffer
                  (omnigent-sessions-buffer (alist-get 'id body)))
+           (when (and prompt buffer)
+             (with-current-buffer buffer
+               (omnigent--conversation-message prompt t)))
            (when preview
              (omnigent--conversation-command-catalog-result
               buffer status preview
@@ -1460,7 +1562,12 @@ When MENU is non-nil, restore the draft after a failed request."
   (interactive)
   (if (omnigent--create-fork-p)
       (omnigent--fork-resolve omnigent--create-draft)
-    (omnigent--create-resolve omnigent--create-draft nil t)))
+    (if (and omnigent-session-default-smart-routing
+             (eq
+              (alist-get 'routing (cdr omnigent--create-draft))
+              'pending))
+        (omnigent--create-check-routing #'omnigent--create-submit)
+      (omnigent--create-resolve omnigent--create-draft nil t))))
 
 (defun omnigent--create-host ()
   "Choose a connected execution host for this draft."
@@ -1940,9 +2047,11 @@ Call CANCEL after reporting a worktree lookup failure."
 
 (defun omnigent--create-open-menu ()
   "Resolve the default worktree when possible and show the draft menu."
-  (omnigent--create-default-worktree
-   omnigent--create-draft #'omnigent--create-menu
-   #'omnigent--create-menu))
+  (if (eq (alist-get 'routing (cdr omnigent--create-draft)) 'pending)
+      (omnigent--create-check-routing #'omnigent--create-open-menu)
+    (omnigent--create-default-worktree
+     omnigent--create-draft #'omnigent--create-menu
+     #'omnigent--create-menu)))
 
 (defun omnigent--create-worktree ()
   "Pick the current checkout, another checkout, or a fresh worktree."
@@ -2167,8 +2276,31 @@ Call CANCEL after reporting a worktree lookup failure."
                        :test #'equal)))))
        (format "Project (%s)"
                (or (alist-get 'name project) id "Unassigned")))))
+  ("R" omnigent--create-toggle-routing
+   :if
+   (lambda ()
+     (let ((fields (cdr omnigent--create-draft)))
+       (and (not (alist-get 'parent_session_id fields))
+            (memq (alist-get 'routing fields) '(off auto manual)))))
+   :description
+   (lambda ()
+     (if (omnigent--create-routing-p)
+         "Smart Routing (on)"
+       "Smart Routing (off)")))
+  ("A" omnigent--create-toggle-review
+   :if
+   (lambda ()
+     (and (omnigent--create-routing-p)
+          (alist-get 'routing_review (cdr omnigent--create-draft))))
+   :description
+   (lambda ()
+     (if (eq
+          (alist-get 'routing (cdr omnigent--create-draft)) 'manual)
+         "Review (Manual)"
+       "Review (Auto)")))
   ("a"
    omnigent--create-agent
+   :if-not omnigent--create-routing-p
    :description (lambda () (omnigent--create-label 'agent_id "Agent")))
   ("H" omnigent--create-history
    :if omnigent--create-fork-p
@@ -2180,8 +2312,10 @@ Call CANCEL after reporting a worktree lookup failure."
                  "Full history"))))
   ("m"
    omnigent--create-model
+   :if-not omnigent--create-routing-p
    :description (lambda () (omnigent--create-label 'model_override "Model ID")))
   ("e" omnigent--create-effort
+   :if-not omnigent--create-routing-p
    :description
    (lambda ()
      (omnigent--create-label 'reasoning_effort "Reasoning effort")))
@@ -2189,6 +2323,7 @@ Call CANCEL after reporting a worktree lookup failure."
    omnigent--create-title
    :description (lambda () (omnigent--create-label 'title "Title")))
   ("l" omnigent--create-args
+   :if-not omnigent--create-routing-p
    :description
    (lambda ()
      (omnigent--create-label

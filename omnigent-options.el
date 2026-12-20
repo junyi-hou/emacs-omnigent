@@ -59,6 +59,18 @@ The server keeps the branch.  Uncommitted changes can be lost."
   :type 'boolean
   :group 'omnigent)
 
+(defcustom omnigent-session-default-smart-routing nil
+  "Default Smart Routing choice for new top-level sessions.
+Nil uses the configured agent.  The symbol auto lets the server choose
+the agent and model.  The symbol manual also requests manual review.
+If the server lacks the requested capability, use the configured agent."
+  :type
+  '(choice
+    (const :tag "Off" nil)
+    (const :tag "Server review default" auto)
+    (const :tag "Manual review" manual))
+  :group 'omnigent-session-creation)
+
 (defcustom omnigent-session-default-agent nil
   "Registered agent name or ID for new sessions.
 Use the ID if multiple agents share the name.

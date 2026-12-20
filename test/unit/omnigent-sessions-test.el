@@ -2,6 +2,74 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-create-routing-capabilities ()
+  "Only offer native routing and manual review when available."
+  (let ((omnigent-session-default-smart-routing 'manual))
+    (should-not (omnigent--create-routing nil))
+    (should-not
+     (omnigent--create-routing
+      '((smart_routing_enabled . :json-false))))
+    (should-not
+     (omnigent--create-routing
+      '((smart_routing_enabled . t)
+        (smart_routing_sources (external . :json-false)))))
+    (should
+     (eq
+      (omnigent--create-routing '((smart_routing_enabled . t))) 'off))
+    (should
+     (eq
+      (omnigent--create-routing
+       '((smart_routing_enabled . t)
+         (smart_routing_automatic_approval . t)))
+      'manual))))
+
+(ert-deftest omnigent-create-routing-request ()
+  "Route the first message and send it once after creation."
+  (let* ((draft
+          (list
+           omnigent-transport--generation
+           '(routing . manual)
+           '(routing_agent . "wrapper")
+           '(agent_reference . "fixed")
+           '(model_override . "fixed")))
+         (omnigent--create-draft draft)
+         (buffer (current-buffer))
+         sent)
+    (cl-letf (((symbol-function 'read-string)
+               (lambda (&rest _) "Fix it"))
+              ((symbol-function 'omnigent-sessions--created) #'ignore)
+              ((symbol-function 'omnigent-sessions-buffer)
+               (lambda (_) buffer))
+              ((symbol-function 'omnigent--conversation-message)
+               (lambda (text &rest _) (push text sent)))
+              ((symbol-function 'omnigent-sessions--submit-create)
+               (lambda (_ fields callback)
+                 (should
+                  (equal (alist-get 'agent_id fields) "wrapper"))
+                 (should
+                  (equal (alist-get 'harness_override fields) "auto"))
+                 (should
+                  (equal
+                   (alist-get
+                    'cost_control_mode_override fields)
+                   "on"))
+                 (should
+                  (equal
+                   (alist-get
+                    'smart_routing_message fields)
+                   "Fix it"))
+                 (should
+                  (eq
+                   (alist-get 'automatic_approval fields)
+                   :json-false))
+                 (should-not (assq 'model_override fields))
+                 (should-not (assq 'routing fields))
+                 (funcall callback 200 '((id . "new"))))))
+      (omnigent--create-send draft t)
+      (should (equal sent '("Fix it")))
+      (should
+       (equal (alist-get 'model_override (cdr draft)) "fixed")))))
+
 (ert-deftest omnigent-session-display-pull-requests ()
   "Prefer regular descendants for shared PRs and ignore side chats."
   (let ((omnigent-sessions--children (make-hash-table :test 'equal))
