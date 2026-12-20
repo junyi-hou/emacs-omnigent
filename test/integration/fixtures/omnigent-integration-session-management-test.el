@@ -334,6 +334,7 @@
                  (let* ((file
                          (expand-file-name "management.txt"
                                            workspace))
+                        (omnigent-session-use-random-worktree t)
                         (omnigent-session-default-host
                          (alist-get 'host_id session))
                         (omnigent-session-default-agent

@@ -1022,6 +1022,7 @@
   (let ((omnigent-session-default-host-type "managed")
         (omnigent-session-default-host nil)
         (omnigent-session-default-workspace "/configured")
+        (omnigent-session-use-random-worktree t)
         root)
     (cl-letf (((symbol-function 'project-current)
                (lambda (&rest _) (and root (cons 'transient root))))
@@ -1040,6 +1041,9 @@
                     (equal
                      (alist-get 'workspace fields)
                      (expand-file-name (or root default-directory))))
+                   (should
+                    (equal (alist-get 'worktree_selection fields)
+                           (list (alist-get 'workspace fields))))
                    (should-not (assq 'project_id fields))
                    (should-not (alist-get 'git fields))))))
       (with-temp-buffer
