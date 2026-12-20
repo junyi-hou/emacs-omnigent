@@ -1343,13 +1343,9 @@ When KEEP is non-nil, retain fields already set in the draft."
                   (alist-get
                    'external (alist-get 'smart_routing_sources info))
                   t)))
-    (pcase omnigent-session-default-smart-routing
-      ('auto 'auto)
-      ('manual
-       (if (eq (alist-get 'smart_routing_automatic_approval info) t)
-           'manual
-         'off))
-      (_ 'off))))
+    (if (eq omnigent-session-default-smart-routing t)
+        'on
+      'off)))
 
 (defun omnigent--create-check-routing (continue)
   "Check routing once for the current draft before calling CONTINUE."
@@ -1363,16 +1359,15 @@ When KEEP is non-nil, retain fields already set in the draft."
                    (listp body)
                    body))
              (omnigent-session-default-smart-routing default))
-         (setf
-          (alist-get 'routing (cdr draft)) (omnigent--create-routing info)
-          (alist-get 'routing_review (cdr draft)) (eq (alist-get 'smart_routing_automatic_approval info) t))
+         (setf (alist-get 'routing (cdr draft))
+               (omnigent--create-routing info))
          (funcall continue))))))
 
 (defun omnigent--create-routing-p ()
   "Return non-nil for a routed top-level draft."
   (let ((fields (cdr omnigent--create-draft)))
     (and (not (alist-get 'parent_session_id fields))
-         (memq (alist-get 'routing fields) '(auto manual)))))
+         (eq (alist-get 'routing fields) 'on))))
 
 (defun omnigent--create-toggle-routing ()
   "Toggle Smart Routing for this draft."
@@ -1380,17 +1375,7 @@ When KEEP is non-nil, retain fields already set in the draft."
   (setf (alist-get 'routing (cdr omnigent--create-draft))
         (if (omnigent--create-routing-p)
             'off
-          'auto))
-  (omnigent--create-menu))
-
-(defun omnigent--create-toggle-review ()
-  "Toggle automatic and manual review for this routed draft."
-  (interactive)
-  (let ((fields (cdr omnigent--create-draft)))
-    (setf (alist-get 'routing fields)
-          (if (eq (alist-get 'routing fields) 'manual)
-              'auto
-            'manual)))
+          'on))
   (omnigent--create-menu))
 
 (defun omnigent--create-resolve (draft &optional session menu)
@@ -1459,9 +1444,7 @@ When MENU is non-nil, restore the draft after a failed request."
   "Send DRAFT and restore MENU after a failed request when non-nil."
   (let* ((fields (copy-alist (cdr draft)))
          (selection (alist-get 'worktree_selection fields))
-         (routing
-          (and (omnigent--create-routing-p)
-               (alist-get 'routing fields)))
+         (routing (omnigent--create-routing-p))
          (prompt
           (and routing
                (read-string "First message to route and send: "))))
@@ -1481,12 +1464,10 @@ When MENU is non-nil, restore the draft after a failed request."
        (alist-get 'agent_id fields) (alist-get 'routing_agent fields)
        (alist-get 'harness_override fields) "auto"
        (alist-get 'cost_control_mode_override fields) "on"
-       (alist-get 'smart_routing_message fields) prompt)
-      (when (eq routing 'manual)
-        (setf (alist-get 'automatic_approval fields) :json-false)))
+       (alist-get 'smart_routing_message fields) prompt))
     (dolist (key
              '(worktree_selection
-               skill_harness routing routing_agent routing_review))
+               skill_harness routing routing_agent))
       (setq fields (assq-delete-all key fields)))
     (cond
      ((alist-get 'parent_session_id fields)
@@ -1562,7 +1543,7 @@ When MENU is non-nil, restore the draft after a failed request."
   (interactive)
   (if (omnigent--create-fork-p)
       (omnigent--fork-resolve omnigent--create-draft)
-    (if (and omnigent-session-default-smart-routing
+    (if (and (eq omnigent-session-default-smart-routing t)
              (eq
               (alist-get 'routing (cdr omnigent--create-draft))
               'pending))
@@ -2281,23 +2262,12 @@ Call CANCEL after reporting a worktree lookup failure."
    (lambda ()
      (let ((fields (cdr omnigent--create-draft)))
        (and (not (alist-get 'parent_session_id fields))
-            (memq (alist-get 'routing fields) '(off auto manual)))))
+            (memq (alist-get 'routing fields) '(off on)))))
    :description
    (lambda ()
      (if (omnigent--create-routing-p)
          "Smart Routing (on)"
        "Smart Routing (off)")))
-  ("A" omnigent--create-toggle-review
-   :if
-   (lambda ()
-     (and (omnigent--create-routing-p)
-          (alist-get 'routing_review (cdr omnigent--create-draft))))
-   :description
-   (lambda ()
-     (if (eq
-          (alist-get 'routing (cdr omnigent--create-draft)) 'manual)
-         "Review (Manual)"
-       "Review (Auto)")))
   ("a"
    omnigent--create-agent
    :if-not omnigent--create-routing-p
