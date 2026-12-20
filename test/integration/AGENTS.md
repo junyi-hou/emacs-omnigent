@@ -11,6 +11,7 @@ chat draft. A change adds or changes a journey if it does one of these:
 
 - Adds an interactive command, a key binding, or a menu item.
 - Changes what a command shows, asks, or sends to the server.
+- Changes which window or buffer a command selects, or where it leaves point.
 - Adds a new kind of content to a buffer, such as an inline image or a
   folded block.
 
@@ -21,6 +22,8 @@ For each journey, the test must:
 2. Answer each prompt that the journey asks.
 3. Check the result that the user sees in the buffer, the session list, or
    the echo area.
+   For focus or point changes, check the selected window, its buffer, and
+   point before the test switches buffers or moves point.
 4. Check the server state through the API when the journey changes it.
 5. Check the failure or cancel path when the journey has one that the user
    can reach, such as a confirmation that the user declines.
