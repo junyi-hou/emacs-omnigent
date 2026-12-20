@@ -243,10 +243,12 @@
                               (not buffer-read-only)
                               (omnigent-integration--message-position
                                "section24")
-                              (eq
+                              ;; The reply finished while the conversation
+                              ;; was hidden, so the row can mark it unread.
+                              (memq
                                (omnigent-integration--session-row-face
                                 id)
-                               'omnigent-session-idle)))))
+                               '(omnigent-session-idle success))))))
                       (ert-test-failed
                        (let* ((current-stream
                                omnigent-conversation--stream)

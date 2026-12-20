@@ -338,6 +338,14 @@ Use a pending REST request for session ID to check callback invalidation."
                    (error
                     (message "Conversation transcript:\n%s"
                              (buffer-string))
+                    (message
+                     "Point %S, prompt start %S, selected window %S, windows %S"
+                     (point) omnigent-conversation--prompt-start
+                     (selected-window)
+                     (mapcar
+                      (lambda (window)
+                        (list window (window-point window)))
+                      (get-buffer-window-list nil nil t)))
                     (signal (car err) (cdr err)))))
                ;; Batch CI has no graphical frame. Check the display property
                ;; and image bytes at the boundary to the Emacs image library.
