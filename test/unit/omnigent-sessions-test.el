@@ -1049,8 +1049,9 @@
                      (alist-get 'workspace fields)
                      (expand-file-name (or root default-directory))))
                    (should
-                    (equal (alist-get 'worktree_selection fields)
-                           (list (alist-get 'workspace fields))))
+                    (equal
+                     (alist-get 'worktree_selection fields)
+                     (list (alist-get 'workspace fields))))
                    (should-not (assq 'project_id fields))
                    (should-not (alist-get 'git fields))))))
       (with-temp-buffer
