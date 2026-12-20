@@ -184,6 +184,14 @@ checks do not remove the subscription gap described above.
   conversation recovery options control these limits.
 - After laptop resume or a long scheduling gap, restart stale connections through
   their existing handles. Do not call the destructive server-selection reset.
+- When session updates reopen after a detected loss (a scheduling gap, inactivity, or a
+  failed attempt), close the server's pooled REST connections before the open callback
+  runs. Fail pending REST requests with a connection error and do not send them again,
+  because the server can have received them. A routine reopen keeps the connections.
+- When a GET on a reused REST connection gets 403, close the server's pooled connections
+  and send the GET once more on a new connection. A connection opened on an earlier
+  network route can get 403 from an IP access list. Report a 403 on a new connection, or
+  for another method, as an access failure.
 - Give connection establishment and snapshot reads bounded timeouts. Cancel or ignore
   superseded work using connection generations and stream attempt numbers. A snapshot
   timeout invalidates the conversation; late results must not change it.
