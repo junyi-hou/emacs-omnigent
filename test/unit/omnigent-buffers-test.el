@@ -2793,7 +2793,7 @@ ls -la
                              'omnigent-session-id
                              "diff-test")))
               (goto-char (point-min))
-              (call-interactively (key-binding (kbd "C-c C-g"))))
+              (call-interactively #'omnigent-workspace-diff))
             (should (= (length displayed) 2))
             (should (eq (car displayed) (cadr displayed)))
             (with-current-buffer (car displayed)
@@ -3491,14 +3491,19 @@ ls -la
               'face
               face))))))))
 
+(ert-deftest omnigent-session-list-hides-session-operations ()
+  "Expose session operations only through the row action menu."
+  (dolist (key '("d" "C-c C-g"))
+    (should-not (lookup-key omnigent-session-mode-map (kbd key)))))
+
 (ert-deftest omnigent-session-diff-workspace-row ()
-  "Show the workspace patch when d runs on a session row."
+  "Show the workspace patch for the session row at point."
   (with-temp-buffer
     (omnigent-session-mode)
     (let (opened)
       (cl-letf (((symbol-function 'omnigent-workspace-diff)
                  (lambda () (setq opened t))))
-        (call-interactively (key-binding (kbd "d")))
+        (call-interactively #'omnigent-session-diff-at-point)
         (should opened)))))
 
 (ert-deftest omnigent-session-pr-commit-diff ()
@@ -3549,7 +3554,7 @@ ls -la
                 ((symbol-function 'omnigent--diff-result)
                  (lambda (id target status patch)
                    (setq displayed (list id target status patch)))))
-        (call-interactively (key-binding (kbd "d")))
+        (call-interactively #'omnigent-session-diff-at-point)
         (should-not responses)
         (should
          (equal
@@ -3615,7 +3620,7 @@ ls -la
                 ((symbol-function 'omnigent--diff-result)
                  (lambda (id target status patch)
                    (setq displayed (list id target status patch)))))
-        (call-interactively (key-binding (kbd "d")))
+        (call-interactively #'omnigent-session-diff-at-point)
         (should-not responses)
         (should
          (equal
@@ -3682,7 +3687,7 @@ ls -la
                 (lambda (id target status patch revision)
                   (setq displayed
                         (list id target status patch revision)))))
-            (call-interactively (key-binding (kbd "d")))
+            (call-interactively #'omnigent-session-diff-at-point)
             (should
              (equal
               displayed

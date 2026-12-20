@@ -241,7 +241,6 @@ The menu filters built-in changes by PR state and workspace permissions."
 (defcustom omnigent-session-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
-    (define-key map (kbd "C-c C-g") #'omnigent-workspace-diff)
     (define-key map (kbd "RET") #'omnigent-session-open-at-point)
     (define-key map (kbd "TAB") #'omnigent-session-toggle-tree)
     (define-key map (kbd "<tab>") #'omnigent-session-toggle-tree)
@@ -258,7 +257,6 @@ The menu filters built-in changes by PR state and workspace permissions."
     (define-key map (kbd "A") #'omnigent-session-search-archived)
     (define-key map (kbd "c") #'omnigent-sessions-create)
     (define-key map (kbd "C") #'omnigent-session-create-project)
-    (define-key map (kbd "d") #'omnigent-session-diff-at-point)
     (define-key map (kbd "C-c C-n") #'omnigent-sessions-create)
     map)
   "Keymap for `omnigent-session-mode'."

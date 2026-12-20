@@ -309,10 +309,9 @@ as child sessions. Use the format `PR #42 [open]` and omit the brackets
 when the status is unavailable. Show open drafts as `PR #42 [draft]` with
 the `shadow` face. Show merged and closed PRs with the
 `omnigent-pr-resolved` face, which uses `shadow` and strike-through. Press
-`RET` or click the row to open the PR in the browser. Press `d` on the PR
-row to display its full patch. Press
-`C-u d` to select a commit by short SHA and subject and display its
-patch. The commit picker uses the PR head to fetch the commit list and the
+`RET` or click the row to open the PR in the browser. Press `x` on the PR
+row to display its full patch or to select a commit by short SHA and
+subject and display its patch. The commit picker uses the PR head to fetch the commit list and the
 selected full SHA to fetch the patch.
 
 Read linked PRs from `GET /v1/sessions/{id}/pull-requests`. This endpoint
@@ -361,9 +360,10 @@ Keep the draft on a send failure.
 
 ## Workspace patches
 
-Bind `d` on session rows to show workspace changes. Bind `C-c C-g` in the
-conversation and session list to show workspace changes for the
-session. Fetch the workspace changes on demand and display the patch in
+Offer workspace changes in the session row action menu. Bind `C-c C-g`
+in the conversation to show workspace changes for the session. Do not
+bind session operations directly in the session list. Expose them only
+through `x`. Fetch the workspace changes on demand and display the patch in
 `diff-mode`.
 
 Use the local home directory for the session list, conversations, and diff

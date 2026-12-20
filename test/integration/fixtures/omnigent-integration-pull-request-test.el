@@ -282,7 +282,7 @@
                             (caar choices))))
                  (with-current-buffer "*omnigent-sessions*"
                    (let ((current-prefix-arg '(4)))
-                     (call-interactively (key-binding (kbd "d")))))
+                     (call-interactively #'omnigent-session-diff-at-point)))
                  (let ((diff
                         (omnigent-integration--wait
                          (lambda ()
