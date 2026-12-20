@@ -23,6 +23,32 @@
   (insert command)
   (omnigent-integration-press "C-c C-c"))
 
+(defun omnigent-integration--log-clear-failure (window events)
+  "Log the state after /clear did not open a new session in WINDOW.
+EVENTS lists the session events of the source conversation as
+\(TIME NAME DATA)."
+  (message "/clear failure: window live %S showing %S"
+           (window-live-p window)
+           (and (window-live-p window)
+                (buffer-name (window-buffer window))))
+  (dolist (event (seq-remove
+                  (lambda (event)
+                    (equal (nth 1 event) "session.heartbeat"))
+                  events))
+    (message "/clear failure: event %.3f %s %S"
+             (nth 0 event) (nth 1 event) (nth 2 event)))
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'omnigent-conversation-mode)
+        (message
+         "/clear failure: %s id %s ready %S loading %S connected %S invalid %S status %S"
+         (buffer-name) omnigent-conversation-session-id
+         (omnigent-conversation-ready-p)
+         omnigent-conversation--loading
+         omnigent-conversation--connected
+         omnigent-conversation--invalid
+         omnigent-conversation--status)))))
+
 (defun omnigent-integration--check-other-slash-commands (id)
   "Check the remaining built-in slash commands from session ID."
   (dolist (command '("/context" "/mcp" "/permissions" "/help"))
@@ -65,16 +91,28 @@
   (omnigent-integration--send-slash "/compact")
   (omnigent-integration--wait
    (lambda () (string-suffix-p "> " (buffer-string))))
-  (let ((window (get-buffer-window (current-buffer))))
+  (let ((window (get-buffer-window (current-buffer)))
+        (events nil))
+    ;; /clear fails now and then on macOS; record what the client saw.
+    (add-hook 'omnigent-conversation-event-hook
+              (lambda (name data)
+                (when (string-prefix-p "session." name)
+                  (push (list (float-time) name data) events)))
+              nil t)
     (omnigent-integration--send-slash "/clear")
     (let ((replacement
-           (omnigent-integration--wait
-            (lambda ()
-              (with-current-buffer (window-buffer window)
-                (and (derived-mode-p 'omnigent-conversation-mode)
-                     (not (equal id omnigent-conversation-session-id))
-                     (omnigent-conversation-ready-p)
-                     (current-buffer)))))))
+           (condition-case err
+               (omnigent-integration--wait
+                (lambda ()
+                  (with-current-buffer (window-buffer window)
+                    (and (derived-mode-p 'omnigent-conversation-mode)
+                         (not (equal id omnigent-conversation-session-id))
+                         (omnigent-conversation-ready-p)
+                         (current-buffer)))))
+             (ert-test-failed
+              (omnigent-integration--log-clear-failure
+               window (nreverse events))
+              (signal (car err) (cdr err))))))
       (with-current-buffer replacement
         (should (string-suffix-p "> " (buffer-string)))
         (should-not
