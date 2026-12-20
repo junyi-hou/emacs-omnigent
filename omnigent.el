@@ -4406,7 +4406,10 @@ and display it.  While that buffer exists, later quotes go to it too."
 (defun omnigent--quote-edit-finish ()
   "Kill the current quote edit buffer and restore its window."
   (let ((edit (current-buffer)))
-    (quit-window t)
+    ;; A side chat may have taken the selected window, so quit the
+    ;; window that shows the edit buffer.
+    (when-let* ((window (get-buffer-window edit t)))
+      (quit-window t window))
     (when (buffer-live-p edit)
       (kill-buffer edit))))
 
