@@ -30,7 +30,7 @@ and how to update this list.
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
 | Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
 | Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
-| Quote an agent reply into the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
+| Resume editing at the end of each quote in Markdown and put the draft in the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Upload or paste a file into the composer | none |
 | Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
 | Mention a session in the composer | none |
