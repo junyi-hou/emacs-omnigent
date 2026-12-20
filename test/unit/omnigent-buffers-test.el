@@ -2642,6 +2642,7 @@ ls -la
         (buffer-local-value 'major-mode edit)
         'omnigent-quote-edit-mode))
       (with-current-buffer edit
+        (should (derived-mode-p 'markdown-mode))
         (should (string-match-p "C-c C-c" header-line-format))
         (should (string-match-p "C-c C-s" header-line-format))
         (should (string-match-p "C-c C-k" header-line-format)))

@@ -4314,7 +4314,7 @@ Refresh the session list and preserve conversation drafts."
   (insert text))
 
 (define-derived-mode
- omnigent-quote-edit-mode text-mode "Omnigent Quote"
+ omnigent-quote-edit-mode markdown-mode "Omnigent Quote"
  "Major mode for editing quoted agent replies before sending them.
 \\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] puts the text in
 the composer, \\[omnigent-quote-edit-side-chat] puts it in a new side
