@@ -10,6 +10,32 @@ in the session list. The test runs Codex with the local mock model.
 `make unit-test` checks that the integration test fixtures isolate each run and
 clean up its resources. These checks can run without either server.
 
+## Graphical frame
+
+The client supports graphical Emacs only, so `make integration-test` runs
+the tests in a graphical frame, not in batch mode. On Linux without a
+`DISPLAY` or `WAYLAND_DISPLAY`, the target starts Emacs with `xvfb-run`.
+Install the `xvfb` package to use it. On macOS, Emacs opens a window in the
+current desktop session. The target passes `--chdir`, because
+Emacs.app starts in the home directory. `test/integration/omnigent-integration-runner.el`
+copies the ERT output to standard error and exits with the ERT status.
+Set `EMACS` to a build with graphical support. CI installs one from snap on
+Linux and from the Homebrew cask on macOS, because the Emacs that
+`setup-emacs` installs is terminal-only.
+
+A graphical frame waits for minibuffer input that batch mode rejects. The
+runner fails a test that opens the minibuffer and prints the prompt, so
+answer every prompt that a test reaches. Like batch mode, the runner
+ignores unsafe directory-local variables and kills conversation buffers
+without asking to discard drafts. The runner stops the suite after
+50 minutes if a test still hangs.
+
+Set `INTEGRATION_SELECTOR` to an ERT selector to run some of the tests:
+
+```sh
+make integration-test INTEGRATION_SELECTOR='"pull-request"'
+```
+
 ## Dependencies and setup
 
 Install Node.js 24 with npm before you run the setup commands.
@@ -19,8 +45,8 @@ make integration-deps
 make integration-test
 ```
 
-`make integration-deps` clones the official Omnigent `v0.22.0` tag into
-`.tools/omnigent-upstream-v0.22.0` if that checkout is missing. Set
+`make integration-deps` clones the official Omnigent `v0.25.0` tag into
+`.tools/omnigent-upstream-v0.25.0` if that checkout is missing. Set
 `OMNIGENT_REPO` for both commands to use an existing checkout at a different
 path.
 

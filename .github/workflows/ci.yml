@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         emacs: ['31.1']
@@ -43,13 +43,31 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install tmux ripgrep
 
-      - name: Install ripgrep on Linux
+      - name: Install ripgrep and Xvfb on Linux
         if: runner.os == 'Linux'
-        run: command -v rg || sudo apt-get install -y ripgrep
+        run: |
+          command -v rg && command -v xvfb-run ||
+            sudo apt-get install -y ripgrep xvfb
 
       - name: Install integration dependencies
         # The unit test steps already ran test-deps on this runner.
         run: make -o test-deps integration-deps
 
+      # setup-emacs provides a terminal-only build.  The integration tests
+      # need a graphical Emacs.
+      - name: Install graphical Emacs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo snap install emacs --classic
+          echo "GRAPHICAL_EMACS=/snap/bin/emacs" >> "$GITHUB_ENV"
+
+      - name: Install graphical Emacs on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask emacs
+          echo "GRAPHICAL_EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs" >> "$GITHUB_ENV"
+
       - name: Run integration tests
-        run: make integration-test
+        run: |
+          "$GRAPHICAL_EMACS" --version | head -1
+          make integration-test EMACS="$GRAPHICAL_EMACS"

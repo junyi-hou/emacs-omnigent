@@ -2,6 +2,11 @@ EMACS ?= emacs
 OMNIGENT_TAG := v0.25.0
 OMNIGENT_TEST_REPO := $(CURDIR)/.tools/omnigent-upstream-$(OMNIGENT_TAG)
 OMNIGENT_REPO ?= $(OMNIGENT_TEST_REPO)
+INTEGRATION_SELECTOR ?= t
+# Linux runs the graphical tests on a virtual X display when none is set.
+ifeq ($(shell uname),Linux)
+GRAPHICAL_RUN ?= $(if $(DISPLAY)$(WAYLAND_DISPLAY),,xvfb-run -a)
+endif
 ELISP_AUTOFMT ?= $(HOME)/.emacs.d/elpaca/sources/emacs-elisp-autofmt/elisp-autofmt-cmd.py
 
 .PHONY: test test-deps integration-deps unit-test integration-test format
@@ -39,11 +44,13 @@ integration-deps: test-deps
 
 integration-test:
 	OMNIGENT_REPO="$(OMNIGENT_REPO)" PATH="$(CURDIR)/.tools/agents/node_modules/.bin:$(CURDIR)/.tools/omnigent-server/bin:$$PATH" \
-	  $(EMACS) -Q --batch \
+	  $(GRAPHICAL_RUN) $(EMACS) -Q --chdir "$(CURDIR)" \
 	  --eval '(require (quote package))' \
 	  --eval '(setq package-user-dir (expand-file-name ".tools/test-elpa"))' \
 	  --eval '(package-initialize)' \
-	  -L . -L test/integration $(addprefix -l ,$(wildcard test/integration/fixtures/*-test.el)) -f ert-run-tests-batch-and-exit
+	  -L . -L test/integration -l omnigent-integration-runner \
+	  $(addprefix -l ,$(wildcard test/integration/fixtures/*-test.el)) \
+	  --eval '(omnigent-integration-run-graphical (quote $(INTEGRATION_SELECTOR)))'
 
 format:
 	$(ELISP_AUTOFMT) $(wildcard *.el .*.el test/unit/*.el test/integration/*.el test/integration/fixtures/*.el)
