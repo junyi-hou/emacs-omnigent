@@ -55,7 +55,17 @@ Journeys, in order:
                       run "Review journey"))
                     (conversation
                      (omnigent-integration--open-session-row id)))
-               (omnigent-integration--report-pull-requests id 42)
+               ;; Link the PR as the user would, so the session's host
+               ;; knows it and serves its diff.
+               (omnigent-integration-row-action
+                id "Link PR"
+                `(("\\`PR URL or branch: " . ,url)))
+               (omnigent-integration--wait
+                (lambda ()
+                  (equal (omnigent-integration--pull-request-numbers id)
+                         '(42))))
+               (with-current-buffer "*omnigent-sessions*"
+                 (omnigent-session--refresh-resources t))
                (let ((diff (omnigent-integration-open-pr-diff id 42))
                      comment)
                  (unwind-protect
