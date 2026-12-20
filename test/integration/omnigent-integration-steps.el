@@ -220,15 +220,12 @@ Answer later prompts from ANSWERS, as `omnigent-integration-answering' does."
 Wait until the diff buffer has a patch."
   (with-current-buffer (omnigent-integration-goto-pr-row id number)
     (omnigent-session-pull-request-diff))
-  (let ((name
-         (format "*omnigent-diff: %s:%s*"
-                 id
-                 (omnigent-integration--pr-url number))))
-    (omnigent-integration--wait
-     (lambda ()
-       (when-let* ((buffer (get-buffer name)))
-         (with-current-buffer buffer
-           (and (> (buffer-size) 0) buffer)))))))
+  (omnigent-integration--wait
+   (lambda ()
+     (when-let* ((buffer
+                  (omnigent-integration--diff-buffer
+                   id (omnigent-integration--pr-url number))))
+       (and (> (buffer-size buffer) 0) buffer)))))
 
 (defun omnigent-integration-compose (id text)
   "Open session ID and type TEXT at the end of its composer.

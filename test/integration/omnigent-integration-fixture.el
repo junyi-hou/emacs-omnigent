@@ -735,6 +735,17 @@ Use the run's environment for CLI calls made by BODY."
   "Return the fixture URL for pull request NUMBER."
   (format "https://github.com/example/repo/pull/%s" number))
 
+(defun omnigent-integration--diff-buffer (id target)
+  "Return the live diff buffer of session ID for TARGET, or nil.
+A full PR diff names its base and head commits after TARGET."
+  (let ((name (format "*omnigent-diff: %s:%s" id target)))
+    (seq-find
+     (lambda (buffer)
+       (string-match-p
+        (concat "\\`" (regexp-quote name) "\\(?:@[^*]*\\)?\\*\\'")
+        (buffer-name buffer)))
+     (buffer-list))))
+
 (defun omnigent-integration--stub-gh (run)
   "Serve pull request 42 from a local gh executable for RUN's host."
   (let* ((root (omnigent-integration-run-root run))
@@ -746,12 +757,12 @@ Use the run's environment for CLI calls made by BODY."
        "#!/bin/sh\n"
        "case \"$1 $2 $3 $4 $5\" in\n"
        "  'pr view 42 -R github.com/example/repo')\n"
-       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"isDraft\":true,\"statusCheckRollup\":[{\"name\":\"Fixture check\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}],\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}';;\n"
+       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"isDraft\":true,\"statusCheckRollup\":[{\"name\":\"Fixture check\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}],\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"baseRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}';;\n"
        "  'pr diff 42 -R github.com/example/repo')\n"
        "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
        "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+after';;\n"
        "  'api --hostname github.com repos/example/repo/pulls/42 ')\n"
-       "    echo '{\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"commits\":1}';;\n"
+       "    echo '{\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"base\":{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"commits\":1}';;\n"
        "  'api --hostname github.com --paginate --slurp')\n"
        "    echo '[[{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commit\":{\"message\":\"Fixture commit\"}}]]';;\n"
        "  'api --hostname github.com -H Accept: application/vnd.github.diff')\n"
