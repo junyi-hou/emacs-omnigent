@@ -3,8 +3,9 @@
 (require 'omnigent)
 
 (ert-deftest omnigent-create-routing-capabilities ()
-  "Only offer native routing and manual review when available."
-  (let ((omnigent-session-default-smart-routing 'manual))
+  "Enable routing by default only on servers that support it."
+  (let ((omnigent-session-default-smart-routing t)
+        (info '((smart_routing_enabled . t))))
     (should-not (omnigent--create-routing nil))
     (should-not
      (omnigent--create-routing
@@ -13,22 +14,17 @@
      (omnigent--create-routing
       '((smart_routing_enabled . t)
         (smart_routing_sources (external . :json-false)))))
-    (should
-     (eq
-      (omnigent--create-routing '((smart_routing_enabled . t))) 'off))
-    (should
-     (eq
-      (omnigent--create-routing
-       '((smart_routing_enabled . t)
-         (smart_routing_automatic_approval . t)))
-      'manual))))
+    (should (eq (omnigent--create-routing info) 'on))
+    (let ((omnigent-session-default-smart-routing nil))
+      (should (eq (omnigent--create-routing info) 'off)))))
 
 (ert-deftest omnigent-create-routing-request ()
   "Route the first message and send it once after creation."
   (let* ((draft
           (list
            omnigent-transport--generation
-           '(routing . manual)
+           '(routing . on)
+           '(automatic_approval . :json-false)
            '(routing_agent . "wrapper")
            '(agent_reference . "fixed")
            '(model_override . "fixed")))
@@ -58,10 +54,7 @@
                    (alist-get
                     'smart_routing_message fields)
                    "Fix it"))
-                 (should
-                  (eq
-                   (alist-get 'automatic_approval fields)
-                   :json-false))
+                 (should-not (assq 'automatic_approval fields))
                  (should-not (assq 'model_override fields))
                  (should-not (assq 'routing fields))
                  (funcall callback 200 '((id . "new"))))))
@@ -1130,9 +1123,7 @@
         (should
          (equal
           (assq-delete-all 'routing (copy-alist (cdr quick)))
-          (assq-delete-all
-           'routing_review
-           (assq-delete-all 'routing (copy-alist (cdr menu))))))
+          (assq-delete-all 'routing (copy-alist (cdr menu)))))
         (should (equal (alist-get 'host_id (cdr menu)) "host-a"))
         (should (equal (alist-get 'workspace (cdr menu)) "/repo"))
         (should
