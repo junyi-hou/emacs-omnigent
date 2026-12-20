@@ -47,6 +47,11 @@ implementation or the decision.
 - Call `omnigent-integration-with-run` once per integration test. The macro
   starts an isolated environment for the test and cleans up its resources.
   Keep shared setup and cleanup in `test/integration/omnigent-integration-fixture.el`.
+- Act as the user in integration tests with the steps in
+  `test/integration/omnigent-integration-steps.el`. Press keys, choose menu
+  items, and answer prompts through these steps. Do not call private
+  `omnigent--` functions to skip a menu or a prompt. Add a step when a
+  journey needs a user action that no step covers.
 - Run `make test-deps` to install the unit test dependencies in `.tools/test-elpa`.
   Then run `make unit-test` to check unit test changes.
 - Run `make integration-deps` to install the integration test dependencies.

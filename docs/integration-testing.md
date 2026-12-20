@@ -36,6 +36,16 @@ Set `INTEGRATION_SELECTOR` to an ERT selector to run some of the tests:
 make integration-test INTEGRATION_SELECTOR='"pull-request"'
 ```
 
+## Journey steps
+
+`test/integration/omnigent-integration-steps.el` holds the user actions
+that integration tests take. `omnigent-integration-press` runs the command
+bound to a key. `omnigent-integration-row-action` and
+`omnigent-integration-pr-action` choose an item from a row menu by its
+label. `omnigent-integration-answering` answers prompts by matching their
+text and fails the test on a prompt it cannot answer. Other steps open a PR
+diff, type in the composer, send a message, and set mock model replies.
+
 ## Dependencies and setup
 
 Install Node.js 24 with npm before you run the setup commands.
