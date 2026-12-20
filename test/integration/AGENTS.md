@@ -1,0 +1,81 @@
+# Integration test instructions
+
+Read these instructions before you add or change a user journey, and before
+you add or change an integration test.
+
+## What to test
+
+A user journey is a sequence of user-visible steps that reaches a goal. For
+example: open a PR diff, comment on a line, and attach the comment to the
+chat draft. A change adds or changes a journey if it does one of these:
+
+- Adds an interactive command, a key binding, or a menu item.
+- Changes what a command shows, asks, or sends to the server.
+- Adds a new kind of content to a buffer, such as an inline image or a
+  folded block.
+
+For each journey, the test must:
+
+1. Start the journey from the command, key binding, or menu item that the
+   user uses.
+2. Answer each prompt that the journey asks.
+3. Check the result that the user sees in the buffer, the session list, or
+   the echo area.
+4. Check the server state through the API when the journey changes it.
+5. Check the failure or cancel path when the journey has one that the user
+   can reach, such as a confirmation that the user declines.
+
+Unit tests alone are not sufficient for a journey. Use unit tests in
+`test/unit/` for logic that you can check without a server.
+
+## How to test
+
+- Put each integration test in its own `*-test.el` file in `fixtures/`.
+  Define exactly one `ert-deftest` per file.
+- Extend the test of the closest existing journey when the new journey
+  continues it. Add a new file when no test covers the journey.
+- Call `omnigent-integration-with-run` once per test. The macro starts an
+  isolated server, mock model, and home directory, and cleans them up.
+- Act as the user with the steps in `omnigent-integration-steps.el`:
+  - `omnigent-integration-press` runs the command bound to a key.
+  - `omnigent-integration-row-action` and `omnigent-integration-pr-action`
+    choose a row menu item by its label.
+  - `omnigent-integration-answering` answers prompts by matching their text.
+    A prompt with no answer fails the test.
+  - `omnigent-integration-compose` and `omnigent-integration-send` type in
+    the composer and send.
+  - `omnigent-integration-mock-reply` sets what the mock model replies.
+- Do not call private `omnigent--` functions to skip a menu or a prompt.
+  Do not stub `transient-setup` or the minibuffer by hand. If no step covers
+  a user action, add a step to `omnigent-integration-steps.el` and add a
+  unit test for it in `test/unit/omnigent-integration-steps-test.el`.
+- Wait for asynchronous results with `omnigent-integration--wait`. Do not
+  use fixed sleeps.
+- The tests run in a graphical frame. Check graphical results, such as an
+  image or a posframe, directly. Do not stub `display-images-p` or
+  `display-graphic-p`.
+- Keep shared setup and cleanup in `omnigent-integration-fixture.el`.
+
+## How to run
+
+- Run `make integration-deps` once to install the dependencies.
+- Run `make integration-test INTEGRATION_SELECTOR='"NAME"'` to run the tests
+  whose names match `NAME`.
+- Run `make integration-test` to run all tests before you finish.
+- Run `make unit-test` when you change the steps or the fixture.
+
+See the [integration testing guide](../../docs/integration-testing.md) for
+setup details.
+
+## Records to update
+
+Update these records in the same change as the test:
+
+- [The user journey list](../../docs/user-journeys.md): add or change the
+  row for the journey. Name the journey as the user would describe it, and
+  name the test file that covers it. Do not leave a journey that you changed
+  marked `none`.
+- The docstring of the `ert-deftest`: list the journeys that the test
+  covers, in the order that the test takes them.
+- [The integration testing guide](../../docs/integration-testing.md): update
+  it when you add a step, a fixture helper, or a run option.
