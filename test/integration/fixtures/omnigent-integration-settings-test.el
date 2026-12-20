@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--wait-for-setting (id field value header)
   "Wait for session ID to report FIELD as VALUE and display HEADER."
@@ -20,7 +21,7 @@
   "Submit slash COMMAND from the conversation composer."
   (goto-char (point-max))
   (insert command)
-  (funcall #'omnigent-conversation-send))
+  (omnigent-integration-press "C-c C-c"))
 
 (defun omnigent-integration--check-other-slash-commands (id)
   "Check the remaining built-in slash commands from session ID."
@@ -131,7 +132,7 @@
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (and (equal omnigent-conversation--status "idle")
@@ -145,24 +146,22 @@
                       'model_options
                       (omnigent-integration--get-json
                        (omnigent-transport--session-path id))))))
-                 (cl-letf (((symbol-function 'completing-read)
-                            (lambda (prompt choices &rest _)
-                              (let ((choice
-                                     (pcase prompt
-                                       ("Model: "
-                                        (setq alternate-model
-                                              (cadr choices))
-                                        (setq model (car choices)))
-                                       ("Effort: " "high"))))
-                                (should (member choice choices))
-                                choice))))
-                   (funcall #'omnigent-conversation-set-model)
+                 (omnigent-integration-answering
+                     `(("\\`Model: \\'" .
+                        ,(lambda (_prompt choices)
+                           (setq alternate-model (cadr choices))
+                           (setq model (car choices))))
+                       ("\\`Effort: \\'" .
+                        ,(lambda (_prompt choices)
+                           (should (member "high" choices))
+                           "high")))
+                   (omnigent-integration-press "C-c C-m")
                    (omnigent-integration--wait-for-setting
                     id
                     'model_override
                     (omnigent-integration--wait (lambda () model))
                     (format " | %s | " model))
-                   (funcall #'omnigent-conversation-set-effort)
+                   (omnigent-integration-press "C-c C-e")
                    (omnigent-integration--wait-for-setting
                     id
                     'reasoning_effort

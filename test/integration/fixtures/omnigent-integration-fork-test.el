@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-fork-from-response ()
   "Fork through the first response and open the truncated conversation."
@@ -41,7 +42,7 @@
                            (cons second-prompt second-reply)))
                    (goto-char (point-max))
                    (insert (car turn))
-                   (funcall #'omnigent-conversation-send)
+                   (omnigent-integration-press "C-c C-c")
                    (omnigent-integration--wait
                     (lambda ()
                       (and (omnigent-integration--message-position
@@ -68,19 +69,24 @@
                         (response-id
                          (alist-get 'response_id first-answer)))
                    (should (stringp response-id))
-                   ;; Call the fork commands without opening the menu in batch Emacs.
-                   (cl-letf (((symbol-function 'omnigent--create-menu)
-                              #'ignore)
-                             ((symbol-function 'completing-read)
-                              (lambda (prompt choices &rest _)
-                                (should
-                                 (equal
-                                  prompt "Fork through response: "))
-                                (should (member response-id choices))
-                                response-id)))
-                     (funcall #'omnigent-conversation-fork t)
-                     (funcall #'omnigent--create-history)
-                     (funcall #'omnigent--create-submit))))
+                   (omnigent-integration-answering
+                       `((omnigent--create-menu "H" "RET")
+                         ("\\`Fork through response: " .
+                          ,(lambda (_prompt choices)
+                             (should (member response-id choices))
+                             response-id)))
+                     (omnigent-integration-press "C-c C-f" '(4))
+                     (omnigent-integration--wait
+                      (lambda ()
+                        (with-current-buffer (window-buffer
+                                              (selected-window))
+                          (and (derived-mode-p
+                                'omnigent-conversation-mode)
+                               (not
+                                (equal
+                                 omnigent-conversation-session-id
+                                 source)))))
+                      40))))
                (let ((fork
                       (omnigent-integration--wait
                        (lambda ()

@@ -43,7 +43,12 @@ that integration tests take. `omnigent-integration-press` runs the command
 bound to a key. `omnigent-integration-row-action` and
 `omnigent-integration-pr-action` choose an item from a row menu by its
 label. `omnigent-integration-answering` answers prompts by matching their
-text and fails the test on a prompt it cannot answer. Other steps open a PR
+text and fails the test on a prompt it cannot answer. It also presses keys
+in Transient menus such as the session creation and move menus: list the
+keys under the menu's symbol, for example
+`(omnigent--create-menu "a" "RET")`. A key that the menu hides or disables
+fails the test. `omnigent-integration-run-command` runs a command that has
+no key binding in the current buffer, as with `M-x`. Other steps open a PR
 diff, type in the composer, send a message, and set mock model replies.
 
 ## Dependencies and setup

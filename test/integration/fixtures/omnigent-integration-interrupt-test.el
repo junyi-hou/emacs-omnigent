@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-interrupt-and-continue ()
   "Interrupt a live Codex reply and continue in the same Codex conversation."
@@ -47,7 +48,7 @@
                    (omnigent-integration--open-session-row id)
                  (goto-char (point-max))
                  (insert first-prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (and (omnigent-integration--message-position
@@ -60,7 +61,7 @@
                            id)))))
                  (goto-char (point-max))
                  (insert long-prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (ert-info
                   ("Interrupt after Codex starts streaming")
                   (omnigent-integration--wait
@@ -77,7 +78,7 @@
                   (should-not
                    (omnigent-integration--message-position
                     end-marker))
-                  (funcall #'omnigent-conversation-interrupt)
+                  (omnigent-integration-press "C-c C-k")
                   (omnigent-integration--wait
                    (lambda ()
                      (and
@@ -94,7 +95,7 @@
                        " ")))))
                  (goto-char (point-max))
                  (insert follow-up)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (let ((reply
                         (omnigent-integration--wait
                          (lambda ()

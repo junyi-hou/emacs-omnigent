@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--project-heading (name)
   "Return the position of the session list heading named NAME."
@@ -109,9 +110,9 @@
                                            "*omnigent-sessions*")
                                           (get-buffer
                                            "*omnigent-sessions*"))))
-               (cl-letf (((symbol-function 'read-string)
-                          (lambda (&rest _) project)))
-                 (omnigent-session-create-project '(4)))
+               (omnigent-integration-answering
+                   `(("\\`New project name: " . ,project))
+                 (omnigent-integration-press "C" '(4)))
                (goto-char
                 (omnigent-integration--wait
                  (lambda ()
@@ -120,13 +121,9 @@
                        (get-text-property
                         (point) 'omnigent-session-project))
                       (id
-                       (cl-letf (((symbol-function 'completing-read)
-                                  (lambda (prompt &rest _)
-                                    (should
-                                     (string-prefix-p
-                                      "Workspace on " prompt))
-                                    (omnigent-integration-run-root
-                                     run))))
+                       (omnigent-integration-answering
+                           `(("\\`Workspace on " .
+                              ,(omnigent-integration-run-root run)))
                          (omnigent-integration--mock-session
                           run title)))
                       (session
@@ -138,9 +135,10 @@
                   (lambda () (omnigent-integration--session-row id)))
                  (goto-char
                   (omnigent-integration--project-heading project))
-                 (cl-letf (((symbol-function 'read-string)
-                            (lambda (&rest _) renamed-project)))
-                   (funcall #'omnigent-session-rename-at-point))
+                 (omnigent-integration-answering
+                     `((:menu . "Rename")
+                       ("\\`Project name: " . ,renamed-project))
+                   (omnigent-integration-press "x"))
                  (omnigent-integration--wait
                   (lambda ()
                     (omnigent-integration--project-heading
@@ -165,12 +163,12 @@
                          (omnigent-integration--project-heading name))
                        5))))
                  (let (selected)
-                   (cl-letf (((symbol-function 'completing-read)
-                              (lambda (_ choices &rest _)
-                                (should
-                                 (assoc renamed-project choices))
-                                (setq selected renamed-project))))
-                     (funcall #'omnigent-session-find-project)
+                   (omnigent-integration-answering
+                       `(("\\`Find project: " .
+                          ,(lambda (_prompt choices)
+                             (should (assoc renamed-project choices))
+                             (setq selected renamed-project))))
+                     (omnigent-integration-press "/")
                      (omnigent-integration--wait
                       (lambda ()
                         (and selected
@@ -178,16 +176,15 @@
                               (point)
                               (omnigent-integration--project-heading
                                renamed-project)))))))
-                 (funcall #'omnigent-session-toggle-tree)
+                 (omnigent-integration-press "TAB")
                  (should-not (omnigent-integration--session-row id))
-                 (funcall #'omnigent-session-toggle-tree)
+                 (omnigent-integration-press "TAB")
                  (should (omnigent-integration--session-row id))
-                 (funcall #'omnigent-session-decrease-session-limit
-                          1000)
+                 (omnigent-integration-press "-" 1000)
                  (omnigent-integration--wait
                   (lambda ()
                     (not (omnigent-integration--session-row id))))
-                 (funcall #'omnigent-session-increase-session-limit 1)
+                 (omnigent-integration-press "+" 1)
                  (ert-info
                   ((format "Selecting session %s in %s"
                            id
@@ -197,11 +194,11 @@
                     (lambda
                       ()
                       (omnigent-integration--session-row id)))))
-                 (funcall #'omnigent-session-increase-session-limit
-                          20)
-                 (cl-letf (((symbol-function 'read-string)
-                            (lambda (&rest _) renamed-title)))
-                   (funcall #'omnigent-session-rename-at-point))
+                 (omnigent-integration-press "+" 20)
+                 (omnigent-integration-answering
+                     `((:menu . "Rename")
+                       ("\\`Session title: " . ,renamed-title))
+                   (omnigent-integration-press "x"))
                  (omnigent-integration--session-fields
                   id `((title . ,renamed-title)))
                  (omnigent-integration--wait
@@ -211,18 +208,20 @@
                       (point) (omnigent-integration--session-row id))
                      (looking-at-p
                       (concat " *" (regexp-quote renamed-title))))))
-                 (cl-letf (((symbol-function 'completing-read)
-                            (lambda (_ choices &rest _)
-                              (should (assoc "[Unassigned]" choices))
-                              "[Unassigned]")))
-                   (funcall #'omnigent-session-move-session)
+                 (omnigent-integration-answering
+                     '((:menu . "Move to project")
+                       ("\\`Move session to: " .
+                        (lambda (_prompt choices)
+                          (should (assoc "[Unassigned]" choices))
+                          "[Unassigned]")))
+                   (omnigent-integration-press "x")
                    (omnigent-integration--session-fields
                     id
                     `((project_id . :null) (workspace . ,workspace))))
-                 (funcall #'omnigent-session-undo-action)
+                 (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id `((project_id . ,project-id)))
-                 (funcall #'omnigent-session-redo-action)
+                 (omnigent-integration-press "C-r")
                  (omnigent-integration--session-fields
                   id '((project_id . :null)))
                  (ert-info
@@ -234,11 +233,13 @@
                     (lambda
                       ()
                       (omnigent-integration--session-row id)))))
-                 (cl-letf (((symbol-function 'completing-read)
-                            (lambda (_ choices &rest _)
-                              (should (assoc renamed-project choices))
-                              renamed-project)))
-                   (funcall #'omnigent-session-move-session)
+                 (omnigent-integration-answering
+                     `((:menu . "Move to project")
+                       ("\\`Move session to: " .
+                        ,(lambda (_prompt choices)
+                           (should (assoc renamed-project choices))
+                           renamed-project)))
+                   (omnigent-integration-press "x")
                    (omnigent-integration--session-fields
                     id `((project_id . ,project-id))))
                  (ert-info
@@ -250,19 +251,21 @@
                     (lambda
                       ()
                       (omnigent-integration--session-row id)))))
-                 (funcall #'omnigent-session-archive-at-point)
+                 (omnigent-integration-answering
+                     '((:menu . "Archive") ("Archive session .*\\? \\'" . t))
+                   (omnigent-integration-press "x"))
                  (omnigent-integration--session-fields
                   id '((archived . t)))
                  (omnigent-integration--wait
                   (lambda ()
                     (not (omnigent-integration--session-row id))))
-                 (funcall #'omnigent-session-undo-action)
+                 (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
-                 (funcall #'omnigent-session-redo-action)
+                 (omnigent-integration-press "C-r")
                  (omnigent-integration--session-fields
                   id '((archived . t)))
-                 (funcall #'omnigent-session-undo-action)
+                 (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
                  (omnigent-integration--wait
@@ -272,18 +275,20 @@
                    (with-current-buffer conversation
                      (goto-char (point-max))
                      (insert prompt)
-                     (funcall #'omnigent-conversation-send)
+                     (omnigent-integration-press "C-c C-c")
                      (omnigent-integration--wait
                       (lambda ()
                         (and
                          (equal omnigent-conversation--status "idle")
                          (omnigent-integration--message-position
                           reply))))
-                     (funcall #'omnigent-generate-session-title))
+                     (omnigent-integration-press "C-c C-t"))
                    (omnigent-integration--session-fields
                     id `((title . ,generated-title)))
                    (with-current-buffer conversation
-                     (funcall #'omnigent-conversation-archive))
+                     (omnigent-integration-answering
+                         '(("Archive session .*\\? \\'" . t))
+                       (omnigent-integration-press "C-c C-a")))
                    (omnigent-integration--session-fields
                     id '((archived . t)))
                    (omnigent-integration--wait
@@ -296,9 +301,10 @@
                  (goto-char
                   (omnigent-integration--project-heading
                    renamed-project))
-                 (cl-letf (((symbol-function 'y-or-n-p)
-                            (lambda (&rest _) t)))
-                   (funcall #'omnigent-session-delete-at-point))
+                 (omnigent-integration-answering
+                     '((:menu . "Delete")
+                       ("\\`Archive and unassign all sessions" . t))
+                   (omnigent-integration-press "x"))
                  (omnigent-integration--wait
                   (lambda ()
                     (not
@@ -316,9 +322,10 @@
                     (lambda
                       ()
                       (omnigent-integration--session-row id)))))
-                 (cl-letf (((symbol-function 'y-or-n-p)
-                            (lambda (&rest _) t)))
-                   (funcall #'omnigent-session-delete-at-point))
+                 (omnigent-integration-answering
+                     '((:menu . "Delete")
+                       ("Permanently delete session .*\\? \\'" . t))
+                   (omnigent-integration-press "x"))
                  (omnigent-integration--wait
                   (lambda ()
                     (not (omnigent-integration--session-row id))))
@@ -359,7 +366,8 @@
                              (lambda
                                (row)
                                (setq created (alist-get 'id row))))))
-                       (funcall #'omnigent-sessions-create-from-file)
+                       (omnigent-integration-run-command
+                        #'omnigent-sessions-create-from-file)
                        (omnigent-integration--wait
                         (lambda () created))))
                    (omnigent-integration--session-fields
@@ -368,9 +376,9 @@
                    (with-current-buffer
                        (omnigent-integration--open-session-row
                         created)
-                     (cl-letf (((symbol-function 'y-or-n-p)
-                                (lambda (&rest _) t)))
-                       (funcall #'omnigent-delete)))
+                     (omnigent-integration-answering
+                         '(("Permanently delete session .*\\? \\'" . t))
+                       (omnigent-integration-press "C-c C-d")))
                    (omnigent-integration--wait
                     (lambda ()
                       (not

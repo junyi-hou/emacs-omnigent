@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-parent-session ()
   "Exclude archived parents and create a child on the selected runner."
@@ -45,25 +46,16 @@
                 (lambda (status _) (setq archive-status status)))
                (omnigent-integration--wait (lambda () archive-status))
                (should (omnigent-transport-success-p archive-status))
-               (cl-letf (((symbol-function 'omnigent--create-menu)
-                          #'ignore)
-                         ((symbol-function 'completing-read)
-                          (lambda (_prompt table &rest _args)
-                            (let ((choices
-                                   (all-completions "" table)))
-                              (should (member choice choices))
-                              (should-not
-                               (member archived-choice choices)))
-                            choice)))
-                 (omnigent-sessions-create '(4))
-                 (omnigent--create-parent)
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (equal
-                     (alist-get
-                      'parent_session_id (cdr omnigent--create-draft))
-                     id)))
-                 (omnigent--create-submit)
+               (omnigent-integration-answering
+                   `((omnigent--create-menu "p" "RET")
+                     ("\\`Parent session: " .
+                      ,(lambda (_prompt table)
+                         (let ((choices (all-completions "" table)))
+                           (should (member choice choices))
+                           (should-not (member archived-choice choices)))
+                         choice)))
+                 (omnigent-integration-run-command
+                  #'omnigent-sessions-create '(4))
                  (omnigent-integration--wait (lambda () child)))
                (should
                 (equal (alist-get 'parent_session_id child) id))

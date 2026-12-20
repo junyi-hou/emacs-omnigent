@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--write-polly (root meta-message)
   "Write a Polly bundle with one worker and a skill using META-MESSAGE under ROOT."
@@ -148,7 +149,7 @@
                      (with-current-buffer parent-buffer
                        (goto-char (point-max))
                        (insert prompt)
-                       (funcall #'omnigent-conversation-send)
+                       (omnigent-integration-press "C-c C-c")
                        (ert-info
                         ("Polly shows a busy row and spinner")
                         (omnigent-integration--wait
@@ -188,7 +189,7 @@
                        (should (looking-at "  ▸ | Polly"))
                        (should-not
                         (omnigent-integration--session-row child))
-                       (funcall #'omnigent-session-toggle-tree)
+                       (omnigent-integration-press "TAB")
                        (should
                         (omnigent-integration--wait
                          (lambda ()
@@ -201,14 +202,14 @@
                         (save-excursion
                           (forward-line 1)
                           (looking-at "      | codex:")))
-                       (funcall #'omnigent-session-toggle-tree)
+                       (omnigent-integration-press "TAB")
                        (should
                         (eq
                          (point)
                          (omnigent-integration--session-row parent)))
                        (should-not
                         (omnigent-integration--session-row child))
-                       (funcall #'omnigent-session-toggle-tree)
+                       (omnigent-integration-press "TAB")
                        (should
                         (eq
                          (point)

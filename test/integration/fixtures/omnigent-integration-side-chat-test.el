@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-side-chat ()
   "Ask through /btw, reopen from the session list, and use the Lisp API."
@@ -49,7 +50,7 @@
                   #'omnigent-conversation-ready-p)
                  (goto-char (point-max))
                  (insert prompt)
-                 (funcall #'omnigent-conversation-send)
+                 (omnigent-integration-press "C-c C-c")
                  (omnigent-integration--wait
                   (lambda ()
                     (and (omnigent-conversation-ready-p)
@@ -58,7 +59,7 @@
                           source-reply))))
                  (goto-char (point-max))
                  (insert "/btw " btw-question)
-                 (funcall #'omnigent-conversation-send))
+                 (omnigent-integration-press "C-c C-c"))
                (setq side
                      (omnigent-integration--wait
                       (lambda ()

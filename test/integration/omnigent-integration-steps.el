@@ -16,12 +16,14 @@
 (require 'cl-lib)
 (require 'ert)
 (require 'seq)
+(require 'transient)
 (require 'omnigent-integration-fixture)
 
 (defvar omnigent-integration--answers nil
   "Answers for prompts as (MATCHER . ANSWER) pairs.
-MATCHER is a regexp for the prompt, or :menu for a Transient menu.  ANSWER
-is the reply, or a function called with the prompt and its choices.")
+MATCHER is a regexp for the prompt, :menu for a row menu, or the symbol of
+a Transient prefix.  ANSWER is the reply, a function called with the prompt
+and its choices, or for a prefix the keys to press in it, in order.")
 
 (defvar omnigent-integration--asked nil
   "Prompts asked while `omnigent-integration-answering' was active.")
@@ -48,34 +50,82 @@ is the reply, or a function called with the prompt and its choices.")
       (append (car scope) (and (listp (cdr scope)) (cdr scope)))
     scope))
 
-(defun omnigent-integration--choose-menu (prefix _layout _edit &rest args)
-  "Run the suffix of Transient PREFIX that the :menu answer names.
-ARGS holds the menu :scope."
-  (let* ((label (omnigent-integration--answer (format "Menu %s" prefix)))
-         (items
-          (omnigent-integration--menu-items (plist-get args :scope)))
-         (item
-          (seq-find
-           (lambda (item) (equal label (nth 1 item))) items)))
-    (unless item
-      (ert-fail
-       (list
-        "Menu item not offered" label (mapcar #'cadr items))))
-    (call-interactively (nth 2 item))))
+(defun omnigent-integration--suffix-plist (prefix key)
+  "Return the property list of the suffix bound to KEY in PREFIX's layout."
+  (let ((suffix (ignore-errors (transient-get-suffix prefix key))))
+    (unless suffix
+      (ert-fail (list "Menu has no key" prefix key)))
+    ;; Transient 0.7 uses (LEVEL CLASS PLIST); later versions inline
+    ;; the plist after the class.
+    (let ((parts (append suffix nil)))
+      (or (seq-find
+           (lambda (part) (and (consp part) (keywordp (car part))))
+           parts)
+          (seq-drop-while (lambda (part) (not (keywordp part))) parts)))))
+
+(defun omnigent-integration--suffix-offered-p (plist)
+  "Return non-nil if the suffix with PLIST is shown and can be used."
+  (cl-flet ((holds (key) (when-let* ((test (plist-get plist key)))
+                           (funcall test))))
+    (and (or (not (plist-member plist :if)) (holds :if))
+         (not (holds :if-not))
+         (not (holds :inapt-if))
+         (or (not (plist-member plist :inapt-if-not))
+             (holds :inapt-if-not)))))
+
+(defun omnigent-integration--press-menu-key (prefix)
+  "Press the next key that the answers list for Transient PREFIX.
+Do nothing when no key is left, as if the user left the menu open."
+  (let ((entry (assq prefix omnigent-integration--answers)))
+    (when (cdr entry)
+      (let* ((key (pop (cdr entry)))
+             (plist (omnigent-integration--suffix-plist prefix key)))
+        (push (format "Menu %s key %s" prefix key)
+              omnigent-integration--asked)
+        (unless (omnigent-integration--suffix-offered-p plist)
+          (ert-fail (list "Menu key is hidden or inapt" prefix key)))
+        (call-interactively (plist-get plist :command))))))
+
+(defun omnigent-integration--choose-menu
+    (prefix &optional _layout _edit &rest args)
+  "Act in the Transient menu PREFIX as the answers say.
+For a prefix with listed keys, press the next key.  Otherwise run the
+suffix that the :menu answer names among the :scope items in ARGS."
+  (if (assq prefix omnigent-integration--answers)
+      (omnigent-integration--press-menu-key prefix)
+    (let* ((label
+            (omnigent-integration--answer (format "Menu %s" prefix)))
+           (items
+            (omnigent-integration--menu-items (plist-get args :scope)))
+           (item
+            (seq-find
+             (lambda (item) (equal label (nth 1 item))) items)))
+      (unless item
+        (ert-fail
+         (list
+          "Menu item not offered" label (mapcar #'cadr items))))
+      (call-interactively (nth 2 item)))))
 
 (defmacro omnigent-integration-answering (answers &rest body)
   "Evaluate BODY and answer its prompts from ANSWERS.
 ANSWERS is a list of (MATCHER . ANSWER) pairs.  MATCHER is a regexp that
 matches the prompt text, or :menu to choose a Transient row menu item by
-its label.  ANSWER is the reply, or a function called with the prompt and
-its choices.  A prompt that no MATCHER matches fails the test."
+its label, or the symbol of a Transient prefix whose ANSWER lists the keys
+to press in it, one key each time the menu opens.  Otherwise ANSWER is the
+reply, or a function called with the prompt and its choices.  For a text
+prompt, the function gets the initial input in place of choices.  A prompt
+that no MATCHER matches fails the test."
   (declare (indent 1) (debug (form body)))
   `(let ((omnigent-integration--answers
           (mapcar
            (lambda (entry)
-             (if (eq (car entry) :menu)
-                 (cons "\\`Menu " (cdr entry))
-               entry))
+             (cond
+              ((eq (car entry) :menu)
+               (cons "\\`Menu " (cdr entry)))
+              ((symbolp (car entry))
+               (cons (car entry) (copy-sequence (cdr entry))))
+              (t
+               entry)))
            ,answers)))
      (cl-letf (((symbol-function 'completing-read)
                 (lambda (prompt choices &rest _)
@@ -88,11 +138,11 @@ its choices.  A prompt that no MATCHER matches fails the test."
                         answer
                       (list answer)))))
                ((symbol-function 'read-string)
-                (lambda (prompt &rest _)
-                  (omnigent-integration--answer prompt)))
+                (lambda (prompt &optional initial &rest _)
+                  (omnigent-integration--answer prompt initial)))
                ((symbol-function 'read-from-minibuffer)
-                (lambda (prompt &rest _)
-                  (omnigent-integration--answer prompt)))
+                (lambda (prompt &optional initial &rest _)
+                  (omnigent-integration--answer prompt initial)))
                ((symbol-function 'read-passwd)
                 (lambda (prompt &rest _)
                   (omnigent-integration--answer prompt)))
@@ -106,14 +156,24 @@ its choices.  A prompt that no MATCHER matches fails the test."
                 #'omnigent-integration--choose-menu))
        ,@body)))
 
-(defun omnigent-integration-press (keys)
+(defun omnigent-integration-press (keys &optional prefix)
   "Run the command bound to KEYS in the current buffer, as the user would.
-KEYS is a string for `kbd'.  Fail the test if KEYS has no binding."
+KEYS is a string for `kbd'.  PREFIX is the prefix argument, such as (4)
+for \\[universal-argument].  Fail the test if KEYS has no binding."
   (let ((command (key-binding (kbd keys))))
     (unless (commandp command)
       (ert-fail
        (list "No command bound to keys" keys (buffer-name))))
     (setq last-command-event (aref (kbd keys) 0))
+    (let ((current-prefix-arg prefix))
+      (call-interactively command))))
+
+(defun omnigent-integration-run-command (command &optional prefix)
+  "Run COMMAND with PREFIX as the user would with \\[execute-extended-command].
+Use this for commands that have no key binding in the current buffer."
+  (unless (commandp command)
+    (ert-fail (list "Not an interactive command" command)))
+  (let ((current-prefix-arg prefix))
     (call-interactively command)))
 
 (defun omnigent-integration-goto-session-row (id)

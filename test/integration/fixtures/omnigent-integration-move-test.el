@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-move-workspace ()
   "Change the runner workspace and keep the same conversation and unsent draft."
@@ -28,26 +29,18 @@
                (with-current-buffer buffer
                  (goto-char (point-max))
                  (insert "Keep this draft")
-                 (cl-letf (((symbol-function 'omnigent--move-menu)
-                            #'ignore)
-                           ((symbol-function 'yes-or-no-p)
-                            (lambda (&rest _) t)))
-                   (let ((omnigent--move-draft nil))
-                     (omnigent-session-move-to-host)
-                     (omnigent-integration--wait
-                      (lambda () omnigent--move-draft))
-                     (setf
-                      (alist-get 'host omnigent--move-draft) omnigent-conversation-host-id
-                      (alist-get 'directory omnigent--move-draft) destination)
-                     (omnigent--move-submit)
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (and (omnigent-conversation-ready-p)
-                             (file-equal-p
-                              (alist-get
-                               'workspace
-                               omnigent-conversation-header-data)
-                              destination))))))
+                 (omnigent-integration-answering
+                     `((omnigent--move-menu "w" "RET")
+                       ("\\`Workspace on " . ,destination)
+                       ("\\`\\(?:Move\\|Reconnect\\) to " . t))
+                   (omnigent-integration-press "C-c C-h")
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (and (omnigent-conversation-ready-p)
+                           (file-equal-p
+                            (alist-get
+                             'workspace omnigent-conversation-header-data)
+                            destination)))))
                  (should (equal id omnigent-conversation-session-id))
                  (goto-char (point-max))
                  (should (search-backward "Keep this draft" nil t)))))

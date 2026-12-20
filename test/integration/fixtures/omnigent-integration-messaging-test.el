@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (defun omnigent-integration--check-message-history (texts)
   "Check that each of TEXTS appears once, in order, in read-only history."
@@ -61,7 +62,7 @@
     (insert "Messaging fixture first prompt")
     (funcall #'newline nil 1)
     (insert "  Keep this indentation: ≥ →")
-    (funcall #'omnigent-conversation-send)
+    (omnigent-integration-press "C-c C-c")
     (ert-info
      ("Wait for the first partial reply")
      (omnigent-integration--wait
@@ -137,7 +138,7 @@
          (ensure-list
           (get-text-property bold-word 'font-lock-face))))))
     (goto-char (point-max))
-    (funcall #'omnigent-conversation-send)
+    (omnigent-integration-press "C-c C-c")
     (ert-info
      ("Wait for the follow-up to start streaming")
      (omnigent-integration--wait
@@ -146,7 +147,7 @@
          "Queue phase starts"))))
     (goto-char (point-max))
     (insert queued-prompt)
-    (funcall #'omnigent-conversation-send)
+    (omnigent-integration-press "C-c C-c")
     (ert-info
      ("Observe the message in the queue")
      (let ((queued
@@ -174,7 +175,7 @@
      (should-not (omnigent-integration--message-position final-reply))
      (goto-char (point-max))
      (insert "Unsent recovery draft")
-     (funcall #'omnigent-conversation-reconnect)
+     (omnigent-integration-press "C-c C-r")
      (should-not buffer-read-only)
      (insert " stays editable")
      (omnigent-integration--wait #'omnigent-conversation-ready-p)
