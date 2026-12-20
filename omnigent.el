@@ -6616,28 +6616,41 @@ When DIRECTION is undo or redo, move the entry between history lists."
      "https://github.com/"
      (string-remove-suffix ".git" (match-string 1 url)))))
 
-(defun omnigent--read-project-repository ()
-  "Choose a repository from GitHub CLI or enter its GitHub URL."
-  (let*
-      ((default-directory temporary-file-directory)
-       (repositories
-        (condition-case nil
-            (process-lines
-             "gh"
-             "api"
-             "--hostname"
-             "github.com"
-             "--paginate"
-             "/user/repos?affiliation=owner,organization_member&per_page=100"
-             "--jq"
-             ".[].full_name")
-          (error
-           (message "Could not list repositories with gh")
-           nil)))
-       (input
-        (string-trim
-         (completing-read
-          "GitHub repository or URL: " repositories))))
+(defun omnigent--read-project-repository (repos)
+  "Choose from recent server REPOS and project repositories or enter a URL."
+  (let* ((recent
+          (mapcar
+           (lambda (repo) (alist-get 'full_name repo))
+           (seq-take repos 20)))
+         (projects
+          (seq-keep
+           (lambda (project)
+             (when-let* ((config (alist-get 'config project))
+                         (url
+                          (alist-get
+                           'url (alist-get 'repository config)))
+                         ((stringp url))
+                         (github
+                          (omnigent--github-repository-url url)))
+               (string-remove-prefix "https://github.com/" github)))
+           omnigent-sessions-projects))
+         (repositories
+          (cl-remove-duplicates
+           (append recent projects)
+           :key #'downcase
+           :test #'equal
+           :from-end t))
+         (table
+          (lambda (string predicate action)
+            (if (eq action 'metadata)
+                '(metadata
+                  (display-sort-function . identity)
+                  (cycle-sort-function . identity))
+              (complete-with-action
+               action repositories string predicate))))
+         (input
+          (string-trim
+           (completing-read "GitHub repository or URL: " table))))
     (or (when (member input repositories)
           (concat "https://github.com/" input))
         (omnigent--github-repository-url input)
@@ -6647,16 +6660,27 @@ When DIRECTION is undo or redo, move the entry between history lists."
   "Create a server project with a GitHub repository.
 With a prefix argument NO-REPOSITORY, create a project without a repository."
   (interactive "P")
-  (let* ((generation omnigent-transport--generation)
-         (repository
-          (unless no-repository
-            (omnigent--read-project-repository)))
-         (name (string-trim (read-string "New project name: "))))
-    (when (string-empty-p name)
-      (user-error "Project name is empty"))
-    (unless (= generation omnigent-transport--generation)
-      (user-error "Server changed during project creation"))
-    (omnigent-sessions-create-project name repository)))
+  (let ((generation omnigent-transport--generation))
+    (cl-labels
+     ((create
+       (repository)
+       (let ((name (string-trim (read-string "New project name: "))))
+         (when (string-empty-p name)
+           (user-error "Project name is empty"))
+         (unless (= generation omnigent-transport--generation)
+           (user-error "Server changed during project creation"))
+         (omnigent-sessions-create-project name repository))))
+     (if no-repository
+         (create nil)
+       (omnigent-transport-request
+        "GET" "/v1/connections/github/repos"
+        (lambda (status catalog)
+          (when (= generation omnigent-transport--generation)
+            (create
+             (omnigent--read-project-repository
+              (when (and (omnigent-transport-success-p status)
+                         (eq (alist-get 'connected catalog) t))
+                (alist-get 'repos catalog)))))))))))
 
 (defun omnigent-session-rename-project ()
   "Rename the project heading at point in the session buffer."

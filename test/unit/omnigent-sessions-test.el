@@ -99,40 +99,49 @@
       (list shared other)))))
 
 (ert-deftest omnigent-session-create-project-repository ()
-  "Link a GitHub CLI repository or URL, and skip lookup with a prefix."
-  (let ((default-directory "/ssh:remote:/repo/")
-        (input "team/repo")
-        (repositories '("me/repo" "team/repo"))
-        (lookups 0)
-        payload)
-    (cl-letf
-        (((symbol-function 'completing-read)
-          (lambda (_prompt choices)
-            (should (equal choices repositories))
-            input))
-         ((symbol-function 'process-lines)
-          (lambda (&rest command)
-            (should
-             (equal default-directory temporary-file-directory))
-            (should
-             (equal
-              command
-              '("gh"
-                "api"
-                "--hostname"
-                "github.com"
-                "--paginate"
-                "/user/repos?affiliation=owner,organization_member&per_page=100"
-                "--jq"
-                ".[].full_name")))
-            (cl-incf lookups)
-            (or repositories (error "GitHub CLI unavailable"))))
-         ((symbol-function 'read-string) (lambda (_prompt) "Project"))
-         ((symbol-function 'omnigent-transport-request)
-          (lambda (method path _callback data)
-            (should (equal method "POST"))
-            (should (equal path "/v1/projects"))
-            (setq payload data))))
+  "Offer recent and project repositories, and skip lookup with a prefix."
+  (let* ((omnigent-sessions-projects
+          '(((config
+              (repository
+               (url . "https://github.com/Team/Repo.git"))))
+            ((config
+              (repository (url . "git@github.com:me/project.git"))))
+            ((config))))
+         (input "team/repo")
+         (recent
+          (cons
+           "team/repo"
+           (mapcar
+            (lambda (n) (format "me/repo%d" n))
+            (number-sequence 1 19))))
+         (repositories (append recent '("me/project")))
+         (status 200)
+         (lookups 0)
+         payload)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices)
+                 (should
+                  (equal (all-completions "" choices) repositories))
+                 input))
+              ((symbol-function 'read-string)
+               (lambda (_prompt) "Project"))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &optional data)
+                 (pcase (list method path)
+                   ('("GET" "/v1/connections/github/repos")
+                    (cl-incf lookups)
+                    (funcall callback
+                             status
+                             `((connected . t)
+                               (repos
+                                .
+                                ,(vconcat
+                                  (mapcar
+                                   (lambda (name)
+                                     `((full_name . ,name)))
+                                   (append recent '("me/old"))))))))
+                   ('("POST" "/v1/projects") (setq payload data))
+                   (_ (ert-fail (list method path)))))))
       (omnigent-session-create-project)
       (should
        (equal
@@ -143,7 +152,8 @@
              (("url" . "https://github.com/team/repo"))))))))
       (setq
        input "git@github.com:me/manual.git"
-       repositories nil)
+       status 404
+       repositories '("Team/Repo" "me/project"))
       (omnigent-session-create-project)
       (should
        (equal
