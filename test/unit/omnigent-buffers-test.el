@@ -2690,7 +2690,8 @@ ls -la
   "Put the edited text in a new side chat without sending it."
   (omnigent-conversation-test--buffer
     (let ((side (current-buffer))
-          callback)
+          callback
+          quit-windows)
       (omnigent-conversation-test--buffer
         (omnigent-conversation-test--quote-snapshot)
         (omnigent-conversation-test--quote '(4))
@@ -2698,7 +2699,9 @@ ls -la
           (cl-letf (((symbol-function
                       'omnigent-conversation-side-chat)
                      (lambda (result) (setq callback result)))
-                    ((symbol-function 'quit-window) #'ignore)
+                    ((symbol-function 'quit-window)
+                     (lambda (&optional _kill window)
+                       (push window quit-windows)))
                     ((symbol-function 'omnigent--conversation-message)
                      (lambda (&rest _)
                        (ert-fail "The quote was sent"))))
@@ -2706,7 +2709,9 @@ ls -la
               (omnigent-quote-edit-side-chat))
             (should callback)
             (funcall callback 200 side))
-          (should-not (buffer-live-p edit))))
+          (should-not (buffer-live-p edit))
+          ;; The side chat may hold the selected window: never quit it.
+          (should-not (memq nil quit-windows))))
       (should
        (equal
         (buffer-substring-no-properties
