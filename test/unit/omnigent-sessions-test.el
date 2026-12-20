@@ -884,6 +884,8 @@
     (cl-letf (((symbol-function 'omnigent-transport-request)
                (lambda (_method path callback &optional data)
                  (cond
+                  ((equal path "/v1/info")
+                   (funcall callback 200 nil))
                   ((equal path "/v1/agents")
                    (funcall callback
                             200
@@ -1101,7 +1103,12 @@
   (let ((omnigent-session-default-agent "configured")
         quick
         menu)
-    (cl-letf (((symbol-function 'omnigent--create-default-worktree)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (method path callback &rest _)
+                 (should (equal method "GET"))
+                 (should (equal path "/v1/info"))
+                 (funcall callback 200 nil)))
+              ((symbol-function 'omnigent--create-default-worktree)
                (lambda (_draft callback &optional _cancel)
                  (funcall callback)))
               ((symbol-function 'omnigent--create-resolve)
@@ -1118,7 +1125,14 @@
          omnigent-conversation-header-data '((workspace . "/repo")))
         (omnigent-sessions-create)
         (omnigent-sessions-create '(4))
-        (should (equal quick menu))
+        (should (eq (alist-get 'routing (cdr quick)) 'pending))
+        (should-not (alist-get 'routing (cdr menu)))
+        (should
+         (equal
+          (assq-delete-all 'routing (copy-alist (cdr quick)))
+          (assq-delete-all
+           'routing_review
+           (assq-delete-all 'routing (copy-alist (cdr menu))))))
         (should (equal (alist-get 'host_id (cdr menu)) "host-a"))
         (should (equal (alist-get 'workspace (cdr menu)) "/repo"))
         (should
@@ -1149,9 +1163,12 @@
               ((symbol-function 'omnigent-transport-request)
                (lambda (method path callback &optional data)
                  (cond
-                  ((member path
-                           '("/v1/hosts/host/worktrees?path=%2Frepo"
-                             "/v1/hosts/host/worktrees?path=%2Fmain"))
+                  ((equal path "/v1/info")
+                   (funcall callback 200 nil))
+                  ((member
+                    path
+                    '("/v1/hosts/host/worktrees?path=%2Frepo"
+                      "/v1/hosts/host/worktrees?path=%2Fmain"))
                    (funcall callback
                             200
                             '((data
