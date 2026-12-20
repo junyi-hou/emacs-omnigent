@@ -193,7 +193,8 @@ argument to `omnigent-conversation-send' uses the other mode."
     ("View workspace diff" . omnigent-workspace-diff)
     ("View commit diff" . omnigent-workspace-commit-diff)
     ("Link PR" . omnigent-session-link-pr)
-    ("Move" . omnigent-session-move-session)
+    ("Move to project" . omnigent-session-move-session)
+    ("Move to host" . omnigent-session-move-to-host)
     ("Archive" . omnigent-session-archive-at-point))
   "Action labels and interactive commands for session rows."
   :type '(alist :key-type string :value-type function)

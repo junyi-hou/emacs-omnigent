@@ -2391,12 +2391,18 @@ Call CANCEL after reporting a worktree lookup failure."
 ;;;###autoload
 (defun omnigent-session-move-to-host ()
   "Move the current conversation or reconnect it to a machine.
+In the session list, open the session at point and move it.
 The destination must have its own files.  A new sandbox can clone a
 repository.  Keep the session ID and the unsent composer draft."
   (interactive)
   (unless (and (derived-mode-p 'omnigent-conversation-mode)
                omnigent-conversation-session-id)
-    (user-error "No Omnigent conversation in this buffer"))
+    (let* ((id (omnigent-session--session-id-at-point))
+           (session (and id (omnigent-sessions-row id))))
+      (unless session
+        (user-error "No Omnigent conversation or session at point"))
+      (omnigent--open id (alist-get 'title session)
+                      (alist-get 'omnigent-side-chat session))))
   (let ((buffer (current-buffer))
         (managed omnigent-conversation--managed)
         (generation omnigent-transport--generation))
@@ -5887,6 +5893,7 @@ When MODE is nil, prompt with the modes for the current agent."
                        ?d)
                       ('omnigent-session-link-pr ?l)
                       ('omnigent-session-move-session ?m)
+                      ('omnigent-session-move-to-host ?h)
                       ('omnigent-session-archive-at-point ?a)
                       ((or 'omnigent-session-pr-commit-diff
                            'omnigent-workspace-commit-diff)

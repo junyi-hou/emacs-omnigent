@@ -258,7 +258,7 @@ The `x` menu provides these commands.
 
 | Row | Commands |
 |---|---|
-| Session | `omnigent-rename-session`, `omnigent-session-delete-at-point`, `omnigent-workspace-diff`, `omnigent-workspace-commit-diff`, `omnigent-session-link-pr`, `omnigent-session-move-session`, `omnigent-session-archive-at-point` |
+| Session | `omnigent-rename-session`, `omnigent-session-delete-at-point`, `omnigent-workspace-diff`, `omnigent-workspace-commit-diff`, `omnigent-session-link-pr`, `omnigent-session-move-session`, `omnigent-session-move-to-host`, `omnigent-session-archive-at-point` |
 | Project | `omnigent-session-rename-project`, `omnigent-session-delete-project` |
 | PR | `omnigent-session-pull-request-diff`, `omnigent-session-pr-commit-diff`, `omnigent-session-pr-compare`, `omnigent-session-unlink-pr` |
 

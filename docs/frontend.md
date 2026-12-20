@@ -53,10 +53,12 @@ on the row that the user toggles. Show session branches collapsed by
 default. Preserve the user's fold choice across refreshes and as more rows
 appear. Keep fold state independent of whether a conversation buffer is
 open. Press `x` to choose an action for the row at point. On a session row,
-select Move to choose a destination
+select Move to project to choose a destination
 with completion. Select `[Unassigned]` to remove the
 project assignment. Moving a session changes its server project
-membership. Its workspace stays the same. Follow Treemacs or Neotree
+membership. Its workspace stays the same. Select Move to host to open the
+session and choose another machine or sandbox, as `C-c C-h` does in the
+conversation buffer. Follow Treemacs or Neotree
 conventions for other bindings where applicable. Select Toggle archive or
 Delete from the action menu. Archiving preserves history. Ask for
 confirmation before permanent deletion with `y-or-n-p`. The conversation
