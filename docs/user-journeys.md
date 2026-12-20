@@ -22,7 +22,7 @@ and how to update this list.
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep or a stream drop | `omnigent-integration-sleep-recovery-test.el`, `omnigent-integration-stream-drop-test.el` |
 | Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-review-test.el` |
-| Quote an agent reply | none |
+| Quote an agent reply into the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Upload or paste a file into the composer | none |
 | Edit a queued message | none |
 | Mention a session in the composer | none |

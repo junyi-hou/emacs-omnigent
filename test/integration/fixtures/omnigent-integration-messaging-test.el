@@ -575,4 +575,178 @@ Journeys, in order:
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
+(defun omnigent-integration--select-text (text)
+  "Select TEXT in the current buffer with the keys a user would press."
+  (let ((start (omnigent-integration--message-position text)))
+    (should start)
+    (goto-char start)
+    (omnigent-integration-press "C-SPC")
+    (goto-char (+ start (length text)))))
+
+(defun omnigent-integration--composer-text ()
+  "Return the text in the composer of the current conversation."
+  (buffer-substring-no-properties
+   omnigent-conversation--prompt-start (point-max)))
+
+(defun omnigent-integration--quote-edit-buffer ()
+  "Wait for the quote edit buffer in the selected window and return it."
+  (omnigent-integration--wait
+   (lambda ()
+     (let ((buffer (window-buffer (selected-window))))
+       (and (with-current-buffer buffer
+              (derived-mode-p 'omnigent-quote-edit-mode))
+            buffer)))))
+
+(ert-deftest omnigent-integration-messaging-quote ()
+  "Quote parts of an agent reply into the composer or a side chat.
+Journeys, in order:
+1. Ask the agent, select text in its reply, and quote it in the composer.
+2. Fail to quote text that is not from an agent reply.
+3. Collect two quotes in the edit buffer and put them in the composer.
+4. Collect a quote in the edit buffer and discard it.
+5. Collect a quote in the edit buffer and put it in a new side chat."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t)
+         (first "The parser drops empty lines.")
+         (second "The writer keeps trailing spaces."))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Quote journey"))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (omnigent-integration-mock-reply
+                  run "Quote fixture"
+                  `(((text . ,(concat first "\n\n" second))
+                     (stream . t))))
+                 (goto-char (point-max))
+                 (insert "Quote fixture: review the parser")
+                 (omnigent-integration-press "C-c C-c")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (and (omnigent-conversation-ready-p)
+                         (equal omnigent-conversation--status "idle")
+                         (omnigent-integration--message-position
+                          second))))
+                 (ert-info
+                  ("Quote reply text in the composer")
+                  (omnigent-integration--select-text first)
+                  (omnigent-integration-run-command
+                   #'omnigent-conversation-quote-response)
+                  (should
+                   (equal (omnigent-integration--composer-text)
+                          (concat "> " first)))
+                  (should-not (region-active-p)))
+                 (ert-info
+                  ("Fail to quote text that is not from an agent reply")
+                  ;; Select the user's own prompt.
+                  (omnigent-integration--select-text
+                   "Quote fixture: review the parser")
+                  (should-error
+                   (omnigent-integration-run-command
+                    #'omnigent-conversation-quote-response)
+                   :type 'user-error)
+                  (deactivate-mark)
+                  (should
+                   (equal (omnigent-integration--composer-text)
+                          (concat "> " first))))
+                 (ert-info
+                  ("Collect two quotes and put them in the composer")
+                  (omnigent-integration--select-text first)
+                  (omnigent-integration-run-command
+                   #'omnigent-conversation-quote-response '(4))
+                  (let ((edit (omnigent-integration--quote-edit-buffer)))
+                    (with-current-buffer buffer
+                      (omnigent-integration--select-text second)
+                      (omnigent-integration-run-command
+                       #'omnigent-conversation-quote-response))
+                    (with-current-buffer edit
+                      (should
+                       (equal (buffer-string)
+                              (concat "> " first "\n\n> " second)))
+                      (goto-char (point-max))
+                      (insert "\nPlease fix both.")
+                      (omnigent-integration-press "C-c C-c"))
+                    (should-not (buffer-live-p edit)))
+                  (should
+                   (equal
+                    (omnigent-integration--composer-text)
+                    (concat "> " first "\n\n> " first "\n\n> " second
+                            "\nPlease fix both.")))
+                  (should
+                   (eq (window-buffer (selected-window)) buffer)))
+                 (ert-info
+                  ("Collect a quote and discard it")
+                  (let ((before (omnigent-integration--composer-text)))
+                    (omnigent-integration--select-text second)
+                    (omnigent-integration-run-command
+                     #'omnigent-conversation-quote-response '(4))
+                    (let ((edit (omnigent-integration--quote-edit-buffer)))
+                      (with-current-buffer edit
+                        (omnigent-integration-press "C-c C-k"))
+                      (should-not (buffer-live-p edit)))
+                    (should
+                     (equal (omnigent-integration--composer-text)
+                            before))))
+                 (ert-info
+                  ("Collect a quote and put it in a new side chat")
+                  (omnigent-integration--select-text second)
+                  (omnigent-integration-run-command
+                   #'omnigent-conversation-quote-response '(4))
+                  (let ((edit (omnigent-integration--quote-edit-buffer)))
+                    (with-current-buffer edit
+                      (omnigent-integration-press "C-c C-s"))
+                    (let ((side
+                           (condition-case err
+                               (omnigent-integration--wait
+                                (lambda ()
+                                  (seq-find
+                                   (lambda (candidate)
+                                     (and
+                                      (not (eq candidate buffer))
+                                      (with-current-buffer candidate
+                                        (derived-mode-p
+                                         'omnigent-conversation-mode))
+                                      (with-current-buffer candidate
+                                        (string-suffix-p
+                                         (concat "> " second)
+                                         (buffer-string)))))
+                                   (buffer-list))))
+                             (ert-test-failed
+                              ;; Show where the quote went.
+                              (message
+                               "Quote edit buffer live: %S; conversations: %S"
+                               (buffer-live-p edit)
+                               (mapcar
+                                (lambda (candidate)
+                                  (with-current-buffer candidate
+                                    (list (buffer-name)
+                                          omnigent--conversation-side-chat-p
+                                          (omnigent-conversation-ready-p)
+                                          (buffer-substring-no-properties
+                                           (max (point-min)
+                                                (- (point-max) 200))
+                                           (point-max)))))
+                                (seq-filter
+                                 (lambda (candidate)
+                                   (with-current-buffer candidate
+                                     (derived-mode-p
+                                      'omnigent-conversation-mode)))
+                                 (buffer-list))))
+                              (signal (car err) (cdr err))))))
+                      (should
+                       (buffer-local-value
+                        'omnigent--conversation-side-chat-p side))
+                      (omnigent-integration--wait
+                       (lambda () (not (buffer-live-p edit))))))))))
+         (omnigent-disconnect))))))
+
 ;;; omnigent-integration-messaging-test.el ends here
