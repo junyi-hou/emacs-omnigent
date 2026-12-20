@@ -2721,10 +2721,13 @@ GROUPED displays reasoning text directly in its parent fold."
 (defun omnigent-conversation--table-width ()
   "Return the usable width of the narrowest window showing this buffer."
   ;; Display properties are shared by all windows showing the buffer.
-  (let ((windows (get-buffer-window-list nil nil t)))
-    (if windows
-        (apply #'min (mapcar #'window-max-chars-per-line windows))
-      (window-max-chars-per-line))))
+  ;; `window-max-chars-per-line' selects each window, which moves point
+  ;; to that window's point, so keep point where the caller left it.
+  (save-excursion
+    (let ((windows (get-buffer-window-list nil nil t)))
+      (if windows
+          (apply #'min (mapcar #'window-max-chars-per-line windows))
+        (window-max-chars-per-line)))))
 
 (defun omnigent-conversation--resize-tables (window)
   "Invalidate rendered tables when WINDOW changes the available width."

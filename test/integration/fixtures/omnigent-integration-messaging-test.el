@@ -404,7 +404,9 @@ Journeys, in order:
    the image inline.
 2. See a link to a missing image stay text.
 3. Press RET on the image to open the file in a read-only buffer.
-4. Reopen the session and see the image again."
+4. See a later assistant message with an embedded image render below
+   the reply, while the cursor stays earlier in the transcript.
+5. Reopen the session and see the image again."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-run
@@ -494,7 +496,38 @@ Journeys, in order:
                           (should (derived-mode-p 'image-mode))
                           (should (eq (window-buffer (selected-window))
                                       preview)))
-                      (kill-buffer preview)))))
+                      (kill-buffer preview))))
+                 (ert-info
+                  ("Render a later image message below the reply")
+                  ;; Keep the cursor in the earlier reply, where a
+                  ;; reader would be, while the new message renders.
+                  (goto-char
+                   (omnigent-integration--message-position shown))
+                  (set-window-point
+                   (get-buffer-window buffer)
+                   (point))
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (equal omnigent-conversation--status "idle"))))
+                  (omnigent-integration--post-assistant-image id)
+                  (omnigent-integration--check-assistant-image)
+                  (let ((reply
+                         (omnigent-integration--message-position
+                          "Here is the chart:"))
+                        (later
+                         (omnigent-integration--message-position
+                          "Before the screenshot.")))
+                    (should reply)
+                    (should (< reply later))
+                    (should
+                     (= (how-many "Before the screenshot\\."
+                                  (point-min) (point-max))
+                        1))
+                    (should
+                     (= (how-many "After the screenshot\\."
+                                  (point-min) (point-max))
+                        1)))))
                (kill-buffer buffer)
                (ert-info
                 ("Reopen the session and see the image again")
