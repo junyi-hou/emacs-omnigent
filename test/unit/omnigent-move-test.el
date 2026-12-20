@@ -54,6 +54,45 @@
     (omnigent-sessions-move-host
      '((id . "conv_a")) "new" "/repo" nil #'ignore)))
 
+(ert-deftest omnigent-move-project-repository ()
+  "Prefill only the source project's usable repository and allow clearing it."
+  (let ((omnigent-sessions-projects
+         '(((id . "other")
+            (config (repository (url . "https://example.org/other"))))
+           ((id . "source")
+            (config (repository (url . "https://example.org/repo"))))
+           ((id . "unsafe")
+            (config
+             (repository (url . "https://secret@example.org/repo"))))
+           ((id . "empty"))))
+        omnigent--move-draft
+        project)
+    (with-temp-buffer
+      (setq
+       major-mode 'omnigent-conversation-mode
+       omnigent-conversation-session-id "conv_a")
+      (cl-letf (((symbol-function 'omnigent--move-session)
+                 (lambda (id callback)
+                   (funcall callback
+                            `((id . ,id) (project_id . ,project)))))
+                ((symbol-function 'omnigent-transport-request)
+                 (lambda (_method _path callback)
+                   (funcall callback 200 nil)))
+                ((symbol-function 'omnigent--move-menu) #'ignore)
+                ((symbol-function 'read-string)
+                 (lambda (_prompt initial)
+                   (should (equal initial "https://example.org/repo"))
+                   "")))
+        (setq project "source")
+        (omnigent-session-move-to-host)
+        (omnigent--move-repository)
+        (should-not (alist-get 'repository omnigent--move-draft))
+        (dolist (id '(nil "missing" "empty" "unsafe"))
+          (setq project id)
+          (omnigent-session-move-to-host)
+          (should-not
+           (alist-get 'repository omnigent--move-draft)))))))
+
 (ert-deftest omnigent-move-destination-type ()
   "Keep the chosen provider across destination changes and omit the default repo."
   (let ((omnigent--move-draft
