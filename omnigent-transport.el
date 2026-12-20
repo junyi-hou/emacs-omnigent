@@ -105,7 +105,8 @@
  failed
  last-activity
  last-check
- watchdog)
+ watchdog
+ lost)
 
 (defun omnigent-transport--url (path)
   "Return the server URL with PATH appended."
@@ -364,9 +365,56 @@ Use the HTTP status when available, and always kill the response buffer."
  'url-http-handle-authentication
  :around #'omnigent-transport--skip-url-auth)
 
+(defun omnigent-transport--server-connections ()
+  "Return the pooled `url-http' connections to the current server."
+  (let* ((url (url-generic-parse-url omnigent-server-url))
+         (host (url-host url))
+         (port (url-port url))
+         processes)
+    (maphash
+     (lambda (key value)
+       (when (and (equal (car key) host)
+                  (equal
+                   (if (consp (cdr key))
+                       (cadr key)
+                     (cdr key))
+                   port))
+         (setq processes (append value processes))))
+     url-http-open-connections)
+    processes))
+
+(defun omnigent-transport--discard-connections ()
+  "Close the pooled connections to the current server.
+Later requests open new connections."
+  (dolist (process (omnigent-transport--server-connections))
+    (set-process-sentinel process #'url-http-idle-sentinel)
+    (delete-process process)))
+
+(defun omnigent-transport--fail-requests ()
+  "Close the connections of pending requests and report a connection error.
+Do not send the requests again, because the server can have received them."
+  (dolist (buffer (copy-sequence omnigent-transport--requests))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (let ((process (get-buffer-process buffer)))
+          (when process
+            (set-process-sentinel process #'ignore)
+            (delete-process process)))
+        (setq-local url-http-response-status nil)
+        (setf (car url-callback-arguments)
+              (append
+               '(:error
+                 (error connection-failed "connection lost"))
+               (car url-callback-arguments)))
+        (apply url-callback-function url-callback-arguments)))))
+
 (defun omnigent-transport--send-request
-    (method path callback data headers generation)
-  "Send METHOD and DATA to PATH with HEADERS and call CALLBACK for GENERATION."
+    (method path callback data headers generation &optional retried)
+  "Send METHOD and DATA to PATH with HEADERS and call CALLBACK for GENERATION.
+When a GET on a reused connection gets 403, close the pooled connections
+and send the GET once more on a new connection.  A connection opened on an
+earlier network route can get 403 from an IP access list.  RETRIED means
+that this request is that second GET."
   (let ((url-request-method method)
         (url-request-extra-headers
          ;; A multibyte header can promote the UTF-8 body bytes when
@@ -385,13 +433,33 @@ Use the HTTP status when available, and always kill the response buffer."
            (if (stringp data)
                data
              (encode-coding-string (json-encode data) 'utf-8)))))
-    (let ((buffer
-           (url-retrieve (omnigent-transport--url path)
-                         #'omnigent-transport--url-callback
-                         (list callback generation)
-                         t
-                         t)))
+    (let* ((pooled (omnigent-transport--server-connections))
+           (reused nil)
+           (buffer
+            (url-retrieve
+             (omnigent-transport--url path)
+             #'omnigent-transport--url-callback
+             (list
+              (lambda (status body)
+                (if (and reused
+                         (not retried)
+                         (eql status 403)
+                         (equal method "GET"))
+                    (progn
+                      (omnigent-transport--discard-connections)
+                      (omnigent-transport--send-request
+                       method path callback data headers generation
+                       t))
+                  (funcall callback status body)))
+              generation)
+             t
+             t)))
       (when (buffer-live-p buffer)
+        (setq reused
+              (memq
+               (with-current-buffer buffer
+                 (and (boundp 'url-http-process) url-http-process))
+               pooled))
         (push buffer omnigent-transport--requests))
       buffer)))
 
@@ -1323,6 +1391,7 @@ this read through the stream attempt number."
                    (if (omnigent-session-updates-connected updates)
                        omnigent-transport-inactivity-timeout
                      omnigent-transport-connect-timeout)))
+        (setf (omnigent-session-updates-lost updates) t)
         (omnigent-transport--updates-notify-error
          updates "Session updates disconnected or inactive")
         (let ((websocket
@@ -1342,6 +1411,13 @@ this read through the stream attempt number."
      (omnigent-session-updates-failed updates) nil
      (omnigent-session-updates-failures updates) 0
      (omnigent-session-updates-last-activity updates) (float-time))
+    ;; After a detected network loss or sleep, pooled and pending REST
+    ;; connections can be dead.  Close them before the open callback
+    ;; sends requests.
+    (when (omnigent-session-updates-lost updates)
+      (setf (omnigent-session-updates-lost updates) nil)
+      (omnigent-transport--discard-connections)
+      (omnigent-transport--fail-requests))
     (omnigent-transport--updates-send-watch updates websocket attempt)
     (when (omnigent-session-updates-open-callback updates)
       (funcall (omnigent-session-updates-open-callback updates)))))
@@ -1393,6 +1469,8 @@ Ignore _WEBSOCKET."
     (let ((failed
            (or (omnigent-session-updates-failed updates)
                (not (omnigent-session-updates-connected updates)))))
+      (when failed
+        (setf (omnigent-session-updates-lost updates) t))
       (setf
        (omnigent-session-updates-failures updates)
        (if failed

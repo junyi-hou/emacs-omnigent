@@ -1328,5 +1328,210 @@ Call the user's token function separately for each request."
             (should-not (car result)))
         (omnigent-transport-stop-session-stream stream)))))
 
+(defun omnigent-transport-test--pool-key (host port)
+  "Return the `url-http' connection pool key for HOST and PORT."
+  (if main-thread
+      (list host port (current-thread))
+    (cons host port)))
+
+(defun omnigent-transport-test--connection ()
+  "Return a live process that stands in for an HTTP connection."
+  (make-pipe-process :name "omnigent-test-connection" :noquery t))
+
+(defun omnigent-transport-test--reopen (lost)
+  "Reopen session updates with loss flag LOST and return what changed.
+Return a plist of the server connection, the other-host connection, and
+the pending request's connection liveness, and the callback events."
+  (let* ((omnigent-server-url "https://example.test")
+         (omnigent-transport--generation 1)
+         (url-http-open-connections (make-hash-table :test #'equal))
+         (server (omnigent-transport-test--connection))
+         (other (omnigent-transport-test--connection))
+         (pending (omnigent-transport-test--connection))
+         (response (generate-new-buffer " *omnigent-pending*"))
+         (omnigent-transport--requests (list response))
+         (events nil)
+         (updates
+          (omnigent-transport--make-session-updates
+           :attempt 1
+           :failures 2
+           :lost lost
+           :open-callback
+           (lambda () (push 'open events)))))
+    (unwind-protect
+        (progn
+          (puthash
+           (omnigent-transport-test--pool-key
+            "example.test" 443)
+           (list server) url-http-open-connections)
+          (puthash
+           (omnigent-transport-test--pool-key
+            "other.test" 443)
+           (list other) url-http-open-connections)
+          (set-process-buffer pending response)
+          (with-current-buffer response
+            (setq-local
+             url-callback-function #'omnigent-transport--url-callback
+             url-callback-arguments
+             (list
+              nil (lambda (status _body) (push status events)) 1)))
+          (cl-letf (((symbol-function 'url-retrieve)
+                     (lambda (&rest _)
+                       (push 'resent events)
+                       nil))
+                    ((symbol-function 'websocket-openp)
+                     (lambda (_) t))
+                    ((symbol-function 'websocket-send-text) #'ignore))
+            (omnigent-transport--updates-opened updates 'socket 1))
+          (list
+           :server (process-live-p server)
+           :other (process-live-p other)
+           :pending (process-live-p pending)
+           :requests (length omnigent-transport--requests)
+           :lost (omnigent-session-updates-lost updates)
+           :events events))
+      (dolist (process (list server other pending))
+        (delete-process process))
+      (when (buffer-live-p response)
+        (kill-buffer response)))))
+
+(ert-deftest
+    omnigent-transport-updates-reopen-after-loss-closes-rest-connections
+    ()
+  "Close server REST connections and fail pending requests after a loss.
+Do this before the open callback, keep other hosts' connections, and do
+not send the pending request again."
+  (let ((result (omnigent-transport-test--reopen t)))
+    (should-not (plist-get result :server))
+    (should (plist-get result :other))
+    (should-not (plist-get result :pending))
+    (should (= (plist-get result :requests) 0))
+    (should-not (plist-get result :lost))
+    (should
+     (equal
+      (plist-get result :events)
+      '(open (:error (error connection-failed "connection lost")))))))
+
+(ert-deftest
+    omnigent-transport-updates-routine-reopen-keeps-connections
+    ()
+  "Keep REST connections and pending requests when no loss was detected."
+  (let ((result (omnigent-transport-test--reopen nil)))
+    (should (plist-get result :server))
+    (should (plist-get result :other))
+    (should (plist-get result :pending))
+    (should (= (plist-get result :requests) 1))
+    (should (equal (plist-get result :events) '(open)))))
+
+(ert-deftest omnigent-transport-updates-mark-detected-loss ()
+  "Mark a loss after a watchdog gap or a failed attempt, not a routine close."
+  (cl-letf (((symbol-function 'run-at-time) (lambda (&rest _) 'timer))
+            ((symbol-function 'websocket-close) #'ignore)
+            ((symbol-function 'float-time) (lambda (&rest _) 100)))
+    (let ((gap
+           (omnigent-transport--make-session-updates
+            :websocket 'socket
+            :attempt 1
+            :failures 0
+            :connected t
+            :last-check 50
+            :last-activity 99))
+          (failed
+           (omnigent-transport--make-session-updates
+            :attempt 1
+            :failures 0
+            :connected nil))
+          (routine
+           (omnigent-transport--make-session-updates
+            :websocket 'socket
+            :attempt 1
+            :failures 0
+            :connected t)))
+      (omnigent-transport--updates-watchdog gap 1)
+      (omnigent-transport--updates-closed failed 1 nil)
+      (omnigent-transport--updates-closed routine 1 'socket)
+      (should (omnigent-session-updates-lost gap))
+      (should (omnigent-session-updates-lost failed))
+      (should-not (omnigent-session-updates-lost routine)))))
+
+(defun omnigent-transport-test--respond (call status)
+  "Deliver HTTP STATUS for CALL, a recorded (BUFFER CALLBACK CBARGS) list."
+  (pcase-let ((`(,buffer ,callback ,cbargs) call))
+    (with-current-buffer buffer
+      (setq-local url-http-response-status status)
+      (apply callback nil cbargs))))
+
+(defun omnigent-transport-test--403-requests (method reused statuses)
+  "Send METHOD, then answer each `url-retrieve' call with STATUSES in order.
+REUSED means the first call reuses a pooled connection.  Return a plist
+of the number of calls, the statuses the caller got, and whether the
+first connection is still live."
+  (let* ((omnigent-server-url "https://example.test")
+         (omnigent-auth-token-function nil)
+         (omnigent-extra-headers nil)
+         (omnigent-transport--generation 1)
+         (omnigent-transport--requests nil)
+         (url-http-open-connections (make-hash-table :test #'equal))
+         (first (omnigent-transport-test--connection))
+         (connections
+          (list first (omnigent-transport-test--connection)))
+         (processes (copy-sequence connections))
+         (calls nil)
+         (results nil))
+    (unwind-protect
+        (progn
+          (when reused
+            (puthash
+             (omnigent-transport-test--pool-key
+              "example.test" 443)
+             (list first) url-http-open-connections))
+          (cl-letf (((symbol-function 'url-retrieve)
+                     (lambda (_url callback cbargs &rest _)
+                       (let ((buffer
+                              (generate-new-buffer
+                               " *omnigent-response*")))
+                         (with-current-buffer buffer
+                           (setq-local url-http-process
+                                       (pop connections)))
+                         (push (list buffer callback cbargs) calls)
+                         buffer))))
+            (omnigent-transport-request
+             method
+             "/v1/sessions"
+             (lambda (status _body) (push status results)))
+            (dolist (status statuses)
+              (when (car calls)
+                (omnigent-transport-test--respond
+                 (car calls) status)))
+            (list
+             :calls (length calls)
+             :results results
+             :first (process-live-p first))))
+      (dolist (process processes)
+        (delete-process process)))))
+
+(ert-deftest omnigent-transport-request-resends-get-after-reused-403
+    ()
+  "Send a GET once more on a new connection after 403 on a reused one.
+Close the pooled connections first.  Report the second answer, even 403."
+  (dolist (final '(200 403))
+    (let ((result
+           (omnigent-transport-test--403-requests
+            "GET" t
+            (list 403 final))))
+      (should (= (plist-get result :calls) 2))
+      (should-not (plist-get result :first))
+      (should (equal (plist-get result :results) (list final))))))
+
+(ert-deftest omnigent-transport-request-reports-403-without-resend ()
+  "Report 403 on a new connection, or for a method other than GET."
+  (dolist (case '(("GET" nil) ("POST" t)))
+    (let ((result
+           (omnigent-transport-test--403-requests
+            (car case) (cadr case) '(403))))
+      (should (= (plist-get result :calls) 1))
+      (should (plist-get result :first))
+      (should (equal (plist-get result :results) '(403))))))
+
 (provide 'omnigent-transport-test)
 ;;; omnigent-transport-test.el ends here
