@@ -26,7 +26,7 @@ and how to update this list.
 | Upload or paste a file into the composer | none |
 | Edit a queued message | none |
 | Mention a session in the composer | none |
-| Show a workspace image inline | none |
+| Show a workspace image inline and open it | `omnigent-integration-workspace-image-test.el` |
 | Open a workspace file or linked file | none |
 | Open a child-session file from a parent reply | none |
 | Rewind a Claude session | none |

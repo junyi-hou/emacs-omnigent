@@ -45,6 +45,10 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
   - `omnigent-integration-compose` and `omnigent-integration-send` type in
     the composer and send.
   - `omnigent-integration-mock-reply` sets what the mock model replies.
+- Make agent messages with the upstream mock model. Set the reply with
+  `omnigent-integration-mock-reply`, then send a prompt that matches it, so
+  the reply comes through a real agent turn. Do not post agent messages or
+  other conversation items to the server API to stand in for a reply.
 - Do not call private `omnigent--` functions to skip a menu or a prompt.
   Do not stub `transient-setup` or the minibuffer by hand. If no step covers
   a user action, add a step to `omnigent-integration-steps.el` and add a

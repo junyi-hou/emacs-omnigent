@@ -250,10 +250,14 @@ Return the conversation buffer."
 (defun omnigent-integration-mock-reply (run match responses)
   "Make RUN's mock model answer prompts that contain MATCH with RESPONSES.
 RESPONSES is a list of response alists for the mock's /mock/configure
-route, such as ((text . \"Done\") (stream . t))."
+route, such as ((text . \"Done\") (stream . t)).  Answer only agent
+turns, which offer the exec_command tool, and not side requests such
+as title generation."
   (omnigent-integration--post-json
    (concat (omnigent-integration-run-mock-url run) "/mock/configure")
-   `((match . ,match) (responses . ,(vconcat responses)))))
+   `((match . ,match)
+     (required_tools . ["exec_command"])
+     (responses . ,(vconcat responses)))))
 
 (provide 'omnigent-integration-steps)
 
