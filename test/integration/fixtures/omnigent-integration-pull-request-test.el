@@ -146,11 +146,8 @@
                (let ((diff
                       (omnigent-integration--wait
                        (lambda ()
-                         (get-buffer
-                          (format
-                           "*omnigent-diff: %s:%s*"
-                           created
-                           (omnigent-integration--pr-url 42)))))))
+                         (omnigent-integration--diff-buffer
+                          created (omnigent-integration--pr-url 42))))))
                  (unwind-protect
                      (with-current-buffer diff
                        (should (search-forward "+after" nil t)))
@@ -170,12 +167,11 @@
                  (let ((diff
                         (omnigent-integration--wait
                          (lambda ()
-                           (get-buffer
-                            (format
-                             "*omnigent-diff: %s:%s/commits/%s*"
-                             created
-                             (omnigent-integration--pr-url 42)
-                             (make-string 40 ?b)))))))
+                           (omnigent-integration--diff-buffer
+                            created
+                            (format "%s/commits/%s"
+                                    (omnigent-integration--pr-url 42)
+                                    (make-string 40 ?b)))))))
                    (unwind-protect
                        (with-current-buffer diff
                          (should (search-forward "+commit" nil t)))
