@@ -46,7 +46,8 @@ work runs and how Emacs accesses remote files.
 
 ### Remote workspace review
 
-1. Open a session with `RET`. Press `C-c C-g` to see the workspace diff.
+1. Open a session with `RET`. Press `C-c C-g` in the conversation to see
+   the workspace diff.
 2. Select lines on one side of a hunk. Press `C-c C-c` to write a comment.
 3. Press `RET` to add the comment to your draft. In the conversation,
    press `C-c C-c` to send your feedback.
@@ -233,7 +234,6 @@ periodically.
 |---|---|---|
 | `x` | `omnigent-session-action-at-point` | Open the Transient menu for the current row. |
 | `RET` | `omnigent-session-open-at-point` | Open the session or the linked PR at point. |
-| `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff for the session at point. |
 | `TAB` | `omnigent-session-toggle-tree` | Expand or collapse a tree. Expand a session to look for saved side chats. |
 | `g` | `omnigent-session-refresh` | Refresh sessions and linked PRs. |
 | `c`, `C-c C-n` | `omnigent-sessions-create` | Create a session. |
@@ -244,7 +244,6 @@ periodically.
 | `s` | `omnigent-session-search` | Search loaded session titles. Press `TAB` for project and parent context. |
 | `+`, `-` | `omnigent-session-increase-session-limit`, `omnigent-session-decrease-session-limit` | Change the number of sessions shown in the group at point. |
 | `A` | `omnigent-session-search-archived` | Search archived titles and messages. Confirm to unarchive and open a match. |
-| `d` | `omnigent-session-diff-at-point` | Open the workspace or PR diff at point. |
 
 Use `omnigent-archive` to archive or unarchive the selected session without
 deleting its history.
@@ -344,16 +343,14 @@ See [session creation](docs/session-tree.md#session-creation) for more details.
 
 ### Workspace and pull request diffs
 
-Press `d` on a session row to open its workspace diff. You can also press
-`C-c C-g` on a session row or in its conversation. Press `C-u d` on a
-session row, or `D` in its `x` menu, to select a branch commit and view
-its diff. The picker lists the commits beyond the default branch and
-shows the first line of each commit message body. On a linked PR row,
-press `RET` to open the PR in your browser or `d` to view the full PR diff
-in Emacs. Press `C-u d` on a PR row to select a commit by short SHA and
-subject and view its diff. Press `C-u C-u d` to select a base commit and
-compare it to the pinned PR head. The picker labels commits that head
-related PRs when the server supplies this information.
+Press `x` on a session row and choose `d` to open its workspace diff, or
+`D` to select a branch commit and view its diff. You can also press
+`C-c C-g` in its conversation. The picker lists the commits beyond the
+default branch and shows the first line of each commit message body. On a
+linked PR row, press `RET` to open the PR in your browser. Press `x` to
+view the full PR diff, select a commit by short SHA and subject, or select
+a base commit and compare it to the pinned PR head. The picker labels
+commits that head related PRs when the server supplies this information.
 
 In a workspace diff, select lines on one side of a hunk and press
 `C-c C-c`. Type a comment and press `RET` to add it to the session’s
