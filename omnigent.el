@@ -1261,8 +1261,7 @@ Use the project root or buffer directory on the matching execution host."
      (alist-get 'host_type fields) "external"
      (alist-get 'workspace fields) (file-local-name workspace)
      (alist-get 'git (cdr draft)) nil
-     (alist-get 'worktree_selection (cdr draft))
-     (list (alist-get 'workspace fields)))
+     (alist-get 'worktree_selection (cdr draft)) (list (alist-get 'workspace fields)))
     (setq
      omnigent--create-draft draft
      omnigent--create-draft-agent-overrides (cons draft omnigent-session-agent-overrides))
