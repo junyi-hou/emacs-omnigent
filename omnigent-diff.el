@@ -205,9 +205,12 @@
             ,(if right
                  "RIGHT"
                "LEFT"))
-           (line . ,last) ,@
-           (unless (= first last)
-             `((start_line . ,first)))))))))
+           (line . ,last)
+           ;; The server requires the key and takes null for one line.
+           (start_line
+            .
+            ,(unless (= first last)
+               first))))))))
 
 (defun omnigent-diff--comments-path (id)
   "Return the session comments route for ID."

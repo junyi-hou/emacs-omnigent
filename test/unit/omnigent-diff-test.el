@@ -137,6 +137,12 @@
          :type 'user-error)
         (goto-char new)
         (set-mark (line-end-position))
+        (let ((anchor (cdr (omnigent-diff--range new (mark)))))
+          (should (assq 'start_line anchor))
+          (should-not (alist-get 'start_line anchor))
+          (should
+           (string-match-p
+            "\"start_line\":null" (json-encode anchor))))
         (cl-letf (((symbol-function 'omnigent-diff--review-supported)
                    (lambda (callback) (funcall callback)))
                   ((symbol-function 'omnigent-diff--save-comment)
