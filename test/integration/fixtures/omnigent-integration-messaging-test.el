@@ -201,7 +201,10 @@
         1))))
 
 (defun omnigent-integration--post-assistant-image (id)
-  "Post a completed assistant message with an image to session ID."
+  "Post a completed assistant message with an image to session ID.
+The mock model replies with text and tool calls only.  Assistant image
+parts come from outside a model turn, such as an imported session, so
+post the item as that source would."
   (omnigent-integration--post-json
    (concat omnigent-server-url "/v1/sessions/" id "/events")
    '((type . "external_conversation_item")
@@ -236,8 +239,10 @@
     (should
      (= (how-many (regexp-quote text) (point-min) (point-max)) 1))
     (should (get-text-property image 'read-only))
-    (should
-     (equal (get-text-property image 'display) '(image :type png)))))
+    (let ((display (get-text-property image 'display)))
+      (should (eq (car-safe display) 'image))
+      (should (eq (image-property display :type) 'png))
+      (should (> (car (image-size display t)) 0)))))
 
 (defun omnigent-integration--check-messaging-disconnect
     (id buffer host)
@@ -348,29 +353,19 @@ Use a pending REST request for session ID to check callback invalidation."
                         (list window (window-point window)))
                       (get-buffer-window-list nil nil t)))
                     (signal (car err) (cdr err)))))
-               ;; Batch CI has no graphical frame. Check the display property
-               ;; and image bytes at the boundary to the Emacs image library.
-               (cl-letf (((symbol-function 'display-images-p)
-                          (lambda (&rest _) t))
-                         ((symbol-function 'create-image)
-                          (lambda (bytes type data-p &rest _)
-                            (should data-p)
-                            (should (eq type 'png))
-                            (should (string-prefix-p "\x89PNG" bytes))
-                            '(image :type png))))
-                 (with-current-buffer buffer
-                   (omnigent-integration--post-assistant-image id)
+               (with-current-buffer buffer
+                 (omnigent-integration--post-assistant-image id)
+                 (omnigent-integration--check-assistant-image)
+                 (kill-buffer buffer))
+               (let ((reopened
+                      (omnigent-integration--open-session-row id)))
+                 (with-current-buffer reopened
+                   (omnigent-integration--check-messaging-history
+                    history)
                    (omnigent-integration--check-assistant-image)
-                   (kill-buffer buffer))
-                 (let ((reopened
-                        (omnigent-integration--open-session-row id)))
-                   (with-current-buffer reopened
-                     (omnigent-integration--check-messaging-history
-                      history)
-                     (omnigent-integration--check-assistant-image)
-                     (should (string-suffix-p "> " (buffer-string))))
-                   (omnigent-integration--check-messaging-disconnect
-                    id reopened host)))))
+                   (should (string-suffix-p "> " (buffer-string))))
+                 (omnigent-integration--check-messaging-disconnect
+                  id reopened host))))
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 

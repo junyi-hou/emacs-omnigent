@@ -49,6 +49,9 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
   `omnigent-integration-mock-reply`, then send a prompt that matches it, so
   the reply comes through a real agent turn. Do not post agent messages or
   other conversation items to the server API to stand in for a reply.
+  Post an item only when it comes from outside a model turn and the mock
+  cannot produce it, such as an assistant image part from an imported
+  session. Say why in the docstring of the function that posts it.
 - Do not call private `omnigent--` functions to skip a menu or a prompt.
   Do not stub `transient-setup` or the minibuffer by hand. If no step covers
   a user action, add a step to `omnigent-integration-steps.el` and add a
