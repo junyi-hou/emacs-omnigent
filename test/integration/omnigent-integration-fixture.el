@@ -731,6 +731,94 @@ Use the run's environment for CLI calls made by BODY."
            ,@body)
        (omnigent-integration-stop ,variable))))
 
+(defun omnigent-integration--pr-url (number)
+  "Return the fixture URL for pull request NUMBER."
+  (format "https://github.com/example/repo/pull/%s" number))
+
+(defun omnigent-integration--stub-gh (run)
+  "Serve pull request 42 from a local gh executable for RUN's host."
+  (let* ((root (omnigent-integration-run-root run))
+         (cli (expand-file-name "gh" root))
+         (process-environment
+          (omnigent-integration-run-environment run)))
+    (with-temp-file cli
+      (insert
+       "#!/bin/sh\n"
+       "case \"$1 $2 $3 $4 $5\" in\n"
+       "  'pr view 42 -R github.com/example/repo')\n"
+       "    echo '{\"number\":42,\"url\":\"https://github.com/example/repo/pull/42\",\"title\":\"Fixture PR\",\"state\":\"OPEN\",\"isDraft\":true,\"statusCheckRollup\":[{\"name\":\"Fixture check\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}],\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}';;\n"
+       "  'pr diff 42 -R github.com/example/repo')\n"
+       "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
+       "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+after';;\n"
+       "  'api --hostname github.com repos/example/repo/pulls/42 ')\n"
+       "    echo '{\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"commits\":1}';;\n"
+       "  'api --hostname github.com --paginate --slurp')\n"
+       "    echo '[[{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"commit\":{\"message\":\"Fixture commit\"}}]]';;\n"
+       "  'api --hostname github.com -H Accept: application/vnd.github.diff')\n"
+       "    test \"$6\" = 'repos/example/repo/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' || exit 1\n"
+       "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
+       "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+commit';;\n"
+       "  *) exit 1;;\n"
+       "esac\n"))
+    (set-file-modes cli #o700)
+    (setenv "PATH" (concat root path-separator (getenv "PATH")))
+    (setf (omnigent-integration-run-environment run)
+          process-environment)))
+
+(defun omnigent-integration--report-pull-requests (id &rest numbers)
+  "Report inferred pull request NUMBERS on session ID."
+  (let ((now (float-time)))
+    (omnigent-integration--post-json
+     (concat
+      omnigent-server-url
+      (omnigent-transport--session-path id "/events"))
+     `((type . "external_pull_requests")
+       (data
+        (prs
+         .
+         ,(vconcat
+           (mapcar
+            (lambda (number)
+              `((url . ,(omnigent-integration--pr-url number))
+                (host . "github.com")
+                (repository . "example/repo")
+                (number . ,number)
+                (relationship . "inferred")
+                (first_seen_at . ,now)
+                (last_seen_at . ,now)))
+            numbers))))))))
+
+(defun omnigent-integration--pull-request-numbers (id)
+  "Return the linked pull request numbers for session ID."
+  (mapcar
+   (lambda (pr) (alist-get 'number pr))
+   (alist-get
+    'data
+    (omnigent-integration--get-json
+     (omnigent-transport--session-path id "/pull-requests")))))
+
+(defun omnigent-integration--pull-request-row (id number)
+  "Return the sidebar position of pull request NUMBER on session ID."
+  (let ((resource (cons id (omnigent-integration--pr-url number))))
+    (save-excursion
+      (goto-char (point-min))
+      (when-let* ((match
+                   (text-property-search-forward
+                    'omnigent-session-resource
+                    resource t)))
+        (prop-match-beginning match)))))
+
+(defun omnigent-integration--expand-pr-branch (id number)
+  "Check that NUMBER is hidden and expand its session branch ID."
+  (goto-char
+   (omnigent-integration--wait
+    (lambda ()
+      (when (omnigent-session--session-branch-p id)
+        (omnigent-integration--session-row id)))
+    65))
+  (should-not (omnigent-integration--pull-request-row id number))
+  (omnigent-session-toggle-tree))
+
 (provide 'omnigent-integration-fixture)
 
 ;;; omnigent-integration-fixture.el ends here
