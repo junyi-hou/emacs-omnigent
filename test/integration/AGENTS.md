@@ -30,10 +30,14 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
 
 ## How to test
 
-- Put each integration test in its own `*-test.el` file in `fixtures/`.
-  Define exactly one `ert-deftest` per file.
-- Extend the test of the closest existing journey when the new journey
-  continues it. Add a new file when no test covers the journey.
+- Put each journey group in its own `*-test.el` file in `fixtures/`, such
+  as messaging or PR review. Define one `ert-deftest` for each sub-journey
+  in the group, so that a failure in one sub-journey does not hide the
+  others. Each test starts its own run, so keep a sub-journey large enough
+  to be worth that setup time.
+- Add a new journey as a step of the sub-journey that it continues, or as a
+  new `ert-deftest` in the file of its group. Add a new file when no group
+  covers the journey.
 - Call `omnigent-integration-with-run` once per test. The macro starts an
   isolated server, mock model, and home directory, and cleans them up.
 - Act as the user with the steps in `omnigent-integration-steps.el`:
@@ -45,6 +49,13 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
   - `omnigent-integration-compose` and `omnigent-integration-send` type in
     the composer and send.
   - `omnigent-integration-mock-reply` sets what the mock model replies.
+- Make agent messages with the upstream mock model. Set the reply with
+  `omnigent-integration-mock-reply`, then send a prompt that matches it, so
+  the reply comes through a real agent turn. Do not post agent messages or
+  other conversation items to the server API to stand in for a reply.
+  Post an item only when it comes from outside a model turn and the mock
+  cannot produce it, such as an assistant image part from an imported
+  session. Say why in the docstring of the function that posts it.
 - Do not call private `omnigent--` functions to skip a menu or a prompt.
   Do not stub `transient-setup` or the minibuffer by hand. If no step covers
   a user action, add a step to `omnigent-integration-steps.el` and add a

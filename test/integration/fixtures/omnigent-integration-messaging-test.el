@@ -201,7 +201,10 @@
         1))))
 
 (defun omnigent-integration--post-assistant-image (id)
-  "Post a completed assistant message with an image to session ID."
+  "Post a completed assistant message with an image to session ID.
+The mock model replies with text and tool calls only.  Assistant image
+parts come from outside a model turn, such as an imported session, so
+post the item as that source would."
   (omnigent-integration--post-json
    (concat omnigent-server-url "/v1/sessions/" id "/events")
    '((type . "external_conversation_item")
@@ -225,19 +228,52 @@
             (text . "After the screenshot."))]))))))))
 
 (defun omnigent-integration--check-assistant-image ()
-  "Check the image and its surrounding text in the current transcript."
-  (let*
-      ((text
-        "Before the screenshot.\n[screenshot.png]\nAfter the screenshot.")
-       (start
-        (omnigent-integration--wait
-         (lambda () (omnigent-integration--message-position text))))
-       (image (+ start (length "Before the screenshot.\n"))))
-    (should
-     (= (how-many (regexp-quote text) (point-min) (point-max)) 1))
+  "Check the image and its surrounding text in the current transcript.
+Find the image between its two text parts, because rendered Markdown
+may change the text between them."
+  (let* ((before "Before the screenshot.")
+         (after "After the screenshot.")
+         (image
+          (condition-case err
+              (omnigent-integration--wait
+               (lambda ()
+                 (redisplay t)
+                 (when-let* ((start
+                              (omnigent-integration--message-position
+                               before))
+                             (end
+                              (omnigent-integration--message-position
+                               after)))
+                   (seq-find
+                    (lambda (position)
+                      (eq (car-safe (get-text-property position 'display))
+                          'image))
+                    (number-sequence start end)))))
+            (ert-test-failed
+             (message "Transcript end: %S"
+                      (buffer-substring-no-properties
+                       (max (point-min) (- (point-max) 600))
+                       (point-max)))
+             (signal (car err) (cdr err))))))
+    (should (= (how-many (regexp-quote before) (point-min) (point-max)) 1))
     (should (get-text-property image 'read-only))
-    (should
-     (equal (get-text-property image 'display) '(image :type png)))))
+    (let ((display (get-text-property image 'display)))
+      (should (eq (image-property display :type) 'png))
+      (should (> (car (image-size display t)) 0)))))
+
+(defconst omnigent-integration--workspace-image-png
+  (base64-decode-string
+   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX2cAAAAASUVORK5CYII=")
+  "Bytes of a one-pixel PNG image.")
+
+(defun omnigent-integration--rendered-image (text)
+  "Return the image displayed over TEXT in the conversation, or nil.
+Redisplay first, because the conversation renders Markdown when the
+frame shows it."
+  (redisplay t)
+  (when-let* ((start (omnigent-integration--message-position text))
+              (display (get-text-property start 'display)))
+    (and (eq (car-safe display) 'image) display)))
 
 (defun omnigent-integration--check-messaging-disconnect
     (id buffer host)
@@ -277,7 +313,8 @@ Use a pending REST request for session ID to check callback invalidation."
           (kill-buffer request))))))
 
 (ert-deftest omnigent-integration-messaging ()
-  "Send messages, watch replies stream, reopen the session, and disconnect."
+  "Send messages, watch replies stream, reopen the session, and disconnect.
+The images test below covers replies that show images."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-run
@@ -348,29 +385,160 @@ Use a pending REST request for session ID to check callback invalidation."
                         (list window (window-point window)))
                       (get-buffer-window-list nil nil t)))
                     (signal (car err) (cdr err)))))
-               ;; Batch CI has no graphical frame. Check the display property
-               ;; and image bytes at the boundary to the Emacs image library.
-               (cl-letf (((symbol-function 'display-images-p)
-                          (lambda (&rest _) t))
-                         ((symbol-function 'create-image)
-                          (lambda (bytes type data-p &rest _)
-                            (should data-p)
-                            (should (eq type 'png))
-                            (should (string-prefix-p "\x89PNG" bytes))
-                            '(image :type png))))
-                 (with-current-buffer buffer
-                   (omnigent-integration--post-assistant-image id)
-                   (omnigent-integration--check-assistant-image)
-                   (kill-buffer buffer))
-                 (let ((reopened
-                        (omnigent-integration--open-session-row id)))
-                   (with-current-buffer reopened
-                     (omnigent-integration--check-messaging-history
-                      history)
-                     (omnigent-integration--check-assistant-image)
-                     (should (string-suffix-p "> " (buffer-string))))
-                   (omnigent-integration--check-messaging-disconnect
-                    id reopened host)))))
+               (kill-buffer buffer)
+               (let ((reopened
+                      (omnigent-integration--open-session-row id)))
+                 (with-current-buffer reopened
+                   (omnigent-integration--check-messaging-history
+                    history)
+                   (should (string-suffix-p "> " (buffer-string))))
+                 (omnigent-integration--check-messaging-disconnect
+                  id reopened host))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
+
+(ert-deftest omnigent-integration-messaging-images ()
+  "Read a reply that shows a workspace image, and open the image.
+Journeys, in order:
+1. Ask the agent, read its reply that links a workspace image, and see
+   the image inline.
+2. See a link to a missing image stay text.
+3. Press RET on the image to open the file in a read-only buffer.
+4. Reopen the session and see the image again."
+  (unless (executable-find "codex")
+    (error "The messaging integration test requires codex on PATH"))
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (workspace
+           (file-name-as-directory
+            (expand-file-name
+             "image-workspace" (omnigent-integration-run-root run))))
+          (shown "![Build chart](chart.png)")
+          (missing "![Old chart](missing.png)"))
+     (make-directory workspace t)
+     (let ((coding-system-for-write 'no-conversion))
+       (write-region omnigent-integration--workspace-image-png nil
+                     (expand-file-name "chart.png" workspace)
+                     nil 'silent))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Messaging images journey" nil workspace))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (omnigent-integration-mock-reply
+                  run "Workspace image fixture"
+                  `(((text . ,(concat "Here is the chart:\n\n" shown
+                                      "\n\nThe old one is gone:\n\n"
+                                      missing))
+                     (stream . t))))
+                 (goto-char (point-max))
+                 (insert "Workspace image fixture: show the chart")
+                 (omnigent-integration-press "C-c C-c")
+                 (ert-info
+                  ("See the workspace image inline in the reply")
+                  (let ((image
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (omnigent-integration--rendered-image shown)))))
+                    (should (eq (image-property image :type) 'png))
+                    ;; Emacs may scale the image for the display.
+                    (let ((width (car (image-size image t nil))))
+                      (should (> width 0))
+                      (should
+                       (<= width
+                           (window-body-width
+                            (get-buffer-window buffer) t))))))
+                 (ert-info
+                  ("Keep a link to a missing image as text")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (redisplay t)
+                     (let ((start
+                            (omnigent-integration--message-position
+                             missing)))
+                       (and start
+                            (eq (gethash "missing.png"
+                                         omnigent-conversation--images)
+                                'failed)))))
+                  (should-not
+                   (omnigent-integration--rendered-image missing)))
+                 (ert-info
+                  ("Press RET on the image to open the file")
+                  (goto-char
+                   (omnigent-integration--message-position shown))
+                  (omnigent-integration-press "RET")
+                  (let ((preview
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (seq-find
+                             (lambda (candidate)
+                               (equal
+                                (buffer-local-value
+                                 'omnigent--workspace-file-source
+                                 candidate)
+                                (list omnigent-transport--generation
+                                      id "chart.png")))
+                             (buffer-list))))))
+                    (unwind-protect
+                        (with-current-buffer preview
+                          (should buffer-read-only)
+                          (should (derived-mode-p 'image-mode))
+                          (should (eq (window-buffer (selected-window))
+                                      preview)))
+                      (kill-buffer preview)))))
+               (kill-buffer buffer)
+               (ert-info
+                ("Reopen the session and see the image again")
+                (with-current-buffer
+                    (omnigent-integration--open-session-row id)
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--rendered-image shown)))))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
+
+(ert-deftest omnigent-integration-messaging-embedded-image ()
+  "Read an assistant message with an embedded image.
+Journeys, in order:
+1. See an image embedded in an assistant message.
+2. Reopen the session and see the image again."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Embedded image journey"))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (ert-info
+                  ("See an image embedded in an assistant message")
+                  (omnigent-integration--wait
+                   #'omnigent-conversation-ready-p)
+                  (omnigent-integration--post-assistant-image id)
+                  (omnigent-integration--check-assistant-image)))
+               (kill-buffer buffer)
+               (ert-info
+                ("Reopen the session and see the image again")
+                (with-current-buffer
+                    (omnigent-integration--open-session-row id)
+                  (omnigent-integration--check-assistant-image)))))
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 

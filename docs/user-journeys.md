@@ -12,7 +12,7 @@ and how to update this list.
 | Create and manage sessions in the list | `omnigent-integration-session-management-test.el` |
 | Select a parent session | `omnigent-integration-parent-session-test.el` |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
-| Show embedded assistant images | `omnigent-integration-messaging-test.el` |
+| Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Answer an elicitation | `omnigent-integration-elicitation-test.el` |
 | Interrupt a turn | `omnigent-integration-interrupt-test.el` |
 | Fork a session | `omnigent-integration-fork-test.el` |
@@ -26,7 +26,7 @@ and how to update this list.
 | Upload or paste a file into the composer | none |
 | Edit a queued message | none |
 | Mention a session in the composer | none |
-| Show a workspace image inline | none |
+| Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
 | Open a workspace file or linked file | none |
 | Open a child-session file from a parent reply | none |
 | Rewind a Claude session | none |
