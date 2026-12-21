@@ -14,8 +14,7 @@
 (require 'url)
 (require 'url-http)
 (require 'json)
-
-(defvar omnigent-server-url)
+(require 'omnigent-transport)
 
 (cl-defstruct
  (omnigent-integration-run
@@ -135,6 +134,11 @@ and explicitly configured test values are inherited from the parent."
       (when locked
         (delete-directory lock-directory t)))))
 
+(defun omnigent-integration--retrieve (url timeout)
+  "Retrieve URL within TIMEOUT seconds after pruning stale connections."
+  (omnigent-transport--server-connections url)
+  (url-retrieve-synchronously url t t timeout))
+
 (defun omnigent-integration--wait-for-health
     (url process log &optional endpoint)
   "Wait until PROCESS serves ENDPOINT at URL, or signal with LOG contents."
@@ -145,10 +149,8 @@ and explicitly configured test values are inherited from the parent."
                 (process-live-p process))
       (condition-case nil
           (let ((response
-                 (url-retrieve-synchronously (concat
-                                              url
-                                              (or endpoint "/health"))
-                                             t t 1)))
+                 (omnigent-integration--retrieve
+                  (concat url (or endpoint "/health")) 1)))
             (when response
               (with-current-buffer response
                 (setq ready
@@ -167,10 +169,8 @@ and explicitly configured test values are inherited from the parent."
 (defun omnigent-integration--get-json (path)
   "Read a JSON object from PATH on the test server."
   (let ((response
-         (url-retrieve-synchronously
+         (omnigent-integration--retrieve
           (concat omnigent-server-url path)
-          t
-          t
           (if omnigent-integration--deadline
               (max 0 (- omnigent-integration--deadline (float-time)))
             omnigent-integration--timeout))))
@@ -201,9 +201,8 @@ TIMEOUT defaults to `omnigent-integration--timeout'."
           '(("Content-Type" . "application/json")))
          (url-request-data (json-encode data))
          (buffer
-          (url-retrieve-synchronously
-           url
-           t t omnigent-integration--timeout)))
+          (omnigent-integration--retrieve
+           url omnigent-integration--timeout)))
     (unless buffer
       (error "No response from %s" url))
     (with-current-buffer buffer

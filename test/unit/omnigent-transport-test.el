@@ -1338,6 +1338,43 @@ Call the user's token function separately for each request."
   "Return a live process that stands in for an HTTP connection."
   (make-pipe-process :name "omnigent-test-connection" :noquery t))
 
+(ert-deftest omnigent-transport-prunes-dead-connections-before-request
+    ()
+  "Remove stale connections for the request endpoint before URL lookup."
+  (let* ((omnigent-server-url "https://example.test")
+         (omnigent-auth-token-function nil)
+         (url-http-open-connections (make-hash-table :test #'equal))
+         (key (omnigent-transport-test--pool-key "example.test" 443))
+         (other
+          (omnigent-transport-test--pool-key "example.test" 8443))
+         (live (omnigent-transport-test--connection))
+         (dead (omnigent-transport-test--connection))
+         (unrelated (omnigent-transport-test--connection))
+         called)
+    (unwind-protect
+        (progn
+          (delete-process dead)
+          (delete-process unrelated)
+          (puthash key (list dead live) url-http-open-connections)
+          (puthash other (list unrelated) url-http-open-connections)
+          (cl-letf (((symbol-function 'url-retrieve)
+                     (lambda (&rest _)
+                       (setq called t)
+                       (should
+                        (equal
+                         (gethash
+                          key url-http-open-connections)
+                         (list live)))
+                       nil)))
+            (omnigent-transport-request "GET" "/v1/agents" #'ignore))
+          (should called)
+          (should (process-live-p live))
+          (should
+           (equal
+            (gethash other url-http-open-connections)
+            (list unrelated))))
+      (delete-process live))))
+
 (defun omnigent-transport-test--reopen (lost)
   "Reopen session updates with loss flag LOST and return what changed.
 Return a plist of the server connection, the other-host connection, and
