@@ -31,15 +31,16 @@ and how to update this list.
 | Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
 | Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
 | Resume editing at the end of each quote in Markdown and put the draft in the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
-| Upload or paste a file into the composer | none |
+| Paste a file into the composer | none |
+| Upload a file into the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-upload`) |
 | Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
-| Mention a session in the composer | none |
+| Mention a session in the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-mention`) |
 | Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
 | Find a workspace file, attach it to a conversation and reopen it | `omnigent-integration-conversation-directory-test.el` |
 | Open a linked file in an agent reply | none |
-| Open a child-session file from a parent reply | none |
+| Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
 | Rewind a Claude session | none |
-| Set a goal | none |
+| Set a goal | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
 | Change the model, reasoning effort and permission mode, then check informational commands | `omnigent-integration-settings-test.el` |
 | Mute a session or toggle unread | none |
 | Create a session with Smart Routing | none |

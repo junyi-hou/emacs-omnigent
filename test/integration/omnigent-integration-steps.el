@@ -150,7 +150,8 @@ that no MATCHER matches fails the test."
                ((symbol-function 'completing-read-multiple)
                 (lambda (prompt choices &rest _)
                   (let ((answer
-                         (omnigent-integration--answer prompt choices)))
+                         (omnigent-integration--answer prompt
+                                                       choices)))
                     (if (listp answer)
                         answer
                       (list answer)))))
@@ -160,6 +161,9 @@ that no MATCHER matches fails the test."
                ((symbol-function 'read-from-minibuffer)
                 (lambda (prompt &optional initial &rest _)
                   (omnigent-integration--answer prompt initial)))
+               ((symbol-function 'read-file-name)
+                (lambda (prompt &rest _)
+                  (omnigent-integration--answer prompt)))
                ((symbol-function 'read-passwd)
                 (lambda (prompt &rest _)
                   (omnigent-integration--answer prompt)))

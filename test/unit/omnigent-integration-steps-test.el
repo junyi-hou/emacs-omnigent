@@ -9,6 +9,16 @@
 (require 'ert)
 (require 'omnigent-integration-steps)
 
+(ert-deftest omnigent-integration-answering-file ()
+  "Answer the upload prompt and reject an unexpected file prompt."
+  (omnigent-integration-answering
+   '(("^Upload file: " . "/tmp/diagram.png"))
+   (should
+    (equal (read-file-name "Upload file: ") "/tmp/diagram.png"))
+   (should-error
+    (read-file-name "Other file: ")
+    :type 'ert-test-failed)))
+
 (ert-deftest omnigent-integration-search-selects-server-result ()
   "Submit the matching candidate after the query triggers a search."
   (let ((minibuffer-setup-hook nil)
