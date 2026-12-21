@@ -24,7 +24,7 @@ and how to update this list.
 | Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep or a stream drop | `omnigent-integration-sleep-recovery-test.el`, `omnigent-integration-stream-drop-test.el` |
-| Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-review-test.el` |
+| Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
 | Quote an agent reply into the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Upload or paste a file into the composer | none |
 | Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
