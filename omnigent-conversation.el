@@ -4290,8 +4290,6 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                  choices '((const :tag "null" :null))
                  (unless choices
                    `((editable-field :tag "Value" ""))))))
-        (when choices
-          (push '(const :tag "Unanswered" :unanswered) choices))
         (omnigent-conversation--field
          id
          key
@@ -4331,8 +4329,6 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                     :format
                     "%t: %v"
                     "")))))
-        (unless (or input multi)
-          (push '(const :tag "Unanswered" :unanswered) options))
         (omnigent-conversation--field
          id key (or (alist-get 'question question) key)
          (cond
