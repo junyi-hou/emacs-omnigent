@@ -43,13 +43,10 @@ Check /context, /mcp, /permissions and /help in the composer."
           (omnigent-integration-run-server-url run))
          (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect t))
-     (omnigent-integration--post-json
-      (concat
-       (omnigent-integration-run-mock-url run) "/mock/configure")
-      '((match . "Load the model catalog")
-        (required_tools . ["exec_command"])
-        (responses
-         . [((text . "The session is ready.") (stream . t))])))
+     (omnigent-integration-mock-reply
+      run
+      "Load the model catalog"
+      '(((text . "The session is ready.") (stream . t))))
      (save-window-excursion
        (unwind-protect
            (progn

@@ -80,6 +80,11 @@ fails the test. `omnigent-integration-run-command` runs a command that has
 no key binding in the current buffer, as with `M-x`. Other steps open a PR
 diff, type in the composer, send a message, and set mock model replies.
 
+Use `omnigent-integration-search` for asynchronous search prompts. It types
+the query in the minibuffer, waits for a matching candidate and selects
+it. Supply answers for any confirmation prompts that follow the search.
+Workspace content search uses Consult from `make test-deps`.
+
 The optional fourth argument to `omnigent-integration-mock-reply` lists the
 tools a request must offer. It defaults to `["exec_command"]` for Codex.
 Use `[]` to match a worker prompt without requiring any tools.

@@ -9,6 +9,32 @@
 (require 'ert)
 (require 'omnigent-integration-steps)
 
+(ert-deftest omnigent-integration-search-selects-server-result ()
+  "Submit the matching candidate after the query triggers a search."
+  (let ((minibuffer-setup-hook nil)
+        (post-command-hook nil)
+        (minibuffer-completion-table nil))
+    (with-temp-buffer
+      (cl-letf (((symbol-function 'minibuffer-prompt)
+                 (lambda () "Find: "))
+                ((symbol-function 'delete-minibuffer-contents)
+                 #'erase-buffer))
+        (omnigent-integration-search
+         (lambda ()
+           "Simulate a picker that refreshes on input."
+           (interactive)
+           (add-hook 'post-command-hook
+                     (lambda ()
+                       (should (equal (buffer-string) "query"))
+                       (setq minibuffer-completion-table
+                             '("other" "result")))
+                     nil t)
+           (run-hooks 'minibuffer-setup-hook)
+           (should (equal unread-command-events (list ?\r)))
+           (should-not (y-or-n-p "Restore? ")))
+         "Find: " "query" "result" '(("Restore" . nil)))
+        (should (equal (buffer-string) "result"))))))
+
 (ert-deftest omnigent-integration-mock-reply-selects-tools ()
   "Match Codex, delegation, and tool-free worker requests separately."
   (let ((run (omnigent-integration--make-run :mock-url "http://mock"))

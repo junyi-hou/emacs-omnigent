@@ -403,21 +403,12 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
         (first-reply
          "**Streaming reply** gives Emacs time to show an update while the user edits a draft and then reads the final reply.")
         (final-reply
-         "Final reply starts and gives Emacs time to reconnect before the last part of this reply arrives.")
-        (mock (omnigent-integration-run-mock-url run)))
-     (omnigent-integration--post-json
-      (concat mock "/mock/configure")
-      `((match . "Messaging fixture")
-        (required_tools . ["exec_command"])
-        (responses
-         .
-         [((text . ,first-reply)
-           (stream . t)
-           (chunk_delay . 0.35))
-          ((text . ,queue-reply) (stream . t) (chunk_delay . 0.35))
-          ((text . ,final-reply)
-           (stream . t)
-           (chunk_delay . 0.35))])))
+         "Final reply starts and gives Emacs time to reconnect before the last part of this reply arrives."))
+     (omnigent-integration-mock-reply
+      run "Messaging fixture"
+      `(((text . ,first-reply) (stream . t) (chunk_delay . 0.35))
+        ((text . ,queue-reply) (stream . t) (chunk_delay . 0.35))
+        ((text . ,final-reply) (stream . t) (chunk_delay . 0.35))))
      (save-window-excursion
        (unwind-protect
            (progn
@@ -446,7 +437,8 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
                              (buffer-string))
                     (message
                      "Point %S, prompt start %S, selected window %S, windows %S"
-                     (point) omnigent-conversation--prompt-start
+                     (point)
+                     omnigent-conversation--prompt-start
                      (selected-window)
                      (mapcar
                       (lambda (window)

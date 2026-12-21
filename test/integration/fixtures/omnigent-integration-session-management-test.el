@@ -42,20 +42,20 @@
 
 (defun omnigent-integration--restore-archive (id query)
   "Find ID by message QUERY, restore it, and return to the session tree."
-  (let (match)
-    (omnigent-sessions-search-archived
-     query #'always
-     (lambda (rows)
-       (setq match
-             (seq-find
-              (lambda (row) (equal id (alist-get 'id row))) rows))))
-    (ert-info
-     ("Message search finds the archived session")
-     (omnigent-integration--wait (lambda () match)))
-    (cl-letf (((symbol-function 'omnigent--read-archived-session)
-               (lambda () match))
-              ((symbol-function 'y-or-n-p) #'always))
-      (omnigent-session-search-archived))
+  (let ((pattern (regexp-quote (format "[%s]" id))))
+    (omnigent-integration-search
+     #'omnigent-session-search-archived
+     "Archived title or message: "
+     query
+     pattern
+     '(("^Unarchive and open " . nil)))
+    (omnigent-integration--session-fields id '((archived . t)))
+    (omnigent-integration-search
+     #'omnigent-session-search-archived
+     "Archived title or message: "
+     query
+     pattern
+     '(("^Unarchive and open " . t)))
     (ert-info
      ("Restoring the session opens a ready conversation")
      (omnigent-integration--wait
@@ -82,7 +82,7 @@
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, organize, archive, restore, and delete sessions and projects."
+  "Create, organize, archive, decline and accept restoration, then delete sessions and projects."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -104,12 +104,10 @@
                (cons
                 "Make the title as short as possible."
                 generated-title)))
-       (omnigent-integration--post-json
-        (concat
-         (omnigent-integration-run-mock-url run) "/mock/configure")
-        `((match . ,(car exchange))
-          (required_tools . ["exec_command"])
-          (responses . [((text . ,(cdr exchange)) (stream . t))]))))
+       (omnigent-integration-mock-reply
+        run
+        (car exchange)
+        `(((text . ,(cdr exchange)) (stream . t)))))
      (save-window-excursion
        (unwind-protect
            (progn
@@ -136,10 +134,10 @@
                         (point) 'omnigent-session-project))
                       (id
                        (omnigent-integration-answering
-                           `(("\\`Workspace on " .
-                              ,(omnigent-integration-run-root run)))
-                         (omnigent-integration--mock-session
-                          run title)))
+                        `(("\\`Workspace on " .
+                           ,(omnigent-integration-run-root run)))
+                        (omnigent-integration--mock-session
+                         run title)))
                       (session
                        (omnigent-integration--session-fields
                         id `((project_id . ,project-id))))

@@ -5,9 +5,10 @@
 (require 'ert)
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
+(require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-conversation-directory ()
-  "Open a workspace attachment through the session API without an SSH mapping."
+  "Find a workspace file, attach its preview and reopen it without SSH."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -40,12 +41,69 @@
                   (should
                    (file-equal-p
                     default-directory (expand-file-name "~/"))))
+                 (omnigent-integration-send
+                  id "Start the attachment fixture")
+                 (ert-info
+                  ("The session runner is ready to find files")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "OMNIGENT_INTEGRATION_RESPONSE"))))
+                 (omnigent-integration-answering
+                  `(("^Workspace file: " .
+                     ,(lambda (_prompt table)
+                        (ert-info
+                         ("The picker offers the workspace note")
+                         (should
+                          (member path (all-completions "" table))))
+                        path)))
+                  (omnigent-integration-run-command
+                   #'omnigent-workspace-find-file)
+                  (setq file-buffer
+                        (ert-info
+                         ("The preview shows the original note")
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (seq-find
+                             (lambda (b)
+                               (equal
+                                (buffer-local-value
+                                 'omnigent--workspace-file-source b)
+                                (list
+                                 omnigent-transport--generation
+                                 id
+                                 path)))
+                             (buffer-list)))))))
+                 (with-current-buffer file-buffer
+                   (ert-info
+                    ("The preview contains the original text")
+                    (should
+                     (equal
+                      (buffer-string)
+                      "Original workspace contents\n")))
+                   (omnigent-integration-answering
+                    `(("^Attach to session: " .
+                       ,(lambda (_prompt table)
+                          (ert-info
+                           ("The preview can be attached to its source session")
+                           (should
+                            (seq-find
+                             (lambda (label)
+                               (string-suffix-p
+                                (format "[%s]" id) label))
+                             (all-completions "" table)))))))
+                    (omnigent-integration-run-command
+                     #'omnigent-attach-file-to-session)))
+                 (kill-buffer file-buffer)
+                 (set-buffer (omnigent-sessions-buffer id))
                  (with-temp-file file
                    (insert updated))
-                 (let ((inhibit-read-only t))
-                   (goto-char (point-max))
-                   (omnigent--attachment-open
-                    (insert-text-button path))))
+                 (goto-char (point-max))
+                 (ert-info
+                  ("The composer shows a clickable attachment")
+                  (should (search-backward path nil t))
+                  (should (button-at (point))))
+                 (omnigent-integration-run-command #'push-button))
                (setq
                 file-buffer
                 (ert-info

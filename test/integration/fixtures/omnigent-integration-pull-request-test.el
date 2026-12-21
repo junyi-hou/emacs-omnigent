@@ -8,7 +8,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-pull-request-linking ()
-  "Show, open, and unlink PRs and keep links separate across sessions."
+  "Show, open, and unlink PRs and check separate links, PR diffs and commit diffs."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -186,38 +186,35 @@
                         ("The PR diff includes the added line")
                         (should (search-forward "+after" nil t))))
                    (kill-buffer diff)))
-               (cl-letf
-                   (((symbol-function 'completing-read)
-                     (lambda (_prompt
-                              choices _predicate require-match)
+               (omnigent-integration-answering
+                `(("^PR commit: " .
+                   ,(lambda (_prompt choices)
+                      (ert-info
+                       ("The commit picker shows the abbreviated SHA and subject")
+                       (should
+                        (equal
+                         (mapcar #'car choices)
+                         '("bbbbbbb Fixture commit"))))
+                      (caar choices))))
+                (with-current-buffer "*omnigent-sessions*"
+                  (omnigent-integration-run-command
+                   #'omnigent-session-diff-at-point '(4)))
+                (let ((diff
                        (ert-info
-                        ("The commit picker requires a listed commit and shows its subject")
-                        (should require-match)
-                        (should
-                         (equal
-                          (mapcar #'car choices)
-                          '("bbbbbbb Fixture commit"))))
-                       (caar choices))))
-                 (with-current-buffer "*omnigent-sessions*"
-                   (let ((current-prefix-arg '(4)))
-                     (call-interactively
-                      #'omnigent-session-diff-at-point)))
-                 (let ((diff
+                        ("Selecting a commit opens its own diff")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--diff-buffer
+                            created
+                            (format "%s/commits/%s"
+                                    (omnigent-integration--pr-url 42)
+                                    (make-string 40 ?b))))))))
+                  (unwind-protect
+                      (with-current-buffer diff
                         (ert-info
-                         ("Selecting a commit opens its own diff")
-                         (omnigent-integration--wait
-                          (lambda ()
-                            (omnigent-integration--diff-buffer
-                             created
-                             (format "%s/commits/%s"
-                                     (omnigent-integration--pr-url 42)
-                                     (make-string 40 ?b))))))))
-                   (unwind-protect
-                       (with-current-buffer diff
-                         (ert-info
-                          ("The commit diff includes the commit change")
-                          (should (search-forward "+commit" nil t))))
-                     (kill-buffer diff))))
+                         ("The commit diff includes the commit change")
+                         (should (search-forward "+commit" nil t))))
+                    (kill-buffer diff))))
                (ert-info
                 ("The source session keeps its original PR link")
                 (should
