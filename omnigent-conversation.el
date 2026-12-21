@@ -3267,7 +3267,12 @@ fetch the session once and return SENDER until the title arrives."
   "Refresh only transcript text, preserving composer, forms, folds and reading."
   (when (and omnigent-conversation--request-start
              (not omnigent-conversation--rendering))
+    ;; Replacing a streaming item can move the mark and request deactivation.
     (let* ((omnigent-conversation--rendering t)
+           (deactivate-mark deactivate-mark)
+           (selection
+            (and (region-active-p)
+                 (omnigent-conversation--location (mark))))
            (location (omnigent-conversation--location (point)))
            (windows
             (mapcar
@@ -3562,6 +3567,12 @@ fetch the session once and return SENDER until the title arrives."
                  (omnigent-conversation--restore-location position)))
             (set-window-point window new-point)
             (set-window-start window new-start t))))
+      (when selection
+        (set-marker
+         (mark-marker)
+         (omnigent-conversation--restore-location selection))
+        (when (fboundp 'omnigent-evil--refresh-selection)
+          (omnigent-evil--refresh-selection)))
       (when (and omnigent-conversation--order
                  (not omnigent-conversation--history-positioned))
         (setq omnigent-conversation--history-positioned t)

@@ -3822,6 +3822,88 @@ ls -la
        (point-min) omnigent-conversation--request-start)
       "Error:\nModel unavailable.\n\nError:\nLive stream error.\n\n"))))
 
+(ert-deftest omnigent-conversation-refresh-preserves-active-region ()
+  "Keep both ends of a selection when the reply and earlier text grow."
+  (omnigent-conversation-test--buffer
+   (let ((transient-mark-mode t))
+     (omnigent-conversation--snapshot
+      200
+      '((items
+         .
+         [((id . "a") (type . "message") (content . "first"))
+          ((id . "b")
+           (type . "message")
+           (content . "select this text"))])
+        (pending_inputs . []) (pending_elicitations . [])))
+     (goto-char (point-min))
+     (search-forward "select this")
+     (push-mark (point) t t)
+     (backward-char 4)
+     (let ((deactivate-mark nil))
+       (omnigent-conversation--snapshot
+        200
+        '((items
+           .
+           [((id . "a")
+             (type . "message")
+             (content . "first expanded"))
+            ((id . "b")
+             (type . "message")
+             (content . "select this text again"))])
+          (pending_inputs . []) (pending_elicitations . [])))
+       (should (region-active-p))
+       (should-not deactivate-mark)
+       (should
+        (equal
+         (buffer-substring-no-properties (point) (mark)) "this"))))))
+
+(ert-deftest
+    omnigent-conversation-refresh-preserves-evil-visual-selection
+    ()
+  "Keep the Visual selection and its highlight as the selected reply streams."
+  (require 'evil)
+  (omnigent-conversation-test--buffer
+   (save-window-excursion
+     (switch-to-buffer (current-buffer))
+     (omnigent-conversation--snapshot
+      200
+      '((items
+         .
+         [((id . "reply")
+           (type . "message")
+           (content . "some text"))])
+        (pending_inputs . []) (pending_elicitations . [])))
+     (evil-local-mode 1)
+     (unwind-protect
+         (progn
+           (evil-normal-state)
+           (goto-char (point-min))
+           (search-forward "some ")
+           (execute-kbd-macro (kbd "vlll"))
+           (let ((deactivate-mark nil))
+             (omnigent-conversation--snapshot
+              200
+              '((items
+                 .
+                 [((id . "reply")
+                   (type . "message")
+                   (content . "some text continues"))])
+                (pending_inputs . []) (pending_elicitations . [])))
+             (should
+              (equal
+               (buffer-substring-no-properties
+                (overlay-start evil-visual-overlay)
+                (overlay-end evil-visual-overlay))
+               "text"))
+             (evil-visual-post-command)
+             (should (evil-visual-state-p))
+             (should
+              (equal
+               (buffer-substring-no-properties
+                (mark) (1+ (point)))
+               "text"))))
+       (evil-local-mode -1)))))
+
 (ert-deftest
     omnigent-conversation-scrolled-transcript-keeps-reading-position
     ()
