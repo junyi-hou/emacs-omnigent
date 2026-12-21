@@ -1705,12 +1705,25 @@ Check that both conversations clear the requests and retain their drafts."
                    (ert-info
                     ((format "Claude finishes the turn for %S"
                              (car turn)))
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (and
-                        (equal omnigent-conversation--status "idle")
-                        (omnigent-integration--message-position
-                         (cdr turn)))))))
+                    (condition-case err
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (and
+                            (equal
+                             omnigent-conversation--status "idle")
+                            (omnigent-integration--message-position
+                             (cdr turn)))))
+                      (error
+                       (message "Claude status %S, transcript %s"
+                                omnigent-conversation--status
+                                (buffer-substring-no-properties
+                                 (point-min) (point-max)))
+                       (message "Claude host log %s"
+                                (omnigent-integration--log-text
+                                 (car
+                                  (omnigent-integration-run-logs
+                                   run))))
+                       (signal (car err) (cdr err))))))
                  (omnigent-integration-compose id "/rewind")
                  (dolist (cancel '(t nil))
                    (let (asked)
