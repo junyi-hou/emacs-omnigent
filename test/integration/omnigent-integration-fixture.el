@@ -503,6 +503,33 @@ an `unwind-protect' cleanup clause."
             (when (file-directory-p root)
               (delete-directory root t))))))))
 
+(defun omnigent-integration--stop-codex-processes (root previous)
+  "Request shutdown of fixture Codex processes and return their live PIDs.
+ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
+  ;; App servers and MCP bridges retain the session directory in their
+  ;; arguments even after the runner exits and they are reparented.
+  (let ((directory
+         (expand-file-name "home/.omnigent/codex-native/" root))
+        live)
+    (dolist (pid (list-system-processes))
+      (let* ((attributes (process-attributes pid))
+             (args (alist-get 'args attributes)))
+        (when (and args
+                   (not (equal (alist-get 'state attributes) "Z"))
+                   (string-search directory args)
+                   (or
+                    (and (string-search
+                          "mcp_servers.omnigent.args=" args)
+                         (string-search " app-server --listen " args))
+                    (string-search
+                     "codex_native.mcp_bridge serve-mcp --bridge-dir "
+                     args)))
+          (push pid live)
+          (unless (memq pid previous)
+            (message "Stopping fixture Codex process %d" pid)
+            (signal-process pid 'SIGTERM)))))
+    live))
+
 (defun omnigent-integration-stop (run)
   "Stop all processes and remove temporary resources owned by RUN."
   (let*
@@ -519,38 +546,34 @@ an `unwind-protect' cleanup clause."
     (dolist (log (omnigent-integration-run-logs run))
       (when (buffer-live-p log)
         (kill-buffer log)))
-    (when descendants
-      (ert-info
-       ("All descendant processes exit during fixture teardown")
-       (omnigent-integration--wait
-        (lambda ()
-          (setq descendants
-                (seq-filter
-                 (lambda (pid)
-                   (let ((state
-                          (alist-get
-                           'state (process-attributes pid))))
-                     (and state (not (equal state "Z")))))
-                 descendants))
-          (null descendants)))))
     (let ((root (omnigent-integration-run-root run))
-          (deadline (+ (float-time) 2)))
-      (while (and root (file-directory-p root))
-        (condition-case error-data
-            (progn
-              (delete-directory root t)
-              (setq root nil))
-          (file-error
-           ;; A detached process can create an entry after Emacs lists
-           ;; a directory and before it removes that directory.
-           (unless (and (equal
-                         (nth 1 error-data) "Removing directory")
-                        (string-equal-ignore-case
-                         (or (nth 2 error-data) "")
-                         "Directory not empty")
-                        (< (float-time) deadline))
-             (signal (car error-data) (cdr error-data)))
-           (sleep-for 0.05)))))))
+          codex)
+      (ert-info
+       ("Fixture descendants and detached Codex processes exit before cleanup")
+       (condition-case nil
+           (omnigent-integration--wait
+            (lambda ()
+              (setq descendants
+                    (seq-filter
+                     (lambda (pid)
+                       (let ((state
+                              (alist-get
+                               'state (process-attributes pid))))
+                         (and state (not (equal state "Z")))))
+                     descendants))
+              (setq codex
+                    (omnigent-integration--stop-codex-processes
+                     root codex))
+              (not (or descendants codex))))
+         (ert-test-failed
+          (ert-fail
+           (list
+            "Fixture processes still running"
+            :root root
+            :descendants descendants
+            :codex codex)))))
+      (when (file-directory-p root)
+        (delete-directory root t)))))
 
 (defun omnigent-integration--session-row (id)
   "Return the position of the session list row for ID."

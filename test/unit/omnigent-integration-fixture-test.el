@@ -183,25 +183,80 @@
     (should-not (file-exists-p root))
     (should-not (buffer-live-p log))))
 
-(ert-deftest omnigent-integration-stop-retries-nonempty-directory ()
-  "Retry cleanup when a late write makes the fixture directory nonempty."
-  (let* ((root (make-temp-file "omnigent-integration-stop-test-" t))
-         (run (omnigent-integration--make-run :root root))
-         (delete (symbol-function 'delete-directory))
-         attempted)
+(ert-deftest omnigent-integration-stop-waits-for-detached-codex ()
+  "Keep the fixture directory until its app server and late bridge exit."
+  (let*
+      ((root (make-temp-file "omnigent-integration-stop-test-" t))
+       (run (omnigent-integration--make-run :root root))
+       (bridge
+        (expand-file-name "home/.omnigent/codex-native/session" root))
+       (server
+        "codex -c mcp_servers.omnigent.args=%s app-server --listen ws://localhost")
+       (commands
+        `((101 . ,(format server bridge))
+          (102 .
+               ,(format server
+                        "/other/home/.omnigent/codex-native/session"))
+          (103
+           .
+           ,(concat
+             "python -m omnigent.harnesses.codex_native.mcp_bridge serve-mcp --bridge-dir "
+             bridge))
+          (104 . ,(format server bridge))
+          (105 . ,(concat "ls " bridge))))
+       (scans 0)
+       signals)
     (unwind-protect
-        (cl-letf (((symbol-function 'delete-directory)
-                   (lambda (directory &optional recursive trash)
-                     (when (and (equal directory root)
-                                (not attempted))
-                       (setq attempted t)
-                       (make-directory
-                        (expand-file-name "late-write" root))
-                       (funcall delete directory))
-                     (funcall delete directory recursive trash))))
+        (cl-letf (((symbol-function 'list-system-processes)
+                   (lambda ()
+                     (should (file-directory-p root))
+                     (cl-incf scans)
+                     (pcase scans
+                       (1 '(101 102 105))
+                       (2 '(101 102 103))
+                       (_ '(102 104)))))
+                  ((symbol-function 'signal-process)
+                   (lambda (pid signal)
+                     (push (list pid signal) signals)))
+                  ((symbol-function 'process-attributes)
+                   (lambda (pid)
+                     `((state
+                        .
+                        ,(if (= pid 104)
+                             "Z"
+                           "S"))
+                       (args . ,(alist-get pid commands))))))
           (omnigent-integration-stop run)
-          (should attempted)
+          (should (= scans 3))
+          (should
+           (equal (nreverse signals) '((101 SIGTERM) (103 SIGTERM))))
           (should-not (file-exists-p root)))
+      (when (file-directory-p root)
+        (delete-directory root t)))))
+
+(ert-deftest omnigent-integration-stop-keeps-root-on-codex-timeout ()
+  "Report the remaining Codex PID and leave its files intact on timeout."
+  (let*
+      ((root (make-temp-file "omnigent-integration-stop-test-" t))
+       (run (omnigent-integration--make-run :root root))
+       (omnigent-integration--timeout 0.1)
+       (args
+        (concat
+         "codex -c mcp_servers.omnigent.args="
+         root
+         "/home/.omnigent/codex-native/session app-server --listen ws://localhost")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'list-system-processes)
+                   (lambda () '(321)))
+                  ((symbol-function 'signal-process) #'ignore)
+                  ((symbol-function 'process-attributes)
+                   (lambda (_pid) `((state . "S") (args . ,args)))))
+          (let ((failure
+                 (should-error
+                  (omnigent-integration-stop run)
+                  :type 'ert-test-failed)))
+            (should (string-match-p "321" (prin1-to-string failure))))
+          (should (file-directory-p root)))
       (when (file-directory-p root)
         (delete-directory root t)))))
 
