@@ -9,6 +9,22 @@
 (require 'ert)
 (require 'omnigent-integration-steps)
 
+(ert-deftest omnigent-integration-mock-reply-selects-tools ()
+  "Match Codex, delegation, and tool-free worker requests separately."
+  (let ((run (omnigent-integration--make-run :mock-url "http://mock"))
+        guards)
+    (cl-letf (((symbol-function 'omnigent-integration--post-json)
+               (lambda (_url body)
+                 (push (alist-get 'required_tools body) guards))))
+      (omnigent-integration-mock-reply
+       run "Codex" '(((text . "Done"))))
+      (omnigent-integration-mock-reply
+       run "Delegate" '(((text . "Sent"))) ["sys_session_send"])
+      (omnigent-integration-mock-reply
+       run "Worker" '(((text . "Ready"))) [])
+      (should
+       (equal guards '([] ["sys_session_send"] ["exec_command"]))))))
+
 (ert-deftest omnigent-integration-answering-replies-by-prompt ()
   "Answer each prompt kind from the answer that matches its text."
   (omnigent-integration-answering '(("\\`Name: " . "Ada")

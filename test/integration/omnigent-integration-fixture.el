@@ -324,9 +324,6 @@ The process group keeps ownership of children if COMMAND exits first."
 (defvar omnigent-integration--server-environment nil
   "Extra environment entries for the Omnigent server process.")
 
-(defvar omnigent-integration--server-agent nil
-  "Function that writes a test agent under a run root and returns its path.")
-
 (defvar omnigent-integration--server-command nil
   "Function that takes the Omnigent executable, run root, and port.
 Return the server command as a list of strings.  Nil uses the server CLI.")
@@ -465,27 +462,20 @@ an `unwind-protect' cleanup clause."
                               (funcall
                                omnigent-integration--server-command
                                omnigent root server-port)
-                            (append
-                             (list
-                              omnigent
-                              "server"
-                              "--host"
-                              "127.0.0.1"
-                              "--port"
-                              (number-to-string server-port)
-                              "--database-uri"
-                              (concat
-                               "sqlite:///"
-                               (expand-file-name "server.db" root))
-                              "--artifact-location"
-                              (expand-file-name "artifacts" root)
-                              "--no-open")
-                             (when omnigent-integration--server-agent
-                               (list
-                                "--agent"
-                                (funcall
-                                 omnigent-integration--server-agent
-                                 root)))))
+                            (list
+                             omnigent
+                             "server"
+                             "--host"
+                             "127.0.0.1"
+                             "--port"
+                             (number-to-string server-port)
+                             "--database-uri"
+                             (concat
+                              "sqlite:///"
+                              (expand-file-name "server.db" root))
+                             "--artifact-location"
+                             (expand-file-name "artifacts" root)
+                             "--no-open"))
                           server-log))))
                      (let ((server-url
                             (format "http://127.0.0.1:%d"
@@ -599,6 +589,22 @@ an `unwind-protect' cleanup clause."
                       (overlays-in position (line-end-position)))))
           (overlay-get overlay 'display))))))
 
+(defun omnigent-integration--start-mock-host (run)
+  "Configure the mock provider for RUN and return the new host ID."
+  (let ((process-environment
+         (omnigent-integration-run-environment run)))
+    (with-temp-file (expand-file-name "config.yaml"
+                                      (getenv "OMNIGENT_CONFIG_HOME"))
+      (insert
+       (format
+        (concat
+         "providers:\n  test-mock:\n    kind: key\n"
+         "    default: [openai]\n    openai:\n"
+         "      base_url: %s/v1\n      api_key: mock-key\n"
+         "      wire_api: responses\n      models: {default: mock-model}\n")
+        (omnigent-integration-run-mock-url run))))
+    (omnigent-integration--start-host run)))
+
 (defun omnigent-integration--mock-session
     (run title &optional agent-name workspace)
   "Create a mock session with TITLE for RUN and return its ID.
@@ -628,18 +634,8 @@ AGENT-NAME defaults to codex-native-ui.  WORKSPACE defaults to the run root."
            (lambda (session)
              (setq created (alist-get 'id session))))))
     (should omnigent-session-default-agent)
-    (with-temp-file (expand-file-name "config.yaml"
-                                      (getenv "OMNIGENT_CONFIG_HOME"))
-      (insert
-       (format
-        (concat
-         "providers:\n  test-mock:\n    kind: key\n"
-         "    default: [openai]\n    openai:\n"
-         "      base_url: %s/v1\n      api_key: mock-key\n"
-         "      wire_api: responses\n      models: {default: mock-model}\n")
-        (omnigent-integration-run-mock-url run))))
     (let ((omnigent-session-default-host
-           (omnigent-integration--start-host run)))
+           (omnigent-integration--start-mock-host run)))
       (omnigent-sessions-create)
       (omnigent-integration--wait (lambda () created)))))
 

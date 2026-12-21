@@ -63,6 +63,15 @@ fails the test. `omnigent-integration-run-command` runs a command that has
 no key binding in the current buffer, as with `M-x`. Other steps open a PR
 diff, type in the composer, send a message, and set mock model replies.
 
+The optional fourth argument to `omnigent-integration-mock-reply` lists the
+tools a request must offer. It defaults to `["exec_command"]` for Codex.
+Use `[]` to match a worker prompt without requiring any tools.
+
+The delegation test uses `omnigent-integration--start-mock-host` to set up
+the mock provider and start the host. It uses `tar` and `curl` to upload
+the parent agent, worker, and skill when it creates the session. Other
+messaging tests use the same server with its default agents.
+
 ## Dependencies and setup
 
 Install Node.js 24 with npm before you run the setup commands.

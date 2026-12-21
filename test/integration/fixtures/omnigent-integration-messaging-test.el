@@ -926,4 +926,408 @@ Journeys, in order:
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
+(defun omnigent-integration--write-delegation-agent
+    (root meta-message)
+  "Write a delegation bundle with one worker and a skill using META-MESSAGE under ROOT."
+  (let*
+      ((bundle (expand-file-name "delegation" root))
+       (worker (expand-file-name "agents/worker" bundle))
+       (skill (expand-file-name "skills/fixture-context" bundle))
+       (executor
+        (concat
+         "spec_version: 1\nexecutor:\n  type: omnigent\n"
+         "  auth: {type: provider, name: test-mock}\n"
+         "  config: {harness: openai-agents}\n"
+         "llm: {model: mock-model}\n"
+         "os_env: {type: caller_process, cwd: ., sandbox: {type: none}}\n")))
+    (make-directory worker t)
+    (make-directory skill t)
+    (with-temp-file (expand-file-name "SKILL.md" skill)
+      (insert
+       "---\nname: fixture-context\ndescription: Supply test context.\n---\n"
+       meta-message
+       "\n"))
+    (with-temp-file (expand-file-name "config.yaml" bundle)
+      (insert
+       executor
+       "name: delegation-fixture\nprompt: Delegate work to the worker.\n"
+       "tools: {agents: [worker]}\n"))
+    (with-temp-file (expand-file-name "config.yaml" worker)
+      (insert executor "name: worker\nprompt: Report the result.\n"))
+    bundle))
+
+(defun omnigent-integration--delegation-session (run meta-message)
+  "Create a session in RUN with a worker and a skill containing META-MESSAGE.
+Upload the bundle with the session so other tests retain their default agents."
+  (let* ((root (omnigent-integration-run-root run))
+         (default-directory
+          (file-name-as-directory
+           (omnigent-integration--write-delegation-agent
+            root meta-message)))
+         (host (omnigent-integration--start-mock-host run))
+         (metadata
+          (json-encode
+           `((host_id . ,host)
+             (workspace . ,root)
+             (model_override . "mock-model")
+             (title . "Delegation journey")))))
+    (with-temp-buffer
+      (should
+       (zerop
+        (call-process "tar"
+                      nil
+                      t
+                      nil
+                      "-czf"
+                      "agent.tar.gz"
+                      "config.yaml"
+                      "agents"
+                      "skills")))
+      (should
+       (zerop
+        (call-process "curl"
+                      nil
+                      t
+                      nil
+                      "--silent"
+                      "--show-error"
+                      "--fail-with-body"
+                      "--max-time"
+                      (number-to-string omnigent-integration--timeout)
+                      "--form-string"
+                      (concat "metadata=" metadata)
+                      "--form"
+                      "bundle=@agent.tar.gz;type=application/gzip"
+                      (concat omnigent-server-url "/v1/sessions"))))
+      (goto-char (point-min))
+      (let ((id
+             (alist-get
+              'session_id (json-parse-buffer :object-type 'alist))))
+        (should (stringp id))
+        id))))
+
+(defun omnigent-integration--release-delegation-gate (mock gate)
+  "Wait for the named GATE on MOCK and release it."
+  (let ((omnigent-server-url mock)
+        (url-request-method "POST"))
+    (omnigent-integration--wait
+     (lambda ()
+       (eq
+        t
+        (alist-get
+         'released
+         (omnigent-integration--get-json
+          (concat "/gate/release?gate=" gate))))))))
+
+(defun omnigent-integration--check-delegation-transcript
+    (parent-reply meta-reply meta-message worker-reply)
+  "Check visible replies and hidden work messages in the parent's transcript."
+  (should (omnigent-integration--message-position parent-reply))
+  (should (omnigent-integration--message-position meta-reply))
+  (should
+   (omnigent-integration--message-position "You:\n/fixture-context"))
+  (should-not (omnigent-integration--message-position meta-message))
+  ;; The inbox can retain the worker reply and notice inside a collapsed tool block.
+  (dolist (text (list worker-reply "[System: sub-agent"))
+    (save-excursion
+      (goto-char (point-min))
+      (while (search-forward text nil t)
+        (should (invisible-p (match-beginning 0)))))))
+
+(ert-deftest omnigent-integration-messaging-agent-delegation ()
+  "Follow delegated work in the session list and open the worker conversation.
+Read the parent's answer, run a skill, and reopen the conversation.
+Check that internal notifications and skill context stay hidden."
+  (let
+      ((meta-message
+        "Delegation fixture internal context, hidden from the transcript"))
+    (omnigent-integration-with-run
+     run
+     (let*
+         ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (mock (omnigent-integration-run-mock-url run))
+          ;; The mock chooses the longest match in the conversation.
+          ;; Keep the prompt shorter than the inbox notification match.
+          (prompt "Delegate one fixture task")
+          (child-prompt "Delegation fixture worker task")
+          (worker-reply "The worker found the answer.")
+          (parent-reply "The parent collected the answer.")
+          (meta-reply "The parent received the context."))
+       (omnigent-integration-mock-reply
+        run prompt
+        `(((block . t)
+           (gate . "dispatch")
+           (tool_calls
+            .
+            [((call_id . "delegation-dispatch")
+              (name . "sys_session_send")
+              (arguments
+               .
+               ,(json-encode
+                 `((agent . "worker")
+                   (title . "fixture-worker")
+                   (args . ,child-prompt)))))]))
+          ((text . "The parent dispatched the worker.")
+           (block . t)
+           (gate . "delegation-wait")))
+        ["sys_session_send"])
+       (omnigent-integration-mock-reply
+        run
+        child-prompt
+        `(((text . ,worker-reply) (block . t) (gate . "worker")))
+        [])
+       (omnigent-integration-mock-reply
+        run "Call sys_read_inbox to collect."
+        `(((tool_calls
+            .
+            [((call_id . "delegation-inbox")
+              (name . "sys_read_inbox")
+              (arguments . "{}"))]))
+          ((text . ,parent-reply)))
+        ["sys_read_inbox"])
+       (omnigent-integration-mock-reply
+        run
+        meta-message
+        `(((text . ,meta-reply)))
+        ["sys_session_send"])
+       (save-window-excursion
+         (unwind-protect
+             (condition-case err
+                 (progn
+                   (omnigent-connect omnigent-server-url)
+                   (let* ((parent
+                           (omnigent-integration--delegation-session
+                            run meta-message))
+                          (parent-buffer
+                           (omnigent-integration--open-session-row
+                            parent))
+                          (children-path
+                           (format "/v1/sessions/%s/child_sessions"
+                                   parent))
+                          child)
+                     (with-current-buffer parent-buffer
+                       (omnigent-integration-send parent prompt)
+                       (ert-info
+                        ("The parent shows a busy row and spinner")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (and
+                            (omnigent-integration--session-row-spinner
+                             parent)
+                            (member
+                             (overlay-get
+                              omnigent-conversation--busy-overlay
+                              'before-string)
+                             '("|" "/" "-" "\\")))))))
+                     (omnigent-integration--release-delegation-gate
+                      mock "dispatch")
+                     (ert-info
+                      ("The running child creates a collapsed branch without a refresh")
+                      (setq child
+                            (omnigent-integration--wait
+                             (lambda ()
+                               (let*
+                                   ((rows
+                                     (alist-get
+                                      'data
+                                      (omnigent-integration--get-json
+                                       children-path)))
+                                    (id (alist-get 'id (car rows))))
+                                 (when (and
+                                        id
+                                        (omnigent-sessions-children
+                                         parent))
+                                   id))))))
+                     (save-selected-window
+                       (select-window
+                        (get-buffer-window "*omnigent-sessions*"))
+                       (goto-char
+                        (omnigent-integration--session-row parent))
+                       (should (looking-at "  ▸ | Delegation"))
+                       (should-not
+                        (omnigent-integration--session-row child))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--session-row-spinner
+                            child))))
+                       (should
+                        (= (omnigent-integration--session-row child)
+                           (line-beginning-position 2)))
+                       (should
+                        (save-excursion
+                          (forward-line 1)
+                          (looking-at "      | worker:")))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (eq
+                         (point)
+                         (omnigent-integration--session-row parent)))
+                       (should-not
+                        (omnigent-integration--session-row child))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (eq
+                         (point)
+                         (omnigent-integration--session-row parent)))
+                       (should
+                        (omnigent-integration--session-row child)))
+                     (with-current-buffer parent-buffer
+                       (ert-info
+                        ("The parent's spinner advances while the child is running")
+                        (let
+                            ((row-frame
+                              (omnigent-integration--session-row-spinner
+                               parent))
+                             (frame
+                              (overlay-get
+                               omnigent-conversation--busy-overlay
+                               'before-string))
+                             (frames '("|" "/" "-" "\\")))
+                          (should (member frame frames))
+                          (omnigent-integration--wait
+                           (lambda ()
+                             (let
+                                 ((next
+                                   (overlay-get
+                                    omnigent-conversation--busy-overlay
+                                    'before-string)))
+                               (should (member next frames))
+                               ;; Upstream v0.25.0 can report the running
+                               ;; child as idle for a moment, in the child
+                               ;; list and in session updates, and the row
+                               ;; then shows no spinner.  Require both
+                               ;; spinners when the frame advances instead
+                               ;; of on every poll.
+                               (and
+                                (omnigent-integration--session-row-spinner
+                                 parent)
+                                (omnigent-integration--session-row-spinner
+                                 child)
+                                (not (equal next frame))
+                                (not
+                                 (equal
+                                  row-frame
+                                  (omnigent-integration--session-row-spinner
+                                   parent))))))))))
+                     (let ((child-buffer
+                            (omnigent-integration--open-session-row
+                             child)))
+                       (should
+                        (get-buffer-window "*omnigent-sessions*"))
+                       (should-not (eq parent-buffer child-buffer))
+                       (omnigent-integration--release-delegation-gate
+                        mock "worker")
+                       (with-current-buffer child-buffer
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (and
+                             (omnigent-integration--message-position
+                              worker-reply)
+                             (eq
+                              (omnigent-integration--session-row-face
+                               child)
+                              'omnigent-session-idle)
+                             (not
+                              (omnigent-integration--session-row-spinner
+                               child)))))
+                         (let ((host
+                                (buffer-local-value
+                                 'omnigent-conversation-host-id
+                                 parent-buffer)))
+                           (should host)
+                           (should
+                            (equal
+                             omnigent-conversation-host-id host)))
+                         (should-not
+                          (omnigent-integration--message-position
+                           parent-reply))))
+                     (omnigent-integration--release-delegation-gate
+                      mock "delegation-wait")
+                     (with-current-buffer
+                         (omnigent-integration--open-session-row
+                          parent)
+                       (ert-info
+                        ("The parent shows its own reply and returns to idle")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (and
+                            (omnigent-integration--message-position
+                             parent-reply)
+                            (eq
+                             (omnigent-integration--session-row-face
+                              parent)
+                             'omnigent-session-idle)
+                            (not
+                             (omnigent-integration--session-row-spinner
+                              parent))
+                            (equal
+                             (overlay-get
+                              omnigent-conversation--busy-overlay
+                              'before-string)
+                             " ")))))
+                       (omnigent-integration-send
+                        parent "/fixture-context")
+                       (ert-info
+                        ("Hidden context reaches the parent and the server history")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--message-position
+                            meta-reply)))
+                        (let ((items
+                               (alist-get
+                                'data
+                                (omnigent-integration--get-json
+                                 (format "/v1/sessions/%s/items"
+                                         parent)))))
+                          (should
+                           (string-search
+                            "[System: sub-agent worker/fixture-worker finished (completed)"
+                            (json-encode items)))
+                          (should
+                           (seq-some
+                            (lambda (item)
+                              (let ((output (alist-get 'output item)))
+                                (and (stringp output)
+                                     (string-search
+                                      worker-reply output))))
+                            items))
+                          (should
+                           (seq-some
+                            (lambda (item)
+                              (and (eq
+                                    (alist-get 'is_meta item) t)
+                                   (string-search
+                                    meta-message (json-encode item))))
+                            items))))
+                       (omnigent-integration--check-delegation-transcript
+                        parent-reply
+                        meta-reply
+                        meta-message
+                        worker-reply))
+                     (kill-buffer parent-buffer)
+                     (with-current-buffer
+                         (omnigent-integration--open-session-row
+                          parent)
+                       (omnigent-integration--check-delegation-transcript
+                        parent-reply
+                        meta-reply
+                        meta-message
+                        worker-reply))))
+               (error
+                (message "Session list:\n%s"
+                         (with-current-buffer "*omnigent-sessions*"
+                           (buffer-string)))
+                (message "Current buffer:\n%s" (buffer-string))
+                (dolist (log (omnigent-integration-run-logs run))
+                  (message "%s:\n%s"
+                           (buffer-name log)
+                           (omnigent-integration--log-text log)))
+                (signal (car err) (cdr err))))
+           (omnigent-disconnect)))))))
+
 ;;; omnigent-integration-messaging-test.el ends here

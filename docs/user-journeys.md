@@ -13,6 +13,7 @@ and how to update this list.
 | Select a parent session | `omnigent-integration-parent-session-test.el` |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
+| Follow delegated work and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Answer an elicitation | `omnigent-integration-elicitation-test.el` |
 | Interrupt a turn | `omnigent-integration-interrupt-test.el` |
