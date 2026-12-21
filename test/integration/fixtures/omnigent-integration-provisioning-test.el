@@ -60,11 +60,9 @@
            id
            requested-host
            buffer)
-       (omnigent-integration--post-json
-        (concat
-         (omnigent-integration-run-mock-url run) "/mock/configure")
-        `((match . ,prompt)
-          (responses . [((text . ,reply) (stream . t))])))
+       (omnigent-integration-mock-reply
+        run prompt
+        `(((text . ,reply) (stream . t))) [])
        (save-window-excursion
          (unwind-protect
              (progn

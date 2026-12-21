@@ -9,7 +9,7 @@ and how to update this list.
 |---|---|
 | Log in with a password | `omnigent-integration-auth-test.el` |
 | Log in to a host from the minibuffer | `omnigent-integration-host-login-test.el` |
-| Create and manage sessions in the list | `omnigent-integration-session-management-test.el` |
+| Create and manage sessions, search archived messages and decline or confirm restoration | `omnigent-integration-session-management-test.el` |
 | Select a parent session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-parent-session`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
@@ -24,8 +24,8 @@ and how to update this list.
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
-| Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
-| Search workspace contents | `omnigent-integration-workspace-search-test.el` |
+| Link and unlink pull requests and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
+| Search workspace contents and open a result at its matching line | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
 | Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
@@ -35,7 +35,8 @@ and how to update this list.
 | Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
 | Mention a session in the composer | none |
 | Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
-| Open a workspace file or linked file | none |
+| Find a workspace file, attach it to a conversation and reopen it | `omnigent-integration-conversation-directory-test.el` |
+| Open a linked file in an agent reply | none |
 | Open a child-session file from a parent reply | none |
 | Rewind a Claude session | none |
 | Set a goal | none |

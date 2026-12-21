@@ -118,17 +118,10 @@
                       (number-sequence 1 24)
                       " "))
           (draft "Unsent recovery draft"))
-     (omnigent-integration--post-json
-      (concat
-       (omnigent-integration-run-mock-url run) "/mock/configure")
-      `((match . "Stream drop fixture")
-        (required_tools . ["exec_command"])
-        (responses
-         .
-         [((text . ,first-reply))
-          ((text . ,second-reply)
-           (stream . t)
-           (chunk_delay . 0.65))])))
+     (omnigent-integration-mock-reply
+      run "Stream drop fixture"
+      `(((text . ,first-reply))
+        ((text . ,second-reply) (stream . t) (chunk_delay . 0.65))))
      (save-window-excursion
        (unwind-protect
            (progn

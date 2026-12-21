@@ -6,7 +6,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-workspace-search ()
-  "Search a session workspace and open a match at its line without SSH."
+  "Find files by fuzzy path, search their contents and open a match without SSH."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -62,34 +62,14 @@
                   (should
                    (omnigent-transport-success-p (car result)))
                   (should (member path (cdr result)))))
-               (setq result nil)
-               (omnigent-workspace-search
-                id "needle & literal"
-                (lambda (status body)
-                  (setq result (cons status body))))
-               (ert-info
-                ("Literal content search returns a response")
-                (omnigent-integration--wait (lambda () result)))
-               (ert-info
-                ((format "Content search response: %S" result))
-                (should (omnigent-transport-success-p (car result))))
-               (let ((matches (alist-get 'matches (cdr result))))
-                 (ert-info
-                  ("Content search finds exactly one match")
-                  (should (= (length matches) 1)))
-                 (let ((match (aref matches 0)))
-                   (ert-info
-                    ("The match identifies the expected file, line and literal text")
-                    (should (equal (alist-get 'path match) path))
-                    (should (= (alist-get 'line match) 2))
-                    (should
-                     (equal
-                      (alist-get 'text match)
-                      "A search needle & literal text")))
-                   (omnigent--workspace-open-file
-                    id
-                    (alist-get 'path match)
-                    (alist-get 'line match))))
+               (with-current-buffer (omnigent-sessions-buffer id)
+                 (omnigent-integration-search
+                  #'omnigent-workspace-search-content
+                  "Workspace text: "
+                  "needle & literal"
+                  (regexp-quote
+                   (concat
+                    path ":2: A search needle & literal text"))))
                (setq
                 preview
                 (ert-info
