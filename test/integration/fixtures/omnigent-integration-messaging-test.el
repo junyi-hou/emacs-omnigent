@@ -1546,7 +1546,7 @@ Check that both conversations clear the requests and retain their drafts."
            (make-temp-file (expand-file-name "parent-" root) t))
           (child (make-temp-file (expand-file-name "child-" root) t))
           (file (expand-file-name "report.txt" child))
-          (prompt "Show the child report")
+          (prompt "Link the worker output for review")
           (reply (format "[Child report](%s:2)" file))
           preview)
      (with-temp-file file
