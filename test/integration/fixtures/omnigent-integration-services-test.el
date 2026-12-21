@@ -18,13 +18,18 @@
              (omnigent-integration-run-mock-url run))
             (body (omnigent-integration--get-json "/v1/models"))
             (models (alist-get 'data body)))
-       (should
-        (equal
-         (mapcar
-          (lambda (model) (alist-get 'id model)) models)
-         (list omnigent-integration--model)))))
-    (should-not (file-exists-p root))
+       (ert-info
+        ("The mock exposes the expected models")
+        (should
+         (equal
+          (mapcar (lambda (model) (alist-get 'id model)) models)
+          (list omnigent-integration--model))))))
+    (ert-info
+     ("Stopping the fixture removes its temporary directory")
+     (should-not (file-exists-p root)))
     (dolist (process processes)
-      (should-not (process-live-p process)))))
+      (ert-info
+       ("Stopping the fixture terminates each service process")
+       (should-not (process-live-p process))))))
 
 ;;; omnigent-integration-services-test.el ends here

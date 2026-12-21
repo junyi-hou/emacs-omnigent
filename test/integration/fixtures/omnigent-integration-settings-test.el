@@ -10,12 +10,14 @@
 (defun omnigent-integration--wait-for-setting (id field value header)
   "Wait for session ID to report FIELD as VALUE and display HEADER."
   (let ((path (omnigent-transport--session-path id)))
-    (omnigent-integration--wait
-     (lambda ()
-       (and (string-search header header-line-format)
-            (equal
-             (alist-get field (omnigent-integration--get-json path))
-             value))))))
+    (ert-info
+     ((format "The header and server agree on %s" field))
+     (omnigent-integration--wait
+      (lambda ()
+        (and (string-search header header-line-format)
+             (equal
+              (alist-get field (omnigent-integration--get-json path))
+              value)))))))
 
 (defun omnigent-integration--send-slash (command)
   "Submit slash COMMAND from the conversation composer."
@@ -60,9 +62,12 @@ Check /context, /mcp, /permissions and /help in the composer."
                     model
                     alternate-model)
                (with-current-buffer buffer
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and header-line-format (not buffer-read-only))))
+                 (ert-info
+                  ("The conversation shows its header and allows editing")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and header-line-format
+                          (not buffer-read-only)))))
                  (let* ((hosts
                          (alist-get
                           'hosts
@@ -76,56 +81,68 @@ Check /context, /mcp, /permissions and /help in the composer."
                              omnigent-conversation-host-id))
                           hosts))
                         (name (alist-get 'name host)))
-                   (should (stringp name))
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (string-search
-                       (format " [%s] | " name) header-line-format))))
+                   (ert-info
+                    ("The header displays the session name")
+                    (should (stringp name))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (string-search
+                        (format " [%s] | " name)
+                        header-line-format)))))
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (equal omnigent-conversation--status "idle")
-                         (omnigent-integration--message-position
-                          "The session is ready."))))
+                 (ert-info
+                  ("The session receives the initial reply and becomes idle")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (equal omnigent-conversation--status "idle")
+                          (omnigent-integration--message-position
+                           "The session is ready.")))))
                  ;; The server fills the model catalog in the background.
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (cadr
-                     (alist-get
-                      'model_options
-                      (omnigent-integration--get-json
-                       (omnigent-transport--session-path id))))))
+                 (ert-info
+                  ("The server offers a second model")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (cadr
+                      (alist-get
+                       'model_options
+                       (omnigent-integration--get-json
+                        (omnigent-transport--session-path id)))))))
                  (omnigent-integration-answering
-                     `(("\\`Model: \\'" .
-                        ,(lambda (_prompt choices)
-                           (setq alternate-model (cadr choices))
-                           (setq model (car choices))))
-                       ("\\`Effort: \\'" .
-                        ,(lambda (_prompt choices)
-                           (should (member "high" choices))
-                           "high")))
-                   (omnigent-integration-press "C-c C-m")
-                   (omnigent-integration--wait-for-setting
-                    id
-                    'model_override
-                    (omnigent-integration--wait (lambda () model))
-                    (format " | %s | " model))
-                   (omnigent-integration-press "C-c C-e")
-                   (omnigent-integration--wait-for-setting
-                    id
-                    'reasoning_effort
-                    "high"
-                    (format " | %s | high | " model)))
+                  `(("\\`Model: \\'" .
+                     ,(lambda (_prompt choices)
+                        (setq alternate-model (cadr choices))
+                        (setq model (car choices))))
+                    ("\\`Effort: \\'" .
+                     ,(lambda (_prompt choices)
+                        (ert-info
+                         ("The effort picker offers high reasoning effort")
+                         (should (member "high" choices)))
+                        "high")))
+                  (omnigent-integration-press "C-c C-m")
+                  (omnigent-integration--wait-for-setting
+                   id 'model_override
+                   (ert-info
+                    ("The model picker returns a selection")
+                    (omnigent-integration--wait (lambda () model)))
+                   (format " | %s | " model))
+                  (omnigent-integration-press "C-c C-e")
+                  (omnigent-integration--wait-for-setting
+                   id
+                   'reasoning_effort
+                   "high"
+                   (format " | %s | high | " model)))
                  (omnigent-integration--send-slash "/effort low")
                  (omnigent-integration--wait-for-setting
                   id
                   'reasoning_effort
                   "low"
                   (format " | %s | low | " model))
-                 (should alternate-model)
+                 (ert-info
+                  ("An alternate model is available for /model")
+                  (should alternate-model))
                  (omnigent-integration--send-slash
                   (concat "/model " alternate-model))
                  (omnigent-integration--wait-for-setting
@@ -133,7 +150,9 @@ Check /context, /mcp, /permissions and /help in the composer."
                   'model_override
                   alternate-model
                   (format " | %s | " alternate-model))
-                 (should (string-suffix-p "> " (buffer-string)))
+                 (ert-info
+                  ("/model clears the composer")
+                  (should (string-suffix-p "> " (buffer-string))))
                  (let ((mode
                         (if (equal
                              (alist-get
@@ -143,19 +162,21 @@ Check /context, /mcp, /permissions and /help in the composer."
                             "approve-for-me"
                           "ask-for-approval")))
                    (omnigent-conversation-set-permission mode)
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (and
-                       (string-search
-                        (format " | %s | " mode) header-line-format)
-                       (equal
-                        (alist-get
-                         'omnigent.codex_native.approval_mode
+                   (ert-info
+                    ("The header and server show the selected permission mode")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and
+                        (string-search
+                         (format " | %s | " mode) header-line-format)
+                        (equal
                          (alist-get
-                          'labels
-                          (omnigent-integration--get-json
-                           (omnigent-transport--session-path id))))
-                        mode)))))
+                          'omnigent.codex_native.approval_mode
+                          (alist-get
+                           'labels
+                           (omnigent-integration--get-json
+                            (omnigent-transport--session-path id))))
+                         mode))))))
                  (omnigent-integration--check-informational-commands))))
          (omnigent-disconnect))))))
 

@@ -177,7 +177,9 @@ and explicitly configured test values are inherited from the parent."
     (ert-info ((format "GET %s" path)) (should response))
     (unwind-protect
         (with-current-buffer response
-          (should (= url-http-response-status 200))
+          (ert-info
+           ((format "GET %s returns HTTP 200" path))
+           (should (= url-http-response-status 200)))
           (goto-char url-http-end-of-headers)
           (json-parse-buffer :object-type 'alist :array-type 'list))
       (kill-buffer response))))
@@ -191,7 +193,9 @@ TIMEOUT defaults to `omnigent-integration--timeout'."
     (while (and (< (float-time) omnigent-integration--deadline)
                 (not (setq value (funcall predicate))))
       (accept-process-output nil 0.05))
-    (should value)
+    (ert-info
+     ("The expected condition becomes true before the deadline")
+     (should value))
     value))
 
 (defun omnigent-integration--post-json (url data)
@@ -247,14 +251,17 @@ The process group keeps ownership of children if COMMAND exits first."
        "--non-interactive")
       log))
     (let ((omnigent-server-url server))
-      (omnigent-integration--wait
-       (lambda ()
-         (seq-some
-          (lambda (host)
-            (when (equal (alist-get 'status host) "online")
-              (alist-get 'host_id host)))
-          (alist-get
-           'hosts (omnigent-integration--get-json "/v1/hosts"))))))))
+      (ert-info
+       ("The mock host comes online")
+       (omnigent-integration--wait
+        (lambda ()
+          (seq-some
+           (lambda (host)
+             (when (equal (alist-get 'status host) "online")
+               (alist-get 'host_id host)))
+           (alist-get
+            'hosts
+            (omnigent-integration--get-json "/v1/hosts")))))))))
 
 (defun omnigent-integration--group-members (group-id)
   "Return live operating system process IDs in GROUP-ID."
@@ -513,16 +520,19 @@ an `unwind-protect' cleanup clause."
       (when (buffer-live-p log)
         (kill-buffer log)))
     (when descendants
-      (omnigent-integration--wait
-       (lambda ()
-         (setq descendants
-               (seq-filter
-                (lambda (pid)
-                  (let ((state
-                         (alist-get 'state (process-attributes pid))))
-                    (and state (not (equal state "Z")))))
-                descendants))
-         (null descendants))))
+      (ert-info
+       ("All descendant processes exit during fixture teardown")
+       (omnigent-integration--wait
+        (lambda ()
+          (setq descendants
+                (seq-filter
+                 (lambda (pid)
+                   (let ((state
+                          (alist-get
+                           'state (process-attributes pid))))
+                     (and state (not (equal state "Z")))))
+                 descendants))
+          (null descendants)))))
     (let ((root (omnigent-integration-run-root run))
           (deadline (+ (float-time) 2)))
       (while (and root (file-directory-p root))
@@ -557,17 +567,21 @@ an `unwind-protect' cleanup clause."
 (defun omnigent-integration--open-session-row (id)
   "Open session ID through the session list command."
   (let ((position
-         (omnigent-integration--wait
-          (lambda () (omnigent-integration--session-row id)))))
+         (ert-info
+          ((format "Session %s appears in the list" id))
+          (omnigent-integration--wait
+           (lambda () (omnigent-integration--session-row id))))))
     (select-window (get-buffer-window "*omnigent-sessions*"))
     (goto-char position)
     (funcall #'omnigent-session-open-at-point))
   (let ((buffer (omnigent-sessions-buffer id)))
-    (should (eq (window-buffer (selected-window)) buffer))
-    (omnigent-integration--wait
-     (lambda ()
-       (with-current-buffer buffer
-         (omnigent-conversation-ready-p))))
+    (ert-info
+     ("The selected window displays the ready conversation")
+     (should (eq (window-buffer (selected-window)) buffer))
+     (omnigent-integration--wait
+      (lambda ()
+        (with-current-buffer buffer
+          (omnigent-conversation-ready-p)))))
     buffer))
 
 (defun omnigent-integration--session-row-face (id)
@@ -633,11 +647,15 @@ AGENT-NAME defaults to codex-native-ui.  WORKSPACE defaults to the run root."
           (list
            (lambda (session)
              (setq created (alist-get 'id session))))))
-    (should omnigent-session-default-agent)
+    (ert-info
+     ("The server offers the requested mock agent")
+     (should omnigent-session-default-agent))
     (let ((omnigent-session-default-host
            (omnigent-integration--start-mock-host run)))
       (omnigent-sessions-create)
-      (omnigent-integration--wait (lambda () created)))))
+      (ert-info
+       ("The mock session opens and receives an ID")
+       (omnigent-integration--wait (lambda () created))))))
 
 (defun omnigent-integration--message-position (text)
   "Return the start of TEXT in the current conversation buffer."
@@ -851,12 +869,16 @@ A full PR diff names its base and head commits after TARGET."
 (defun omnigent-integration--expand-pr-branch (id number)
   "Check that NUMBER is hidden and expand its session branch ID."
   (goto-char
-   (omnigent-integration--wait
-    (lambda ()
-      (when (omnigent-session--session-branch-p id)
-        (omnigent-integration--session-row id)))
-    65))
-  (should-not (omnigent-integration--pull-request-row id number))
+   (ert-info
+    ((format "Session %s has a branch for its pull requests" id))
+    (omnigent-integration--wait
+     (lambda ()
+       (when (omnigent-session--session-branch-p id)
+         (omnigent-integration--session-row id)))
+     65)))
+  (ert-info
+   ((format "PR %s stays hidden until the branch expands" number))
+   (should-not (omnigent-integration--pull-request-row id number)))
   (omnigent-session-toggle-tree))
 
 (provide 'omnigent-integration-fixture)

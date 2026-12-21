@@ -43,143 +43,187 @@
                       (lambda (row)
                         (setq created (alist-get 'id row))))))
                (omnigent-integration--report-pull-requests source 42)
-               (should
-                (equal
-                 (omnigent-integration--pull-request-numbers source)
-                 '(42)))
+               (ert-info
+                ("The source session records PR 42")
+                (should
+                 (equal
+                  (omnigent-integration--pull-request-numbers source)
+                  '(42))))
                (with-current-buffer "*omnigent-sessions*"
                  (omnigent-integration--expand-pr-branch source 42)
                  (goto-char
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (omnigent-integration--pull-request-row
-                      source 42))
-                   65))
+                  (ert-info
+                   ("Expanding the source session reveals PR 42")
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (omnigent-integration--pull-request-row
+                       source 42))
+                    65)))
                  (let (opened-url)
                    (cl-letf (((symbol-function 'browse-url)
                               (lambda (url &rest _)
                                 (setq opened-url url))))
                      (omnigent-session-open-at-point))
-                   (should
-                    (equal
-                     opened-url (omnigent-integration--pr-url 42))))
+                   (ert-info
+                    ("Opening the PR visits the URL for PR 42")
+                    (should
+                     (equal
+                      opened-url (omnigent-integration--pr-url 42)))))
                  (goto-char
                   (omnigent-integration--session-row source))
                  (omnigent-sessions-create))
-               (omnigent-integration--wait (lambda () created))
-               (should
-                (equal
-                 (alist-get 'workspace session)
-                 (alist-get
-                  'workspace
-                  (omnigent-integration--get-json
-                   (omnigent-transport--session-path created)))))
-               (omnigent-integration--report-pull-requests created
-                                                           42
-                                                           43)
-               (omnigent-integration--wait
-                (lambda ()
-                  (equal
-                   (omnigent-integration--pull-request-numbers
-                    created)
-                   '(43))))
+               (ert-info
+                ("The new session shares the source workspace")
+                (omnigent-integration--wait (lambda () created))
+                (should
+                 (equal
+                  (alist-get 'workspace session)
+                  (alist-get
+                   'workspace
+                   (omnigent-integration--get-json
+                    (omnigent-transport--session-path created))))))
+               (omnigent-integration--report-pull-requests
+                created 42 43)
+               (ert-info
+                ("The new session links to PR 43")
+                (omnigent-integration--wait
+                 (lambda ()
+                   (equal
+                    (omnigent-integration--pull-request-numbers
+                     created)
+                    '(43)))))
                (omnigent-integration--report-pull-requests created 42)
-               (should
-                (equal
-                 (omnigent-integration--pull-request-numbers created)
-                 '(43)))
+               (ert-info
+                ("Only PR 43 remains linked to the new session")
+                (should
+                 (equal
+                  (omnigent-integration--pull-request-numbers created)
+                  '(43))))
                (with-current-buffer "*omnigent-sessions*"
                  (omnigent-integration--expand-pr-branch created 43)
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-session--refresh-resources t)
-                    (omnigent-integration--pull-request-row
-                     created 43)))
-                 (should-not
-                  (omnigent-integration--pull-request-row created 42))
+                 (ert-info
+                  ("Refreshing the new session shows PR 43")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-session--refresh-resources t)
+                     (omnigent-integration--pull-request-row
+                      created 43))))
+                 (ert-info
+                  ("The new session does not list PR 42")
+                  (should-not
+                   (omnigent-integration--pull-request-row
+                    created 42)))
                  (let ((omnigent-session-pr-actions
-                        '(("Unlink PR" . omnigent-session-unlink-pr))))
+                        '(("Unlink PR"
+                           .
+                           omnigent-session-unlink-pr))))
                    (omnigent-integration-pr-action
                     created 43 "Unlink PR" '(("\\`Unlink " . t))))
                  (goto-char
                   (omnigent-integration--pull-request-row source 42))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-session--refresh-resources t)
-                    (not
-                     (omnigent-integration--pull-request-row
-                      created 43))))
-                 (should
-                  (equal
-                   (line-beginning-position)
-                   (omnigent-integration--pull-request-row
-                    source 42))))
+                 (ert-info
+                  ("Unlinking PR 43 removes its row")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-session--refresh-resources t)
+                     (not
+                      (omnigent-integration--pull-request-row
+                       created 43)))))
+                 (ert-info
+                  ("Point is on PR 42 in the source session")
+                  (should
+                   (equal
+                    (line-beginning-position)
+                    (omnigent-integration--pull-request-row
+                     source 42)))))
                (omnigent-integration--report-pull-requests created 43)
-               (should-not
-                (omnigent-integration--pull-request-numbers created))
+               (ert-info
+                ("The new session has no PR links on the server")
+                (should-not
+                 (omnigent-integration--pull-request-numbers
+                  created)))
                (omnigent-integration-row-action
                 created "Link PR"
-                `(("\\`PR URL or branch: "
-                   . ,(omnigent-integration--pr-url 42))))
-               (omnigent-integration--wait
-                (lambda ()
-                  (equal
-                   (omnigent-integration--pull-request-numbers
-                    created)
-                   '(42))))
+                `(("\\`PR URL or branch: " .
+                   ,(omnigent-integration--pr-url 42))))
+               (ert-info
+                ("Linking by URL associates PR 42 with the new session")
+                (omnigent-integration--wait
+                 (lambda ()
+                   (equal
+                    (omnigent-integration--pull-request-numbers
+                     created)
+                    '(42)))))
                (with-current-buffer "*omnigent-sessions*"
                  (omnigent-session--refresh-resources t)
                  (goto-char
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (when-let*
-                         ((row
-                           (omnigent-integration--pull-request-row
-                            created 42)))
-                       (save-excursion
-                         (goto-char row)
-                         (when
-                             (looking-at-p
-                              " *PR #42 \\[draft · checks passed\\]")
-                           row))))))
+                  (ert-info
+                   ("The PR row shows draft status and passing checks")
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (when-let*
+                          ((row
+                            (omnigent-integration--pull-request-row
+                             created 42)))
+                        (save-excursion
+                          (goto-char row)
+                          (when
+                              (looking-at-p
+                               " *PR #42 \\[draft · checks passed\\]")
+                            row)))))))
                  (omnigent-session-pull-request-diff))
                (let ((diff
-                      (omnigent-integration--wait
-                       (lambda ()
-                         (omnigent-integration--diff-buffer
-                          created (omnigent-integration--pr-url 42))))))
+                      (ert-info
+                       ("Opening PR 42 displays its diff")
+                       (omnigent-integration--wait
+                        (lambda ()
+                          (omnigent-integration--diff-buffer
+                           created
+                           (omnigent-integration--pr-url 42)))))))
                  (unwind-protect
                      (with-current-buffer diff
-                       (should (search-forward "+after" nil t)))
+                       (ert-info
+                        ("The PR diff includes the added line")
+                        (should (search-forward "+after" nil t))))
                    (kill-buffer diff)))
-               (cl-letf (((symbol-function 'completing-read)
-                          (lambda (_prompt
-                                   choices _predicate require-match)
-                            (should require-match)
-                            (should
-                             (equal
-                              (mapcar #'car choices)
-                              '("bbbbbbb Fixture commit")))
-                            (caar choices))))
+               (cl-letf
+                   (((symbol-function 'completing-read)
+                     (lambda (_prompt
+                              choices _predicate require-match)
+                       (ert-info
+                        ("The commit picker requires a listed commit and shows its subject")
+                        (should require-match)
+                        (should
+                         (equal
+                          (mapcar #'car choices)
+                          '("bbbbbbb Fixture commit"))))
+                       (caar choices))))
                  (with-current-buffer "*omnigent-sessions*"
                    (let ((current-prefix-arg '(4)))
-                     (call-interactively #'omnigent-session-diff-at-point)))
+                     (call-interactively
+                      #'omnigent-session-diff-at-point)))
                  (let ((diff
-                        (omnigent-integration--wait
-                         (lambda ()
-                           (omnigent-integration--diff-buffer
-                            created
-                            (format "%s/commits/%s"
-                                    (omnigent-integration--pr-url 42)
-                                    (make-string 40 ?b)))))))
+                        (ert-info
+                         ("Selecting a commit opens its own diff")
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (omnigent-integration--diff-buffer
+                             created
+                             (format "%s/commits/%s"
+                                     (omnigent-integration--pr-url 42)
+                                     (make-string 40 ?b))))))))
                    (unwind-protect
                        (with-current-buffer diff
-                         (should (search-forward "+commit" nil t)))
+                         (ert-info
+                          ("The commit diff includes the commit change")
+                          (should (search-forward "+commit" nil t))))
                      (kill-buffer diff))))
-               (should
-                (equal
-                 (omnigent-integration--pull-request-numbers source)
-                 '(42)))))
+               (ert-info
+                ("The source session keeps its original PR link")
+                (should
+                 (equal
+                  (omnigent-integration--pull-request-numbers source)
+                  '(42))))))
          (omnigent-disconnect))))))
 
 (defun omnigent-integration--review-comments (id)
@@ -195,15 +239,19 @@
 (defun omnigent-integration--select-added-line (text)
   "Select the added diff line TEXT with the keys a user would press."
   (goto-char (point-min))
-  (should (search-forward text nil t))
+  (ert-info
+   ("The diff contains the line to review")
+   (should (search-forward text nil t)))
   (beginning-of-line)
   (omnigent-integration-press "C-SPC")
   (omnigent-integration-press "C-e"))
 
 (defun omnigent-integration--review-draft ()
   "Wait for the review draft buffer and return it."
-  (omnigent-integration--wait
-   (lambda () (get-buffer "*Omnigent review draft*"))))
+  (ert-info
+   ("Starting a review opens a draft")
+   (omnigent-integration--wait
+    (lambda () (get-buffer "*Omnigent review draft*")))))
 
 (ert-deftest omnigent-integration-pull-request-review ()
   "Comment on a PR diff and send the comments to the agent.
@@ -239,11 +287,13 @@ Journeys, in order:
                ;; knows it and serves its diff.
                (omnigent-integration-row-action
                 id "Link PR" `(("\\`PR URL or branch: " . ,url)))
-               (omnigent-integration--wait
-                (lambda ()
-                  (equal
-                   (omnigent-integration--pull-request-numbers id)
-                   '(42))))
+               (ert-info
+                ("The review session links to PR 42")
+                (omnigent-integration--wait
+                 (lambda ()
+                   (equal
+                    (omnigent-integration--pull-request-numbers id)
+                    '(42)))))
                (with-current-buffer "*omnigent-sessions*"
                  (omnigent-session--refresh-resources t))
                (let ((diff (omnigent-integration-open-pr-diff id 42))

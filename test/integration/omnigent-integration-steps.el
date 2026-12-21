@@ -39,7 +39,10 @@ and its choices, or for a prefix the keys to press in it, in order.")
                  (string-match-p (car entry) prompt)))
           omnigent-integration--answers)))
     (unless entry
-      (ert-fail (list "Unexpected prompt" prompt)))
+      (ert-info
+       ((format "The journey supplies an answer for prompt %S"
+                prompt))
+       (ert-fail (list "Unexpected prompt" prompt))))
     (if (functionp (cdr entry))
         (funcall (cdr entry) prompt choices)
       (cdr entry))))
@@ -52,26 +55,34 @@ and its choices, or for a prefix the keys to press in it, in order.")
 
 (defun omnigent-integration--suffix-plist (prefix key)
   "Return the property list of the suffix bound to KEY in PREFIX's layout."
-  (let ((suffix (ignore-errors (transient-get-suffix prefix key))))
+  (let ((suffix
+         (ignore-errors
+           (transient-get-suffix prefix key))))
     (unless suffix
-      (ert-fail (list "Menu has no key" prefix key)))
+      (ert-info
+       ((format "Menu %s binds key %s" prefix key))
+       (ert-fail (list "Menu has no key" prefix key))))
     ;; Transient 0.7 uses (LEVEL CLASS PLIST); later versions inline
     ;; the plist after the class.
     (let ((parts (append suffix nil)))
       (or (seq-find
-           (lambda (part) (and (consp part) (keywordp (car part))))
+           (lambda (part)
+             (and (consp part) (keywordp (car part))))
            parts)
-          (seq-drop-while (lambda (part) (not (keywordp part))) parts)))))
+          (seq-drop-while
+           (lambda (part) (not (keywordp part))) parts)))))
 
 (defun omnigent-integration--suffix-offered-p (plist)
   "Return non-nil if the suffix with PLIST is shown and can be used."
-  (cl-flet ((holds (key) (when-let* ((test (plist-get plist key)))
-                           (funcall test))))
-    (and (or (not (plist-member plist :if)) (holds :if))
-         (not (holds :if-not))
-         (not (holds :inapt-if))
-         (or (not (plist-member plist :inapt-if-not))
-             (holds :inapt-if-not)))))
+  (cl-flet
+   ((holds
+     (key)
+     (when-let* ((test (plist-get plist key)))
+       (funcall test))))
+   (and (or (not (plist-member plist :if)) (holds :if))
+        (not (holds :if-not)) (not (holds :inapt-if))
+        (or (not (plist-member plist :inapt-if-not))
+            (holds :inapt-if-not)))))
 
 (defun omnigent-integration--press-menu-key (prefix)
   "Press the next key that the answers list for Transient PREFIX.
@@ -83,7 +94,10 @@ Do nothing when no key is left, as if the user left the menu open."
         (push (format "Menu %s key %s" prefix key)
               omnigent-integration--asked)
         (unless (omnigent-integration--suffix-offered-p plist)
-          (ert-fail (list "Menu key is hidden or inapt" prefix key)))
+          (ert-info
+           ((format "Menu %s enables key %s" prefix key))
+           (ert-fail
+            (list "Menu key is hidden or inapt" prefix key))))
         (call-interactively (plist-get plist :command))))))
 
 (defun omnigent-integration--choose-menu
@@ -96,14 +110,17 @@ suffix that the :menu answer names among the :scope items in ARGS."
     (let* ((label
             (omnigent-integration--answer (format "Menu %s" prefix)))
            (items
-            (omnigent-integration--menu-items (plist-get args :scope)))
+            (omnigent-integration--menu-items
+             (plist-get args :scope)))
            (item
             (seq-find
              (lambda (item) (equal label (nth 1 item))) items)))
       (unless item
-        (ert-fail
-         (list
-          "Menu item not offered" label (mapcar #'cadr items))))
+        (ert-info
+         ((format "The menu offers action %S" label))
+         (ert-fail
+          (list
+           "Menu item not offered" label (mapcar #'cadr items)))))
       (call-interactively (nth 2 item)))))
 
 (defmacro omnigent-integration-answering (answers &rest body)
@@ -162,8 +179,11 @@ KEYS is a string for `kbd'.  PREFIX is the prefix argument, such as (4)
 for \\[universal-argument].  Fail the test if KEYS has no binding."
   (let ((command (key-binding (kbd keys))))
     (unless (commandp command)
-      (ert-fail
-       (list "No command bound to keys" keys (buffer-name))))
+      (ert-info
+       ((format "Keys %s invoke a command in the current buffer"
+                keys))
+       (ert-fail
+        (list "No command bound to keys" keys (buffer-name)))))
     (setq last-command-event (aref (kbd keys) 0))
     (let ((current-prefix-arg prefix))
       (call-interactively command))))
@@ -172,15 +192,18 @@ for \\[universal-argument].  Fail the test if KEYS has no binding."
   "Run COMMAND with PREFIX as the user would with \\[execute-extended-command].
 Use this for commands that have no key binding in the current buffer."
   (unless (commandp command)
-    (ert-fail (list "Not an interactive command" command)))
+    (ert-info
+     ((format "Command %s supports interactive invocation" command)) (ert-fail (list "Not an interactive command" command))))
   (let ((current-prefix-arg prefix))
     (call-interactively command)))
 
 (defun omnigent-integration-goto-session-row (id)
   "Move point to the session list row for ID and return the list buffer."
   (let ((position
-         (omnigent-integration--wait
-          (lambda () (omnigent-integration--session-row id)))))
+         (ert-info
+          ((format "The session list contains a row for %s" id))
+          (omnigent-integration--wait
+           (lambda () (omnigent-integration--session-row id))))))
     (with-current-buffer "*omnigent-sessions*"
       (goto-char position)
       (when-let* ((window (get-buffer-window (current-buffer))))
@@ -194,11 +217,13 @@ Expand the session branch if needed.  Return the list buffer."
     (unless (omnigent-integration--pull-request-row id number)
       (omnigent-integration-press "TAB"))
     (goto-char
-     (omnigent-integration--wait
-      (lambda ()
-        (omnigent-session--refresh-resources t)
-        (omnigent-integration--pull-request-row id number))
-      65))
+     (ert-info
+      ((format "Session %s lists PR %s" id number))
+      (omnigent-integration--wait
+       (lambda ()
+         (omnigent-session--refresh-resources t)
+         (omnigent-integration--pull-request-row id number))
+       65)))
     (current-buffer)))
 
 (defun omnigent-integration-row-action (id label &optional answers)
@@ -220,19 +245,23 @@ Answer later prompts from ANSWERS, as `omnigent-integration-answering' does."
 Wait until the diff buffer has a patch."
   (with-current-buffer (omnigent-integration-goto-pr-row id number)
     (omnigent-session-pull-request-diff))
-  (omnigent-integration--wait
-   (lambda ()
-     (when-let* ((buffer
-                  (omnigent-integration--diff-buffer
-                   id (omnigent-integration--pr-url number))))
-       (and (> (buffer-size buffer) 0) buffer)))))
+  (ert-info
+   ((format "The diff for PR %s contains changes" number))
+   (omnigent-integration--wait
+    (lambda ()
+      (when-let* ((buffer
+                   (omnigent-integration--diff-buffer
+                    id (omnigent-integration--pr-url number))))
+        (and (> (buffer-size buffer) 0) buffer))))))
 
 (defun omnigent-integration-compose (id text)
   "Open session ID and type TEXT at the end of its composer.
 Return the conversation buffer."
   (let ((buffer (omnigent-conversation-open id)))
     (with-current-buffer buffer
-      (omnigent-integration--wait #'omnigent-conversation-ready-p)
+      (ert-info
+       ("The conversation is ready for input")
+       (omnigent-integration--wait #'omnigent-conversation-ready-p))
       (goto-char (point-max))
       (insert text))
     buffer))

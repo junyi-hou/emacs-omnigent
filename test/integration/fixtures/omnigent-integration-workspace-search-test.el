@@ -41,17 +41,22 @@
                  (goto-char (point-max))
                  (insert "Start the workspace search fixture")
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-integration--message-position
-                     "OMNIGENT_INTEGRATION_RESPONSE"))))
+                 (ert-info
+                  ("The workspace session receives its initial reply")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "OMNIGENT_INTEGRATION_RESPONSE")))))
                (dolist (query '("" "srchsmp" "src/srchsmp"))
                  (setq result nil)
                  (omnigent--file-search
                   id query
                   (lambda (status body)
                     (setq result (cons status body))))
-                 (omnigent-integration--wait (lambda () result))
+                 (ert-info
+                  ((format "File search returns a response for %S"
+                           query))
+                  (omnigent-integration--wait (lambda () result)))
                  (ert-info
                   ((format "SearchFiles for %S: %S" query result))
                   (should
@@ -62,38 +67,49 @@
                 id "needle & literal"
                 (lambda (status body)
                   (setq result (cons status body))))
-               (omnigent-integration--wait (lambda () result))
+               (ert-info
+                ("Literal content search returns a response")
+                (omnigent-integration--wait (lambda () result)))
                (ert-info
                 ((format "Content search response: %S" result))
                 (should (omnigent-transport-success-p (car result))))
                (let ((matches (alist-get 'matches (cdr result))))
-                 (should (= (length matches) 1))
+                 (ert-info
+                  ("Content search finds exactly one match")
+                  (should (= (length matches) 1)))
                  (let ((match (aref matches 0)))
-                   (should (equal (alist-get 'path match) path))
-                   (should (= (alist-get 'line match) 2))
-                   (should
-                    (equal
-                     (alist-get 'text match)
-                     "A search needle & literal text"))
+                   (ert-info
+                    ("The match identifies the expected file, line and literal text")
+                    (should (equal (alist-get 'path match) path))
+                    (should (= (alist-get 'line match) 2))
+                    (should
+                     (equal
+                      (alist-get 'text match)
+                      "A search needle & literal text")))
                    (omnigent--workspace-open-file
                     id
                     (alist-get 'path match)
                     (alist-get 'line match))))
-               (setq preview
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (seq-find
-                         (lambda (buffer)
-                           (equal
-                            (buffer-local-value
-                             'omnigent--workspace-file-source buffer)
-                            (list
-                             omnigent-transport--generation id path)))
-                         (buffer-list)))))
+               (setq
+                preview
+                (ert-info
+                 ("Opening the result displays its workspace file")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (seq-find
+                     (lambda (buffer)
+                       (equal
+                        (buffer-local-value
+                         'omnigent--workspace-file-source buffer)
+                        (list
+                         omnigent-transport--generation id path)))
+                     (buffer-list))))))
                (with-current-buffer preview
-                 (should buffer-read-only)
-                 (should-not (file-remote-p buffer-file-name))
-                 (should (= (line-number-at-pos) 2)))))
+                 (ert-info
+                  ("The local read-only preview opens at the matching line")
+                  (should buffer-read-only)
+                  (should-not (file-remote-p buffer-file-name))
+                  (should (= (line-number-at-pos) 2))))))
          (when (buffer-live-p preview)
            (kill-buffer preview))
          (omnigent-disconnect))))))

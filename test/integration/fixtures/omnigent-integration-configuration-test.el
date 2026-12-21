@@ -19,18 +19,27 @@
             (omnigent-connect
              (omnigent-integration-run-server-url run))
             (if auto-open
-                (should
-                 (window-live-p
-                  (get-buffer-window "*omnigent-sessions*")))
-              (should-not (get-buffer-window "*omnigent-sessions*"))
-              (omnigent-integration-run-command #'omnigent-session-list)
-              (should
-               (window-live-p
-                (get-buffer-window "*omnigent-sessions*"))))
-            (omnigent-integration--wait
-             (lambda ()
-               (omnigent-session-updates-connected
-                omnigent-sessions-updates)))
+                (ert-info
+                 ("Connecting opens the session list when enabled")
+                 (should
+                  (window-live-p
+                   (get-buffer-window "*omnigent-sessions*"))))
+              (ert-info
+               ("Connecting leaves the session list hidden when disabled")
+               (should-not (get-buffer-window "*omnigent-sessions*")))
+              (omnigent-integration-run-command
+               #'omnigent-session-list)
+              (ert-info
+               ("The session list command opens the hidden list")
+               (should
+                (window-live-p
+                 (get-buffer-window "*omnigent-sessions*")))))
+            (ert-info
+             ("Session updates connect regardless of the list display option")
+             (omnigent-integration--wait
+              (lambda ()
+                (omnigent-session-updates-connected
+                 omnigent-sessions-updates))))
             (omnigent-disconnect))
         (when omnigent-sessions-updates
           (omnigent-disconnect))))))
@@ -73,8 +82,10 @@
           (list
            (lambda (session)
              (setq created (alist-get 'id session))))))
-    (should default-agent)
-    (should selected-agent)
+    (ert-info
+     ("Both the default and alternate agents are available")
+     (should default-agent)
+     (should selected-agent))
     (let ((omnigent-session-default-host
            (omnigent-integration--start-host run)))
       (unwind-protect
@@ -83,49 +94,60 @@
               (setq created nil)
               (if select-agent
                   (omnigent-integration-answering
-                      `((omnigent--create-menu "a" "RET")
-                        ("\\`Agent: " .
-                         ,(lambda (_prompt choices)
-                            (should (assoc selected-name choices))
-                            selected-name)))
-                    (omnigent-integration-run-command
-                     #'omnigent-sessions-create '(4))
-                    (omnigent-integration--wait (lambda () created)))
+                   `((omnigent--create-menu "a" "RET")
+                     ("\\`Agent: " .
+                      ,(lambda (_prompt choices)
+                         (ert-info
+                          ("The agent menu offers the alternate agent")
+                          (should (assoc selected-name choices)))
+                         selected-name)))
+                   (omnigent-integration-run-command
+                    #'omnigent-sessions-create '(4))
+                   (ert-info
+                    ("Creating a session with the selected agent succeeds")
+                    (omnigent-integration--wait (lambda () created))))
                 (omnigent-integration-run-command
                  #'omnigent-sessions-create))
-              (let ((session
-                     (omnigent-integration--get-json
-                      (omnigent-transport--session-path
+              (let
+                  ((session
+                    (omnigent-integration--get-json
+                     (omnigent-transport--session-path
+                      (ert-info
+                       ("The new session has an ID for the server lookup")
                        (omnigent-integration--wait
-                        (lambda () created))))))
-                (should
-                 (equal
-                  (alist-get 'host_id session)
-                  omnigent-session-default-host))
-                (should
-                 (file-equal-p
-                  (alist-get 'workspace session)
-                  omnigent-session-default-workspace))
-                (should
-                 (equal
-                  (alist-get 'agent_id session)
-                  (alist-get
-                   'id
+                        (lambda () created)))))))
+                (ert-info
+                 ("The session uses the configured host and workspace")
+                 (should
+                  (equal
+                   (alist-get 'host_id session)
+                   omnigent-session-default-host))
+                 (should
+                  (file-equal-p
+                   (alist-get 'workspace session)
+                   omnigent-session-default-workspace)))
+                (ert-info
+                 ("The server stores the chosen agent, model and reasoning effort")
+                 (should
+                  (equal
+                   (alist-get 'agent_id session)
+                   (alist-get
+                    'id
+                    (if select-agent
+                        selected-agent
+                      default-agent))))
+                 (should
+                  (equal
+                   (alist-get 'model_override session)
                    (if select-agent
-                       selected-agent
-                     default-agent))))
-                (should
-                 (equal
-                  (alist-get 'model_override session)
-                  (if select-agent
-                      "mock-model-alt"
-                    "mock-model")))
-                (should
-                 (equal
-                  (alist-get 'reasoning_effort session)
-                  (if select-agent
-                      "high"
-                    "low"))))))
+                       "mock-model-alt"
+                     "mock-model")))
+                 (should
+                  (equal
+                   (alist-get 'reasoning_effort session)
+                   (if select-agent
+                       "high"
+                     "low")))))))
         (omnigent-disconnect)))))
 
 (ert-deftest omnigent-integration-configuration ()
