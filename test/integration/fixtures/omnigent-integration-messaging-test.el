@@ -103,7 +103,11 @@
     (should (string-suffix-p (concat "> " follow-up) (buffer-string)))
     (should (= (- (point-max) (point)) 2))
     (let* ((window (selected-window))
-           (reading (omnigent-integration--message-position prompt)))
+           (reading (omnigent-integration--message-position prompt))
+           (anchor
+            (omnigent-integration--message-position "reply** gives")))
+      (goto-char anchor)
+      (omnigent-integration-press "C-SPC")
       (goto-char reading)
       (set-window-start window reading)
       (omnigent-integration--wait
@@ -111,7 +115,10 @@
          (omnigent-integration--message-position
           "show an update while")))
       (should (= (point) reading))
-      (should (= (window-start window) reading)))
+      (should (= (window-start window) reading))
+      (should (region-active-p))
+      (should (= (mark) anchor))
+      (deactivate-mark))
     (ert-info
      ("Wait for the first completed reply and spinner to clear")
      (omnigent-integration--wait
@@ -175,7 +182,17 @@
      (should-not (omnigent-integration--message-position final-reply))
      (goto-char (point-max))
      (insert "Unsent recovery draft")
-     (omnigent-integration-press "C-c C-r")
+     (let ((before (point))
+           (start (window-start)))
+       (omnigent-integration-press "C-c C-r")
+       (unless (= (point) (point-max))
+         (ert-fail
+          (list
+           "Point moved during reconnect"
+           :before before
+           :after (point)
+           :window-start-before start
+           :window-start-after (window-start)))))
      (should-not buffer-read-only)
      (insert " stays editable")
      (omnigent-integration--wait #'omnigent-conversation-ready-p)
@@ -313,8 +330,8 @@ Use a pending REST request for session ID to check callback invalidation."
           (kill-buffer request))))))
 
 (ert-deftest omnigent-integration-messaging ()
-  "Send messages, watch replies stream, reopen the session, and disconnect.
-The images test below covers replies that show images."
+  "Send a message, edit a draft and select text while the reply streams.
+Queue a message, reconnect while editing, reopen the session and disconnect."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-run

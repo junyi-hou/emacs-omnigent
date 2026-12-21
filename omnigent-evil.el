@@ -5,6 +5,12 @@
 
 ;;; Code:
 
+(defun omnigent-evil--refresh-selection ()
+  "Sync the Visual markers and overlay with restored point and mark."
+  (when (evil-visual-state-p)
+    (evil-visual-refresh)
+    (evil-visual-highlight)))
+
 (defun omnigent-conversation--evil-change (change beg end &rest args)
   "Run Evil CHANGE from BEG to END with ARGS inside the composer bounds."
   (if (and (derived-mode-p 'omnigent-conversation-mode)
