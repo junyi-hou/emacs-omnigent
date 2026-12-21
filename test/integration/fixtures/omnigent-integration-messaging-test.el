@@ -1381,6 +1381,90 @@ Check that both conversations clear the requests and retain their drafts."
         (and (equal omnigent-conversation--status "idle")
              (omnigent-integration--message-position reply)))))))
 
+(ert-deftest omnigent-integration-messaging-paste ()
+  "Paste text, reject multiple files, then paste and send an image with the draft."
+  (omnigent-integration-with-session
+   (run id "Clipboard paste")
+   (let ((select-enable-clipboard t)
+         (kill-ring nil)
+         (kill-ring-yank-pointer nil)
+         (prompt "Describe this pasted image")
+         (reply "I received the pasted image.")
+         (targets [])
+         attachment)
+     (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+     (goto-char (point-max))
+     ;; Supply clipboard data without replacing the user's system clipboard.
+     (let ((interprogram-paste-function (lambda () prompt)))
+       (cl-letf
+           (((symbol-function 'gui-get-selection)
+             (lambda (selection target)
+               (when (eq selection 'CLIPBOARD)
+                 (pcase target
+                   ('TARGETS targets)
+                   ('text/uri-list
+                    "file:///one.png\r\nfile:///two.png\r\n")
+                   ('image/png
+                    omnigent-integration--workspace-image-png))))))
+         (omnigent-integration-press "C-y")
+         (ert-info
+          ("C-y yanks plain text into the empty composer")
+          (should
+           (equal
+            (buffer-substring-no-properties
+             omnigent-conversation--prompt-start (point-max))
+            prompt)))
+         (setq targets [text/uri-list image/png])
+         (ert-info
+          ("C-y rejects multiple files without replacing the draft")
+          (should-error
+           (omnigent-integration-press "C-y")
+           :type 'user-error)
+          (should
+           (equal
+            (buffer-substring-no-properties
+             omnigent-conversation--prompt-start (point-max))
+            prompt)))
+         (setq targets [image/png])
+         (omnigent-integration-press "C-y")))
+     (ert-info
+      ("Pasting a PNG keeps the text and attaches the uploaded image")
+      (setq attachment
+            (omnigent-integration--wait
+             (lambda ()
+               (when-let* ((pos
+                            (text-property-not-all
+                             omnigent-conversation--prompt-start
+                             (point-max)
+                             'omnigent-attachment-path
+                             nil)))
+                 (get-text-property pos 'omnigent-attachment-path)))))
+      (should (equal (alist-get 'type attachment) "input_image"))
+      (should
+       (string-suffix-p ".png" (alist-get 'filename attachment)))
+      (should (stringp (alist-get 'file_id attachment)))
+      (should
+       (string-prefix-p
+        prompt
+        (buffer-substring-no-properties
+         omnigent-conversation--prompt-start (point-max)))))
+     (omnigent-integration-press "C-c C-c")
+     (ert-info
+      ("The agent replies and the server stores the text and image together")
+      (omnigent-integration--wait
+       (lambda () (omnigent-integration--message-position reply)))
+      (should
+       (seq-some
+        (lambda (item)
+          (let ((content (json-encode (alist-get 'content item))))
+            (and (string-search prompt content)
+                 (string-search
+                  (alist-get 'file_id attachment) content))))
+        (alist-get
+         'data
+         (omnigent-integration--get-json
+          (format "/v1/sessions/%s/items" id)))))))))
+
 (ert-deftest omnigent-integration-messaging-upload ()
   "Upload a local image, check the draft and send the attachment."
   (omnigent-integration-with-session
