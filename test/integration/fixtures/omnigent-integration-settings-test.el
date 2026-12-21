@@ -23,104 +23,18 @@
   (insert command)
   (omnigent-integration-press "C-c C-c"))
 
-(defun omnigent-integration--log-clear-failure (window events)
-  "Log the state after /clear did not open a new session in WINDOW.
-EVENTS lists the session events of the source conversation as
-\(TIME NAME DATA)."
-  (message "/clear failure: window live %S showing %S"
-           (window-live-p window)
-           (and (window-live-p window)
-                (buffer-name (window-buffer window))))
-  (dolist (event (seq-remove
-                  (lambda (event)
-                    (equal (nth 1 event) "session.heartbeat"))
-                  events))
-    (message "/clear failure: event %.3f %s %S"
-             (nth 0 event) (nth 1 event) (nth 2 event)))
-  (dolist (buffer (buffer-list))
-    (with-current-buffer buffer
-      (when (derived-mode-p 'omnigent-conversation-mode)
-        (message
-         "/clear failure: %s id %s ready %S loading %S connected %S invalid %S status %S"
-         (buffer-name) omnigent-conversation-session-id
-         (omnigent-conversation-ready-p)
-         omnigent-conversation--loading
-         omnigent-conversation--connected
-         omnigent-conversation--invalid
-         omnigent-conversation--status)))))
-
-(defun omnigent-integration--check-other-slash-commands (id)
-  "Check the remaining built-in slash commands from session ID."
+(defun omnigent-integration--check-informational-commands ()
+  "Check that informational commands leave their text in the composer."
   (dolist (command '("/context" "/mcp" "/permissions" "/help"))
-    (omnigent-integration--send-slash command)
-    (should (string-suffix-p (concat "> " command) (buffer-string)))
-    (delete-region (- (point-max) (length command)) (point-max)))
-  (let ((omnigent-side-chat-display-action
-         '(display-buffer-in-side-window (side . right))))
-    (dolist (command '("/side" "/btw"))
-      (save-window-excursion
-        (omnigent-integration--send-slash command)
-        (omnigent-integration--wait
-         (lambda ()
-           (and (string-suffix-p "> " (buffer-string))
-                (seq-some
-                 (lambda (window)
-                   (with-current-buffer (window-buffer window)
-                     (and (derived-mode-p 'omnigent-conversation-mode)
-                          (not
-                           (equal
-                            id omnigent-conversation-session-id))
-                          (eq
-                           (window-parameter window 'window-side)
-                           'right))))
-                 (window-list))))))))
-  (let* ((source
-          (omnigent-integration--get-json
-           (omnigent-transport--session-path id)))
-         (omnigent-session-default-agent (alist-get 'agent_id source))
-         created
-         (omnigent-sessions-open-hook
-          (list (lambda (session) (setq created session)))))
-    (omnigent-integration--send-slash "/new")
-    (omnigent-integration--wait (lambda () created))
-    (should-not (equal id (alist-get 'id created)))
-    (should
-     (equal
-      (alist-get 'workspace source) (alist-get 'workspace created)))
-    (should (string-suffix-p "> " (buffer-string))))
-  (omnigent-integration--send-slash "/compact")
-  (omnigent-integration--wait
-   (lambda () (string-suffix-p "> " (buffer-string))))
-  (let ((window (get-buffer-window (current-buffer)))
-        (events nil))
-    ;; /clear fails now and then on macOS; record what the client saw.
-    (add-hook 'omnigent-conversation-event-hook
-              (lambda (name data)
-                (when (string-prefix-p "session." name)
-                  (push (list (float-time) name data) events)))
-              nil t)
-    (omnigent-integration--send-slash "/clear")
-    (let ((replacement
-           (condition-case err
-               (omnigent-integration--wait
-                (lambda ()
-                  (with-current-buffer (window-buffer window)
-                    (and (derived-mode-p 'omnigent-conversation-mode)
-                         (not (equal id omnigent-conversation-session-id))
-                         (omnigent-conversation-ready-p)
-                         (current-buffer)))))
-             (ert-test-failed
-              (omnigent-integration--log-clear-failure
-               window (nreverse events))
-              (signal (car err) (cdr err))))))
-      (with-current-buffer replacement
-        (should (string-suffix-p "> " (buffer-string)))
-        (should-not
-         (omnigent-integration--message-position
-          "The session is ready."))))))
+    (ert-info
+     ((format "%s stays in the composer after invocation" command))
+     (omnigent-integration--send-slash command)
+     (should (string-suffix-p (concat "> " command) (buffer-string))))
+    (delete-region (- (point-max) (length command)) (point-max))))
 
 (ert-deftest omnigent-integration-change-conversation-settings ()
-  "Change session settings with Emacs commands and exercise slash commands."
+  "Change the model, reasoning effort and permissions.
+Check /context, /mcp, /permissions and /help in the composer."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -242,8 +156,7 @@ EVENTS lists the session events of the source conversation as
                           (omnigent-integration--get-json
                            (omnigent-transport--session-path id))))
                         mode)))))
-                 (omnigent-integration--check-other-slash-commands
-                  id))))
+                 (omnigent-integration--check-informational-commands))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-settings-test.el ends here

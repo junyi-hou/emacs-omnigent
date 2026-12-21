@@ -19,7 +19,10 @@ and how to update this list.
 | Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
 | Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
 | Fork a session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-fork-from-response`) |
-| Ask in a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
+| Start a conversation in the same workspace with `/new` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-new`) |
+| Compact conversation history with `/compact` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
+| Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
+| Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
@@ -36,7 +39,7 @@ and how to update this list.
 | Open a child-session file from a parent reply | none |
 | Rewind a Claude session | none |
 | Set a goal | none |
-| Change the permission mode | none |
+| Change the model, reasoning effort and permission mode, then check informational commands | `omnigent-integration-settings-test.el` |
 | Mute a session or toggle unread | none |
 | Create a session with Smart Routing | none |
 | Change a pull request state or merge it | none |

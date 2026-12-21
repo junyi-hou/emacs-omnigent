@@ -1289,8 +1289,224 @@ Check that both conversations clear the requests and retain their drafts."
                    parent)))))
          (omnigent-disconnect))))))
 
+(defun omnigent-integration--command-history (run id reply)
+  "Send a prompt in session ID on RUN and return its buffer after REPLY."
+  (let ((prompt (concat "Prepare history for " id)))
+    (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+    (with-current-buffer (omnigent-integration-send id prompt)
+      (ert-info
+       ("The source conversation contains a completed turn before the command")
+       (omnigent-integration--wait
+        (lambda ()
+          (and (equal omnigent-conversation--status "idle")
+               (omnigent-integration--message-position reply)))))
+      (current-buffer))))
+
+(ert-deftest omnigent-integration-messaging-new ()
+  "Start a new conversation in the same workspace with /new."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Conversation /new"))
+                    (reply "History before /new."))
+               (with-current-buffer
+                   (omnigent-integration--command-history
+                    run id reply)
+                 (let* ((source
+                         (omnigent-integration--get-json
+                          (omnigent-transport--session-path id)))
+                        (omnigent-session-default-agent
+                         (alist-get 'agent_id source))
+                        created
+                        (omnigent-sessions-open-hook
+                         (list
+                          (lambda (session) (setq created session)))))
+                   (omnigent-integration-send id "/new")
+                   (ert-info
+                    ("/new opens a separate session in the same workspace and clears the prompt")
+                    (omnigent-integration--wait (lambda () created))
+                    (should-not (equal id (alist-get 'id created)))
+                    (should
+                     (equal
+                      (alist-get 'workspace source)
+                      (alist-get 'workspace created)))
+                    (should
+                     (string-suffix-p "> " (buffer-string))))))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-messaging-compact ()
+  "Compact a completed turn with /compact and wait for completion."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Conversation /compact"))
+                    (reply "History before /compact."))
+               (with-current-buffer
+                   (omnigent-integration--command-history
+                    run id reply)
+                 (let (completed)
+                   (add-hook 'omnigent-conversation-event-hook
+                             (lambda (name _data)
+                               (when (equal
+                                      name
+                                      "response.compaction.completed")
+                                 (setq completed t)))
+                             nil t)
+                   (omnigent-integration-send id "/compact")
+                   (ert-info
+                    ("/compact clears the composer")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (string-suffix-p "> " (buffer-string)))))
+                   (ert-info
+                    ("The server reports completed compaction and the conversation returns to idle")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and
+                        completed
+                        (equal
+                         omnigent-conversation--status "idle")))))))))
+         (omnigent-disconnect))))))
+
+(defun omnigent-integration--log-clear-failure (window events)
+  "Log the state after /clear did not open a new session in WINDOW.
+EVENTS lists the session events of the source conversation as
+\(TIME NAME DATA)."
+  (message "/clear failure: window live %S showing %S"
+           (window-live-p window)
+           (and (window-live-p window)
+                (buffer-name (window-buffer window))))
+  (dolist (event
+           (seq-remove
+            (lambda (event)
+              (equal (nth 1 event) "session.heartbeat"))
+            events))
+    (message "/clear failure: event %.3f %s %S"
+             (nth 0 event)
+             (nth 1 event)
+             (nth 2 event)))
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'omnigent-conversation-mode)
+        (message
+         "/clear failure: %s id %s ready %S loading %S connected %S invalid %S status %S"
+         (buffer-name)
+         omnigent-conversation-session-id
+         (omnigent-conversation-ready-p)
+         omnigent-conversation--loading
+         omnigent-conversation--connected
+         omnigent-conversation--invalid
+         omnigent-conversation--status)))))
+
+(ert-deftest omnigent-integration-messaging-clear ()
+  "Use /clear to replace a conversation and leave its history behind."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Conversation /clear"))
+                    (reply "History before /clear."))
+               (with-current-buffer
+                   (omnigent-integration--command-history
+                    run id reply)
+                 (let ((window (get-buffer-window (current-buffer)))
+                       (events nil))
+                   ;; /clear fails now and then on macOS; record what the client saw.
+                   (add-hook 'omnigent-conversation-event-hook
+                             (lambda (name data)
+                               (when (string-prefix-p "session." name)
+                                 (push (list (float-time) name data)
+                                       events)))
+                             nil t)
+                   (omnigent-integration-send id "/clear")
+                   (let
+                       ((replacement
+                         (ert-info
+                          ("/clear switches the same window to a ready replacement session")
+                          (condition-case err
+                              (omnigent-integration--wait
+                               (lambda ()
+                                 (with-current-buffer (window-buffer
+                                                       window)
+                                   (and
+                                    (derived-mode-p
+                                     'omnigent-conversation-mode)
+                                    (not
+                                     (equal
+                                      id
+                                      omnigent-conversation-session-id))
+                                    (omnigent-conversation-ready-p)
+                                    (current-buffer)))))
+                            (ert-test-failed
+                             (omnigent-integration--log-clear-failure
+                              window (nreverse events))
+                             (signal (car err) (cdr err)))))))
+                     (with-current-buffer replacement
+                       (ert-info
+                        ("/clear leaves an empty prompt without the previous reply")
+                        (should
+                         (string-suffix-p "> " (buffer-string)))
+                        (should-not
+                         (omnigent-integration--message-position
+                          reply)))))))))
+         (omnigent-disconnect))))))
+
+(defun omnigent-integration--check-side-chat-commands (id)
+  "Check that /side and /btw open a side window from session ID."
+  (let ((omnigent-side-chat-display-action
+         '(display-buffer-in-side-window (side . right))))
+    (dolist (command '("/side" "/btw"))
+      (save-window-excursion
+        (ert-info
+         ((format
+           "%s opens a separate side chat on the right and clears the prompt"
+           command))
+         (omnigent-integration-send id command)
+         (omnigent-integration--wait
+          (lambda ()
+            (and (string-suffix-p "> " (buffer-string))
+                 (seq-some
+                  (lambda (window)
+                    (with-current-buffer (window-buffer window)
+                      (and (derived-mode-p
+                            'omnigent-conversation-mode)
+                           (not
+                            (equal
+                             id omnigent-conversation-session-id))
+                           (eq
+                            (window-parameter window 'window-side)
+                            'right))))
+                  (window-list))))))))))
+
 (ert-deftest omnigent-integration-messaging-side-chat ()
-  "Ask through /btw, reopen from the session list, and use the Lisp API."
+  "Open side chats with /side and /btw, then ask a question with /btw.
+Reopen the chat from the session list and ask through the Lisp API."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -1337,6 +1553,7 @@ Check that both conversations clear the requests and retain their drafts."
                          (equal omnigent-conversation--status "idle")
                          (omnigent-integration--message-position
                           source-reply))))
+                 (omnigent-integration--check-side-chat-commands id)
                  (goto-char (point-max))
                  (insert "/btw " btw-question)
                  (omnigent-integration-press "C-c C-c"))
