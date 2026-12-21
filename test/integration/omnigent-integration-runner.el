@@ -10,7 +10,7 @@
 
 ;;; Code:
 
-(require 'ert)
+(require 'omnigent-integration-fixture)
 
 (defvar omnigent-integration-runner-timeout (* 50 60)
   "Seconds before the runner stops a suite that does not finish.")
@@ -86,11 +86,8 @@ Exit with status 0 if all tests pass, 1 if a test fails, and 2 on an error."
                   #'omnigent-integration-runner--reject-minibuffer)
         (run-with-timer omnigent-integration-runner-timeout nil
                         #'omnigent-integration-runner--timeout)
-        (let ((stats (ert-run-tests-batch selector)))
-          (kill-emacs
-           (if (zerop (ert-stats-completed-unexpected stats))
-               0
-             1))))
+        (kill-emacs
+         (if (zerop (omnigent-integration-run-fixtures selector)) 0 1)))
     (error
      (omnigent-integration-runner--print
       "Integration test runner failed: %s" (error-message-string err))

@@ -34,13 +34,17 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
 - Put each journey group in its own `*-test.el` file in `fixtures/`, such
   as messaging or PR review. Define one `ert-deftest` for each sub-journey
   in the group, so that a failure in one sub-journey does not hide the
-  others. Each test starts its own run, so keep a sub-journey large enough
-  to be worth that setup time.
+  others. Keep steps in the same test when they depend on the result of
+  an earlier step.
 - Add a new journey as a step of the sub-journey that it continues, or as a
   new `ert-deftest` in the file of its group. Add a new file when no group
   covers the journey.
-- Call `omnigent-integration-with-run` once per test. The macro starts an
-  isolated server, mock model, and home directory, and cleans them up.
+- Start one Omnigent server per fixture file. Share it across all selected
+  tests in that file. Stop it after the last selected test, even if a
+  test fails.
+- Each test must run on its own and in any order. Create fresh sessions
+  for each test that needs them. Clean up changes that could affect other
+  tests, even when a test fails.
 - Act as the user with the steps in `omnigent-integration-steps.el`:
   - `omnigent-integration-press` runs the command bound to a key.
   - `omnigent-integration-row-action` and `omnigent-integration-pr-action`

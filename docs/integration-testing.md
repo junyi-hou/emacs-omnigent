@@ -10,6 +10,18 @@ in the session list. The test runs Codex with the local mock model.
 `make unit-test` checks that the integration test fixtures isolate each run and
 clean up its resources. These checks can run without either server.
 
+## Fixture lifetime
+
+The runner groups the selected tests by fixture file and runs each group
+in sequence. Call `omnigent-integration-with-run` in each test. The first
+call starts the Omnigent server and mock model. The remaining tests in the
+file reuse them. The runner releases the resources after the group finishes.
+A single selected test releases them when its `with-run` form ends.
+
+Use the same server settings throughout a file. Create fresh sessions in
+each test and disconnect on exit. Use distinct mock prompts and workspace
+paths when tests write files. Keep dependent steps in the same test.
+
 ## Graphical frame
 
 The client supports graphical Emacs only, so `make integration-test` runs

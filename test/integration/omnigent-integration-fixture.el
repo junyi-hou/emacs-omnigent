@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 
-;; Helpers for ERT CUJ tests.  Each invocation owns its processes and files.
+;; Helpers for ERT CUJ tests.  Each fixture owns its processes and files.
 
 ;;; Code:
 
@@ -19,7 +19,7 @@
 (cl-defstruct
  (omnigent-integration-run
   (:constructor omnigent-integration--make-run))
- "Resources owned by one isolated CUJ invocation."
+ "Resources owned by one integration fixture."
  root
  server-url
  mock-url
@@ -712,11 +712,44 @@ Return the output buffer.  Its exit status is in
             (when (buffer-live-p buffer)
               (kill-buffer buffer))))))))
 
+(defvar omnigent-integration--shared-run nil
+  "Current fixture run, `pending' before startup, or nil for a standalone test.")
+
+(defun omnigent-integration-run-fixtures (selector)
+  "Run tests matching SELECTOR by file and return the unexpected result count."
+  (let ((unexpected 0))
+    (dolist (group
+             (seq-group-by
+              #'ert-test-file-name (ert-select-tests selector t)))
+      ;; A single test can check teardown just after its with-run form.
+      (let* ((tests (mapcar #'ert-test-name (cdr group)))
+             (omnigent-integration--shared-run
+              (and (cdr tests) 'pending)))
+        (unwind-protect
+            (let ((stats (ert-run-tests-batch (cons 'member tests))))
+              (cl-incf unexpected
+                       (ert-stats-completed-unexpected stats)))
+          (when (omnigent-integration-run-p
+                 omnigent-integration--shared-run)
+            (omnigent-integration-stop
+             omnigent-integration--shared-run)))))
+    unexpected))
+
+(defun omnigent-integration--acquire-run ()
+  "Start the run under the first test's server settings or reuse it."
+  (cond
+   ((eq omnigent-integration--shared-run 'pending)
+    (setq omnigent-integration--shared-run
+          (omnigent-integration-start)))
+   (omnigent-integration--shared-run)
+   (t
+    (omnigent-integration-start))))
+
 (defmacro omnigent-integration-with-run (variable &rest body)
-  "Evaluate BODY with VARIABLE bound to an isolated run, then clean up.
+  "Evaluate BODY with VARIABLE bound to the run for this fixture.
 Use the run's environment for CLI calls made by BODY."
   (declare (indent 1) (debug (symbolp body)))
-  `(let ((,variable (omnigent-integration-start)))
+  `(let ((,variable (omnigent-integration--acquire-run)))
      (unwind-protect
          ;; Resolve a checkout path starting with ~ before changing HOME.
          (let ((default-directory
@@ -728,7 +761,8 @@ Use the run's environment for CLI calls made by BODY."
                 (file-name-as-directory
                  (omnigent-integration-run-root ,variable))))
            ,@body)
-       (omnigent-integration-stop ,variable))))
+       (unless omnigent-integration--shared-run
+         (omnigent-integration-stop ,variable)))))
 
 (defun omnigent-integration--pr-url (number)
   "Return the fixture URL for pull request NUMBER."
