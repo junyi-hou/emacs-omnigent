@@ -23,7 +23,9 @@ and how to update this list.
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
-| Recover after sleep or a stream drop | `omnigent-integration-sleep-recovery-test.el`, `omnigent-integration-stream-drop-test.el` |
+| Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
+| Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
+| Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
 | Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
 | Quote an agent reply into the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Upload or paste a file into the composer | none |
