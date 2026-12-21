@@ -1591,15 +1591,19 @@ Check that both conversations clear the requests and retain their drafts."
                  (omnigent-integration-send id prompt)
                  (ert-info
                   ("The parent reply contains a link to the child report")
-                  (goto-char
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (omnigent-integration--message-position
-                       "Child report"))))
-                  (should
-                   (equal (markdown-link-url) (concat file ":2"))))
-                 (omnigent-integration-run-command
-                  #'omnigent-conversation-follow-link)
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (when-let*
+                         ((start
+                           (omnigent-integration--message-position
+                            reply)))
+                       (goto-char (1+ start))
+                       (and (equal
+                             (markdown-link-url) (concat file ":2"))
+                            (eq
+                             (key-binding (kbd "RET"))
+                             #'omnigent-conversation-follow-link))))))
+                 (omnigent-integration-press "RET")
                  (ert-info
                   ("The family file opens read-only at the linked line")
                   (setq preview
