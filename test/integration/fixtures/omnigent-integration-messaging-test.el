@@ -1275,7 +1275,7 @@ Check that MIRROR also receives and clears the request, if supplied."
                         (widget-field-start
                          (omnigent-integration--elicitation-field
                           "branch")))
-                       (insert "release/2.4"))))
+                       (insert "release/2.4")))))
                  (ert-info
                   ("Pick from a dropdown and leave a dropdown unanswered")
                   (omnigent-integration--answer-request
