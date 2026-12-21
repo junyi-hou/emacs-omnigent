@@ -1537,18 +1537,20 @@ Check that both conversations clear the requests and retain their drafts."
   "Follow a reply link into a nested agent workspace and read the linked line."
   (omnigent-integration-with-run
    run
-   (let* ((omnigent-server-url
-           (omnigent-integration-run-server-url run))
-          (omnigent-auth-token-function nil)
-          (omnigent-open-session-list-on-connect t)
-          (root (omnigent-integration-run-root run))
-          (parent
-           (make-temp-file (expand-file-name "parent-" root) t))
-          (child (make-temp-file (expand-file-name "child-" root) t))
-          (file (expand-file-name "report.txt" child))
-          (prompt "Link the worker output for review")
-          (reply (format "[Child report](%s:2)" file))
-          preview)
+   (let*
+       ((omnigent-server-url
+         (omnigent-integration-run-server-url run))
+        (omnigent-auth-token-function nil)
+        (omnigent-open-session-list-on-connect t)
+        ;; The server matches literal workspace prefixes. Resolve the
+        ;; macOS /tmp alias before creating either workspace or its link.
+        (root (file-truename (omnigent-integration-run-root run)))
+        (parent (make-temp-file (expand-file-name "parent-" root) t))
+        (child (make-temp-file (expand-file-name "child-" root) t))
+        (file (expand-file-name "report.txt" child))
+        (prompt "Link the worker output for review")
+        (reply (format "[Child report](%s:2)" file))
+        preview)
      (with-temp-file file
        (insert "Report\nChild workspace result\n"))
      (save-window-excursion
@@ -1579,7 +1581,10 @@ Check that both conversations clear the requests and retain their drafts."
                 ("The child has its own workspace on the parent host")
                 (omnigent-integration--wait (lambda () created))
                 (should
-                 (file-equal-p (alist-get 'workspace created) child))
+                 (equal
+                  (directory-file-name
+                   (alist-get 'workspace created))
+                  child))
                 (should
                  (equal
                   (alist-get 'host_id created)
