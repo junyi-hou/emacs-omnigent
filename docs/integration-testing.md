@@ -26,6 +26,11 @@ and `id` bound to the session ID. The helper disconnects on success or
 failure. Use `omnigent-integration-with-run` directly when the test needs
 different connection or session setup.
 
+Mock sessions in one fixture reuse the same host. For a session that
+requires its own agent configuration, use
+`omnigent-integration--bundle-session`. It uploads the agent files
+with the session and leaves the server defaults intact.
+
 After stopping the host, the runner sends `SIGTERM` to remaining processes
 that run with the fixture’s `HOME`, such as Claude Code, and to Codex app
 servers and MCP bridges that use the fixture’s bridge directory. Linux

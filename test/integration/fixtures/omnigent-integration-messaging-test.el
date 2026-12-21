@@ -656,55 +656,34 @@ Upload the bundle with the session so other tests retain their default agents."
          (default-directory
           (file-name-as-directory
            (omnigent-integration--write-delegation-agent
-            root meta-message)))
-         (host (omnigent-integration--start-mock-host run))
-         (metadata
-          (json-encode
-           `((host_id . ,host)
-             (workspace . ,root)
-             (model_override . "mock-model")
-             (title . "Delegation journey")))))
-    (with-temp-buffer
-      (ert-info
-       ("The delegation agent bundle can be archived")
-       (should
-        (zerop
-         (call-process "tar"
-                       nil
-                       t
-                       nil
-                       "-czf"
-                       "agent.tar.gz"
-                       "config.yaml"
-                       "agents"
-                       "skills"))))
-      (ert-info
-       ("The server accepts the delegation bundle upload")
-       (should
-        (zerop
-         (call-process
-          "curl"
-          nil
-          t
-          nil
-          "--silent"
-          "--show-error"
-          "--fail-with-body"
-          "--max-time"
-          (number-to-string omnigent-integration--timeout)
-          "--form-string"
-          (concat "metadata=" metadata)
-          "--form"
-          "bundle=@agent.tar.gz;type=application/gzip"
-          (concat omnigent-server-url "/v1/sessions")))))
-      (goto-char (point-min))
-      (let ((id
-             (alist-get
-              'session_id (json-parse-buffer :object-type 'alist))))
-        (ert-info
-         ("The uploaded agent session has an ID")
-         (should (stringp id)))
-        id))))
+            root meta-message))))
+    (omnigent-integration--bundle-session
+     run
+     default-directory
+     "Delegation journey"
+     "mock-model"
+     '("config.yaml" "agents" "skills"))))
+
+(defun omnigent-integration--rewind-session (run)
+  "Start a Claude SDK session on RUN with the local Anthropic mock."
+  (let ((directory
+         (make-temp-file (expand-file-name
+                          "rewind-"
+                          (omnigent-integration-run-root run))
+                         t)))
+    (with-temp-file (expand-file-name "config.yaml" directory)
+      (insert
+       "name: rewind-fixture\nprompt: Answer directly.\n"
+       "executor:\n  harness: claude-sdk\n  model: claude-sonnet-4-20250514\n"
+       "  auth:\n    type: api_key\n    api_key: mock-key\n    base_url: "
+       (omnigent-integration-run-mock-url run)
+       "\n"))
+    (omnigent-integration--bundle-session
+     run
+     directory
+     "Claude rewind"
+     "claude-sonnet-4-20250514"
+     '("config.yaml"))))
 
 (defun omnigent-integration--release-delegation-gate (mock gate)
   "Wait for the named GATE on MOCK and release it."
@@ -1705,9 +1684,7 @@ Check that both conversations clear the requests and retain their drafts."
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
-             (let* ((id
-                     (omnigent-integration--mock-session
-                      run "Claude rewind" "claude-native-ui"))
+             (let* ((id (omnigent-integration--rewind-session run))
                     (source
                      (omnigent-integration--open-session-row id))
                     (window (selected-window))

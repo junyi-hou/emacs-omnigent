@@ -10,6 +10,29 @@
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
 
+(ert-deftest omnigent-integration-mock-host-per-run ()
+  "Reuse the mock host only within its own fixture run."
+  (let* ((directory (make-temp-file "mock-host-" t))
+         (first
+          (omnigent-integration--make-run
+           :environment
+           (list (concat "OMNIGENT_CONFIG_HOME=" directory))
+           :mock-url "http://mock"))
+         (second (copy-omnigent-integration-run first))
+         (starts 0))
+    (unwind-protect
+        (cl-letf (((symbol-function 'omnigent-integration--start-host)
+                   (lambda (_run)
+                     (number-to-string (cl-incf starts)))))
+          (should
+           (equal (omnigent-integration--start-mock-host first) "1"))
+          (should
+           (equal (omnigent-integration--start-mock-host first) "1"))
+          (should
+           (equal
+            (omnigent-integration--start-mock-host second) "2")))
+      (delete-directory directory t))))
+
 (ert-deftest omnigent-integration-runs-selected-tests-by-file ()
   "Share one run within a file and release it before the next file."
   (let ((first (make-symbol "first"))
