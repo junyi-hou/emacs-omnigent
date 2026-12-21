@@ -673,11 +673,11 @@ Upload the bundle with the session so other tests retain their default agents."
                          t)))
     (with-temp-file (expand-file-name "config.yaml" directory)
       (insert
-       "name: rewind-fixture\nprompt: Answer directly.\n"
-       "executor:\n  harness: claude-sdk\n  model: claude-sonnet-4-20250514\n"
-       "  auth:\n    type: api_key\n    api_key: mock-key\n    base_url: "
-       (omnigent-integration-run-mock-url run)
-       "\n"))
+       "spec_version: 1\nname: rewind-fixture\nprompt: Answer directly.\n"
+       "executor:\n  type: omnigent\n  config: {harness: claude-sdk}\n"
+       "  auth: {type: provider, name: test-claude}\n"
+       "llm: {model: claude-sonnet-4-20250514}\n"
+       "os_env: {type: caller_process, cwd: ., sandbox: {type: none}}\n"))
     (omnigent-integration--bundle-session
      run
      directory

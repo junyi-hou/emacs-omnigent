@@ -679,7 +679,11 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
              "providers:\n  test-mock:\n    kind: key\n"
              "    default: [openai]\n    openai:\n"
              "      base_url: %s/v1\n      api_key: mock-key\n"
-             "      wire_api: responses\n      models: {default: mock-model}\n")
+             "      wire_api: responses\n      models: {default: mock-model}\n"
+             "  test-claude:\n    kind: key\n    default: [anthropic]\n"
+             "    anthropic:\n      base_url: %s\n      api_key: mock-key\n"
+             "      models: {default: claude-sonnet-4-20250514}\n")
+            (omnigent-integration-run-mock-url run)
             (omnigent-integration-run-mock-url run))))
         (let ((id (omnigent-integration--start-host run)))
           (setf
@@ -712,25 +716,27 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
                 "-czf"
                 "agent.tar.gz"
                 files))))
-      (ert-info
-       ("The server accepts the agent bundle upload")
-       (should
-        (zerop
-         (call-process
-          "curl"
-          nil
-          t
-          nil
-          "--silent"
-          "--show-error"
-          "--fail-with-body"
-          "--max-time"
-          (number-to-string omnigent-integration--timeout)
-          "--form-string"
-          (concat "metadata=" metadata)
-          "--form"
-          "bundle=@agent.tar.gz;type=application/gzip"
-          (concat omnigent-server-url "/v1/sessions")))))
+      (let ((status
+             (call-process
+              "curl"
+              nil
+              t
+              nil
+              "--silent"
+              "--show-error"
+              "--fail-with-body"
+              "--max-time"
+              (number-to-string omnigent-integration--timeout)
+              "--form-string"
+              (concat "metadata=" metadata)
+              "--form"
+              "bundle=@agent.tar.gz;type=application/gzip"
+              (concat omnigent-server-url "/v1/sessions"))))
+        (ert-info
+         ((format "Agent bundle upload for %s: %s"
+                  title
+                  (buffer-string)))
+         (should (zerop status))))
       (goto-char (point-min))
       (let ((id
              (alist-get
