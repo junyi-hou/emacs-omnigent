@@ -13,12 +13,13 @@
   "Submit the matching candidate after the query triggers a search."
   (let ((minibuffer-setup-hook nil)
         (post-command-hook nil)
-        (minibuffer-completion-table nil))
+        results)
     (with-temp-buffer
-      (cl-letf (((symbol-function 'minibuffer-prompt)
-                 (lambda () "Find: "))
-                ((symbol-function 'delete-minibuffer-contents)
-                 #'erase-buffer))
+      (cl-letf (((symbol-function 'completing-read-default)
+                 (lambda (&rest _)
+                   (run-hooks 'minibuffer-setup-hook)
+                   (ert-fail
+                    "The picker waited for keyboard input"))))
         (omnigent-integration-search
          (lambda ()
            "Simulate a picker that refreshes on input."
@@ -26,14 +27,17 @@
            (add-hook 'post-command-hook
                      (lambda ()
                        (should (equal (buffer-string) "query"))
-                       (setq minibuffer-completion-table
-                             '("other" "result")))
+                       (setq results '("other" "result")))
                      nil t)
-           (run-hooks 'minibuffer-setup-hook)
-           (should (equal unread-command-events (list ?\r)))
+           (should
+            (equal
+             (completing-read
+              "Find: "
+              (lambda (str pred action)
+                (complete-with-action action results str pred)))
+             "result"))
            (should-not (y-or-n-p "Restore? ")))
-         "Find: " "query" "result" '(("Restore" . nil)))
-        (should (equal (buffer-string) "result"))))))
+         "Find: " "query" "result" '(("Restore" . nil)))))))
 
 (ert-deftest omnigent-integration-mock-reply-selects-tools ()
   "Match Codex, delegation, and tool-free worker requests separately."

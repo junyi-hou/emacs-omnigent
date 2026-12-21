@@ -49,31 +49,26 @@
                    (lambda ()
                      (omnigent-integration--message-position
                       "OMNIGENT_INTEGRATION_RESPONSE"))))
-                 (omnigent-integration-answering
-                  `(("^Workspace file: " .
-                     ,(lambda (_prompt table)
-                        (ert-info
-                         ("The picker offers the workspace note")
-                         (should
-                          (member path (all-completions "" table))))
-                        path)))
-                  (omnigent-integration-run-command
-                   #'omnigent-workspace-find-file)
-                  (setq file-buffer
-                        (ert-info
-                         ("The preview shows the original note")
-                         (omnigent-integration--wait
-                          (lambda ()
-                            (seq-find
-                             (lambda (b)
-                               (equal
-                                (buffer-local-value
-                                 'omnigent--workspace-file-source b)
-                                (list
-                                 omnigent-transport--generation
-                                 id
-                                 path)))
-                             (buffer-list)))))))
+                 (omnigent-integration-search
+                  #'omnigent-workspace-find-file
+                  "Workspace file: "
+                  ""
+                  (regexp-quote path))
+                 (setq file-buffer
+                       (ert-info
+                        ("The preview shows the original note")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (seq-find
+                            (lambda (b)
+                              (equal
+                               (buffer-local-value
+                                'omnigent--workspace-file-source b)
+                               (list
+                                omnigent-transport--generation
+                                id
+                                path)))
+                            (buffer-list))))))
                  (with-current-buffer file-buffer
                    (ert-info
                     ("The preview contains the original text")

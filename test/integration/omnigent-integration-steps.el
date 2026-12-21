@@ -201,44 +201,49 @@ Use this for commands that have no key binding in the current buffer."
     (command prompt query pattern &optional answers)
   "Run COMMAND, type QUERY at PROMPT and select a result matching PATTERN.
 Use ANSWERS for any subsequent confirmation prompts."
-  (let ((minibuffer-setup-hook
-         (remq
-          #'omnigent-integration-runner--reject-minibuffer
-          (copy-sequence minibuffer-setup-hook)))
-        (omnigent-integration--answers answers)
-        (unread-command-events nil)
-        selected)
-    (add-hook 'minibuffer-setup-hook
-              (lambda ()
-                (ert-info
-                 ((format "Search for %S at %S and select %S"
-                          query
-                          prompt
-                          pattern))
-                 (should-not selected)
-                 (should (equal (minibuffer-prompt) prompt))
-                 (insert query)
-                 (run-hooks 'post-command-hook)
-                 (setq selected
-                       (omnigent-integration--wait
-                        (lambda ()
-                          (seq-find
-                           (lambda
-                             (item)
-                             (string-match-p pattern item))
-                           (all-completions
-                            "" minibuffer-completion-table)))))
-                 (let ((inhibit-modification-hooks t))
-                   (delete-minibuffer-contents)
-                   (insert selected))
-                 (setq unread-command-events (list ?\r))))
-              100)
+  (let*
+      ((omnigent-integration--answers answers)
+       selected
+       (completing-read-function
+        (lambda (actual table &rest args)
+          (ert-info
+           ((format "Search for %S at %S and select %S"
+                    query
+                    prompt
+                    pattern))
+           (should (equal actual prompt))
+           (let ((minibuffer-setup-hook
+                  (remq
+                   #'omnigent-integration-runner--reject-minibuffer
+                   (copy-sequence minibuffer-setup-hook))))
+             ;; Capture the result after the picker's setup hooks have run.
+             ;; Returning it directly avoids waiting for keyboard input in CI.
+             (setq selected
+                   (catch 'omnigent-search-result
+                     (minibuffer-with-setup-hook
+                         (:append
+                          (lambda ()
+                            (insert query)
+                            (run-hooks 'post-command-hook)
+                            (throw
+                             'omnigent-search-result
+                             (omnigent-integration--wait
+                              (lambda ()
+                                (seq-find
+                                 (lambda
+                                   (item)
+                                   (string-match-p pattern item))
+                                 (all-completions "" table)))))))
+                       (apply #'completing-read-default
+                              actual
+                              table
+                              args)))))))))
     (cl-letf (((symbol-function 'y-or-n-p)
                #'omnigent-integration--answer))
-      (omnigent-integration-run-command command))
-    (ert-info
-     ((format "%s selects a result for %S" command query))
-     (should selected))))
+      (omnigent-integration-run-command command)
+      (ert-info
+       ((format "%s selects a result for %S" command query))
+       (omnigent-integration--wait (lambda () selected))))))
 
 (defun omnigent-integration-goto-session-row (id)
   "Move point to the session list row for ID and return the list buffer."
