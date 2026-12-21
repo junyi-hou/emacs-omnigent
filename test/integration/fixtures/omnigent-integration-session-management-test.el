@@ -390,4 +390,231 @@
                          created))))))))
          (omnigent-disconnect))))))
 
+(ert-deftest
+    omnigent-integration-session-management-fork-from-response
+    ()
+  "Fork through the first response and open the truncated conversation."
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (first-prompt "Fork fixture keep this turn")
+          (first-reply "This reply belongs in the fork.")
+          (second-prompt "Fork fixture leave this turn behind")
+          (second-reply "This reply stays in the source."))
+     (omnigent-integration-mock-reply
+      run
+      "Fork fixture"
+      `(((text . ,first-reply)) ((text . ,second-reply))))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((source
+                     (omnigent-integration--mock-session
+                      run "Fork journey"))
+                    (source-buffer
+                     (omnigent-integration--open-session-row source)))
+               (with-current-buffer source-buffer
+                 (dolist (turn
+                          (list
+                           (cons first-prompt first-reply)
+                           (cons second-prompt second-reply)))
+                   (goto-char (point-max))
+                   (insert (car turn))
+                   (omnigent-integration-press "C-c C-c")
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (and (omnigent-integration--message-position
+                            (cdr turn))
+                           (eq
+                            (omnigent-integration--session-row-face
+                             source)
+                            'omnigent-session-idle)))))
+                 (let* ((items
+                         (alist-get
+                          'data
+                          (omnigent-integration--get-json
+                           (format
+                            "/v1/sessions/%s/items?type=message"
+                            source))))
+                        (first-answer
+                         (seq-find
+                          (lambda (item)
+                            (and (equal
+                                  (alist-get 'role item) "assistant")
+                                 (string-search
+                                  first-reply (json-encode item))))
+                          items))
+                        (response-id
+                         (alist-get 'response_id first-answer)))
+                   (should (stringp response-id))
+                   (omnigent-integration-answering
+                    `((omnigent--create-menu "H" "RET")
+                      ("\\`Fork through response: " .
+                       ,(lambda (_prompt choices)
+                          (should (member response-id choices))
+                          response-id)))
+                    (omnigent-integration-press "C-c C-f" '(4))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (with-current-buffer (window-buffer
+                                             (selected-window))
+                         (and (derived-mode-p
+                               'omnigent-conversation-mode)
+                              (not
+                               (equal
+                                omnigent-conversation-session-id
+                                source)))))
+                     40))))
+               (let ((fork
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (with-current-buffer (window-buffer
+                                               (selected-window))
+                           (and
+                            (derived-mode-p
+                             'omnigent-conversation-mode)
+                            (not
+                             (equal
+                              omnigent-conversation-session-id
+                              source))
+                            (not buffer-read-only)
+                            (omnigent-integration--message-position
+                             first-reply)
+                            omnigent-conversation-session-id)))
+                       40)))
+                 (should
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--session-row fork))))
+                 (should (omnigent-integration--session-row source))
+                 (with-current-buffer (omnigent-sessions-buffer fork)
+                   (let ((prompt
+                          (omnigent-integration--message-position
+                           first-prompt))
+                         (reply
+                          (omnigent-integration--message-position
+                           first-reply)))
+                     (should (< prompt reply))
+                     (should
+                      (= 1
+                         (how-many (regexp-quote first-reply)
+                                   (point-min)
+                                   (point-max)))))
+                   (should-not
+                    (omnigent-integration--message-position
+                     second-prompt))
+                   (should-not
+                    (omnigent-integration--message-position
+                     second-reply)))
+                 (with-current-buffer source-buffer
+                   (should
+                    (omnigent-integration--message-position
+                     second-reply))))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-session-management-move-workspace ()
+  "Change the runner workspace and keep the same conversation and unsent draft."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t)
+         (destination
+          (expand-file-name "destination"
+                            (omnigent-integration-run-root run))))
+     (make-directory destination)
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Move workspace"))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (goto-char (point-max))
+                 (insert "Keep this draft")
+                 (omnigent-integration-answering
+                  `((omnigent--move-menu "w" "RET")
+                    ("\\`Workspace on " . ,destination)
+                    ("\\`\\(?:Move\\|Reconnect\\) to " . t))
+                  (omnigent-integration-press "C-c C-h")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (omnigent-conversation-ready-p)
+                      (file-equal-p
+                       (alist-get
+                        'workspace omnigent-conversation-header-data)
+                       destination)))))
+                 (should (equal id omnigent-conversation-session-id))
+                 (goto-char (point-max))
+                 (should (search-backward "Keep this draft" nil t)))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-session-management-parent-session ()
+  "Exclude archived parents and create a child on the selected runner."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect nil)
+         (omnigent--create-draft nil)
+         (omnigent--create-draft-agent-overrides nil))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Parent"))
+                    (parent
+                     (omnigent-integration--get-json
+                      (omnigent-transport--session-path id)))
+                    (archived-id
+                     (omnigent-integration--mock-session
+                      run "Archived"))
+                    (choice (format "Parent [%s]" id))
+                    (archived-choice
+                     (format "Archived [%s]" archived-id))
+                    (omnigent-session-default-agent
+                     (alist-get 'agent_id parent))
+                    (omnigent-session-default-host-type "managed")
+                    archive-status
+                    child
+                    (omnigent-sessions-open-hook
+                     (list (lambda (session) (setq child session)))))
+               (omnigent-transport-set-session-archived
+                archived-id
+                t
+                (lambda (status _) (setq archive-status status)))
+               (omnigent-integration--wait (lambda () archive-status))
+               (should (omnigent-transport-success-p archive-status))
+               (omnigent-integration-answering
+                `((omnigent--create-menu "p" "RET")
+                  ("\\`Parent session: " .
+                   ,(lambda (_prompt table)
+                      (let ((choices (all-completions "" table)))
+                        (should (member choice choices))
+                        (should-not (member archived-choice choices)))
+                      choice)))
+                (omnigent-integration-run-command
+                 #'omnigent-sessions-create '(4))
+                (omnigent-integration--wait (lambda () child)))
+               (should
+                (equal (alist-get 'parent_session_id child) id))
+               (should (stringp (alist-get 'runner_id parent)))
+               (should
+                (equal
+                 (alist-get 'runner_id child)
+                 (alist-get 'runner_id parent)))))
+         (omnigent-disconnect))))))
+
 ;;; omnigent-integration-session-management-test.el ends here
