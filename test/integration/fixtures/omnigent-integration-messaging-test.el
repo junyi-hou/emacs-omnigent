@@ -1984,7 +1984,8 @@ Reopen the chat from the session list and ask through the Lisp API."
 Journeys, in order:
 1. Ask the agent, select text in its reply, and quote it in the composer.
 2. Fail to quote text that is not from an agent reply.
-3. Collect two quotes in the edit buffer and put them in the composer.
+3. Check focus and point after each quote in the Markdown editor, then
+   put both quotes in the composer.
 4. Collect a quote in the edit buffer and discard it.
 5. Collect a quote in the edit buffer and put it in a new side chat."
   (omnigent-integration-with-run
@@ -2050,15 +2051,19 @@ Journeys, in order:
                   (omnigent-integration-run-command
                    #'omnigent-conversation-quote-response '(4))
                   (let ((edit (omnigent-integration--quote-edit-buffer)))
-                    (with-current-buffer buffer
-                      (omnigent-integration--select-text second)
-                      (omnigent-integration-run-command
-                       #'omnigent-conversation-quote-response))
+                    (should (derived-mode-p 'markdown-mode))
+                    (should (= (point) (point-max)))
+                    (goto-char (point-min))
+                    (pop-to-buffer buffer)
+                    (omnigent-integration--select-text second)
+                    (omnigent-integration-run-command
+                     #'omnigent-conversation-quote-response)
+                    (should (eq (window-buffer) edit))
+                    (should (= (point) (point-max)))
                     (with-current-buffer edit
                       (should
                        (equal (buffer-string)
                               (concat "> " first "\n\n> " second)))
-                      (goto-char (point-max))
                       (insert "\nPlease fix both.")
                       (omnigent-integration-press "C-c C-c"))
                     (should-not (buffer-live-p edit)))

@@ -172,8 +172,8 @@ argument to `omnigent-conversation-send' uses the other mode."
 
 (defcustom omnigent-quote-edit-mode-map
   (let ((map (make-sparse-keymap)))
-    (require 'text-mode)
-    (set-keymap-parent map text-mode-map)
+    (require 'markdown-mode)
+    (set-keymap-parent map markdown-mode-map)
     (define-key map (kbd "C-c C-c") #'omnigent-quote-edit-commit)
     (define-key map (kbd "C-c C-s") #'omnigent-quote-edit-side-chat)
     (define-key map (kbd "C-c C-k") #'omnigent-quote-edit-discard)
