@@ -26,17 +26,19 @@
 
 (defun omnigent-integration--session-fields (id fields)
   "Wait for the client action to finish and session ID to have FIELDS."
-  (omnigent-integration--wait
-   (lambda ()
-     (unless omnigent-session--action-pending
-       (let ((session
-              (omnigent-integration--get-json
-               (omnigent-transport--session-path id))))
-         (and (seq-every-p
-               (lambda (field)
-                 (equal (alist-get (car field) session) (cdr field)))
-               fields)
-              session))))))
+  (ert-info
+   ((format "Session %s stores the expected fields %S" id fields))
+   (omnigent-integration--wait
+    (lambda ()
+      (unless omnigent-session--action-pending
+        (let ((session
+               (omnigent-integration--get-json
+                (omnigent-transport--session-path id))))
+          (and (seq-every-p
+                (lambda (field)
+                  (equal (alist-get (car field) session) (cdr field)))
+                fields)
+               session)))))))
 
 (defun omnigent-integration--restore-archive (id query)
   "Find ID by message QUERY, restore it, and return to the session tree."
@@ -47,20 +49,26 @@
        (setq match
              (seq-find
               (lambda (row) (equal id (alist-get 'id row))) rows))))
-    (omnigent-integration--wait (lambda () match))
+    (ert-info
+     ("Message search finds the archived session")
+     (omnigent-integration--wait (lambda () match)))
     (cl-letf (((symbol-function 'omnigent--read-archived-session)
                (lambda () match))
               ((symbol-function 'y-or-n-p) #'always))
       (omnigent-session-search-archived))
-    (omnigent-integration--wait
-     (lambda ()
-       (when-let* ((buffer (omnigent-sessions-buffer id)))
-         (and (get-buffer-window buffer)
-              (with-current-buffer buffer
-                (omnigent-conversation-ready-p))))))
+    (ert-info
+     ("Restoring the session opens a ready conversation")
+     (omnigent-integration--wait
+      (lambda ()
+        (when-let* ((buffer (omnigent-sessions-buffer id)))
+          (and (get-buffer-window buffer)
+               (with-current-buffer buffer
+                 (omnigent-conversation-ready-p)))))))
     (select-window (get-buffer-window "*omnigent-sessions*"))
-    (omnigent-integration--wait
-     (lambda () (omnigent-integration--session-row id)))))
+    (ert-info
+     ("The restored session returns to the session tree")
+     (omnigent-integration--wait
+      (lambda () (omnigent-integration--session-row id))))))
 
 
 (defun omnigent-integration--management-get-status (path)
@@ -69,7 +77,9 @@
     (omnigent-transport-request
      "GET" path
      (lambda (status _body) (setq result status)))
-    (omnigent-integration--wait (lambda () result))))
+    (ert-info
+     ("The server returns the resource status")
+     (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
   "Create, organize, archive, restore, and delete sessions and projects."
@@ -104,19 +114,23 @@
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
-             (with-current-buffer (omnigent-integration--wait
-                                   (lambda ()
-                                     (and (get-buffer-window
-                                           "*omnigent-sessions*")
-                                          (get-buffer
-                                           "*omnigent-sessions*"))))
+             (with-current-buffer
+                 (ert-info
+                  ("Connecting opens the session list")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (get-buffer-window "*omnigent-sessions*")
+                          (get-buffer "*omnigent-sessions*")))))
                (omnigent-integration-answering
-                   `(("\\`New project name: " . ,project))
-                 (omnigent-integration-press "C" '(4)))
+                `(("\\`New project name: " . ,project))
+                (omnigent-integration-press "C" '(4)))
                (goto-char
-                (omnigent-integration--wait
-                 (lambda ()
-                   (omnigent-integration--project-heading project))))
+                (ert-info
+                 ("The new project appears in the session list")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (omnigent-integration--project-heading
+                     project)))))
                (let* ((project-id
                        (get-text-property
                         (point) 'omnigent-session-project))
@@ -131,18 +145,23 @@
                         id `((project_id . ,project-id))))
                       (workspace (alist-get 'workspace session))
                       (path (omnigent-transport--session-path id)))
-                 (omnigent-integration--wait
-                  (lambda () (omnigent-integration--session-row id)))
+                 (ert-info
+                  ("The new session appears under its project")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--session-row id))))
                  (goto-char
                   (omnigent-integration--project-heading project))
                  (omnigent-integration-answering
-                     `((:menu . "Rename")
-                       ("\\`Project name: " . ,renamed-project))
-                   (omnigent-integration-press "x"))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-integration--project-heading
-                     renamed-project)))
+                  `((:menu . "Rename")
+                    ("\\`Project name: " . ,renamed-project))
+                  (omnigent-integration-press "x"))
+                 (ert-info
+                  ("Renaming the project updates its heading")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--project-heading
+                      renamed-project))))
                  ;; Simulate another client. Only WebSocket or the timer
                  ;; can tell the session list about these writes.
                  (dolist (name
@@ -153,37 +172,52 @@
                       (lambda (code _body)
                         (setq status code))
                       `(("name" . ,name)))
-                     (should
-                      (= 200
-                         (omnigent-integration--wait
-                          (lambda () status))))
-                     (should
-                      (omnigent-integration--wait
-                       (lambda ()
-                         (omnigent-integration--project-heading name))
-                       5))))
+                     (ert-info
+                      ((format
+                        "The server accepts the external rename and the list shows %s"
+                        name))
+                      (should
+                       (= 200
+                          (omnigent-integration--wait
+                           (lambda () status))))
+                      (should
+                       (omnigent-integration--wait
+                        (lambda ()
+                          (omnigent-integration--project-heading
+                           name))
+                        5)))))
                  (let (selected)
                    (omnigent-integration-answering
-                       `(("\\`Find project: " .
-                          ,(lambda (_prompt choices)
-                             (should (assoc renamed-project choices))
-                             (setq selected renamed-project))))
-                     (omnigent-integration-press "/")
+                    `(("\\`Find project: " .
+                       ,(lambda (_prompt choices)
+                          (ert-info
+                           ("The project picker offers the renamed project")
+                           (should (assoc renamed-project choices)))
+                          (setq selected renamed-project))))
+                    (omnigent-integration-press "/")
+                    (ert-info
+                     ("Selecting the project moves point to its heading")
                      (omnigent-integration--wait
                       (lambda ()
                         (and selected
                              (equal
                               (point)
                               (omnigent-integration--project-heading
-                               renamed-project)))))))
+                               renamed-project))))))))
                  (omnigent-integration-press "TAB")
-                 (should-not (omnigent-integration--session-row id))
+                 (ert-info
+                  ("The collapsed project hides its session")
+                  (should-not (omnigent-integration--session-row id)))
                  (omnigent-integration-press "TAB")
-                 (should (omnigent-integration--session-row id))
+                 (ert-info
+                  ("Expanding the project reveals its session")
+                  (should (omnigent-integration--session-row id)))
                  (omnigent-integration-press "-" 1000)
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (not (omnigent-integration--session-row id))))
+                 (ert-info
+                  ("Collapsing the project hides its session again")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not (omnigent-integration--session-row id)))))
                  (omnigent-integration-press "+" 1)
                  (ert-info
                   ((format "Selecting session %s in %s"
@@ -196,28 +230,32 @@
                       (omnigent-integration--session-row id)))))
                  (omnigent-integration-press "+" 20)
                  (omnigent-integration-answering
-                     `((:menu . "Rename")
-                       ("\\`Session title: " . ,renamed-title))
-                   (omnigent-integration-press "x"))
+                  `((:menu . "Rename")
+                    ("\\`Session title: " . ,renamed-title))
+                  (omnigent-integration-press "x"))
                  (omnigent-integration--session-fields
                   id `((title . ,renamed-title)))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and
-                     (equal
-                      (point) (omnigent-integration--session-row id))
-                     (looking-at-p
-                      (concat " *" (regexp-quote renamed-title))))))
+                 (ert-info
+                  ("Renaming the session keeps point on its updated row")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (equal
+                       (point) (omnigent-integration--session-row id))
+                      (looking-at-p
+                       (concat " *" (regexp-quote renamed-title)))))))
                  (omnigent-integration-answering
-                     '((:menu . "Move to project")
-                       ("\\`Move session to: " .
-                        (lambda (_prompt choices)
-                          (should (assoc "[Unassigned]" choices))
-                          "[Unassigned]")))
-                   (omnigent-integration-press "x")
-                   (omnigent-integration--session-fields
-                    id
-                    `((project_id . :null) (workspace . ,workspace))))
+                  '((:menu . "Move to project")
+                    ("\\`Move session to: " .
+                     (lambda (_prompt choices)
+                       (ert-info
+                        ("The move menu offers to remove the project assignment")
+                        (should (assoc "[Unassigned]" choices)))
+                       "[Unassigned]")))
+                  (omnigent-integration-press "x")
+                  (omnigent-integration--session-fields
+                   id
+                   `((project_id . :null) (workspace . ,workspace))))
                  (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id `((project_id . ,project-id)))
@@ -234,14 +272,16 @@
                       ()
                       (omnigent-integration--session-row id)))))
                  (omnigent-integration-answering
-                     `((:menu . "Move to project")
-                       ("\\`Move session to: " .
-                        ,(lambda (_prompt choices)
-                           (should (assoc renamed-project choices))
-                           renamed-project)))
-                   (omnigent-integration-press "x")
-                   (omnigent-integration--session-fields
-                    id `((project_id . ,project-id))))
+                  `((:menu . "Move to project")
+                    ("\\`Move session to: " .
+                     ,(lambda (_prompt choices)
+                        (ert-info
+                         ("The move menu offers the renamed project")
+                         (should (assoc renamed-project choices)))
+                        renamed-project)))
+                  (omnigent-integration-press "x")
+                  (omnigent-integration--session-fields
+                   id `((project_id . ,project-id))))
                  (ert-info
                   ((format "Selecting session %s in %s"
                            id
@@ -252,13 +292,16 @@
                       ()
                       (omnigent-integration--session-row id)))))
                  (omnigent-integration-answering
-                     '((:menu . "Archive") ("Archive session .*\\? \\'" . t))
-                   (omnigent-integration-press "x"))
+                  '((:menu . "Archive")
+                    ("Archive session .*\\? \\'" . t))
+                  (omnigent-integration-press "x"))
                  (omnigent-integration--session-fields
                   id '((archived . t)))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (not (omnigent-integration--session-row id))))
+                 (ert-info
+                  ("Archiving removes the session from the tree")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not (omnigent-integration--session-row id)))))
                  (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
@@ -268,31 +311,38 @@
                  (omnigent-integration-press "u")
                  (omnigent-integration--session-fields
                   id '((archived . :false)))
-                 (omnigent-integration--wait
-                  (lambda () (omnigent-integration--session-row id)))
+                 (ert-info
+                  ("Undo restores the session row after redo")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--session-row id))))
                  (let ((conversation
                         (omnigent-integration--open-session-row id)))
                    (with-current-buffer conversation
                      (goto-char (point-max))
                      (insert prompt)
                      (omnigent-integration-press "C-c C-c")
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (and
-                         (equal omnigent-conversation--status "idle")
-                         (omnigent-integration--message-position
-                          reply))))
+                     (ert-info
+                      ("The restored session receives a reply and becomes idle")
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (and
+                          (equal omnigent-conversation--status "idle")
+                          (omnigent-integration--message-position
+                           reply)))))
                      (omnigent-integration-press "C-c C-t"))
                    (omnigent-integration--session-fields
                     id `((title . ,generated-title)))
                    (with-current-buffer conversation
                      (omnigent-integration-answering
-                         '(("Archive session .*\\? \\'" . t))
-                       (omnigent-integration-press "C-c C-a")))
+                      '(("Archive session .*\\? \\'" . t))
+                      (omnigent-integration-press "C-c C-a")))
                    (omnigent-integration--session-fields
                     id '((archived . t)))
-                   (omnigent-integration--wait
-                    (lambda () (not (buffer-live-p conversation)))))
+                   (ert-info
+                    ("Archiving closes the conversation buffer")
+                    (omnigent-integration--wait
+                     (lambda () (not (buffer-live-p conversation))))))
                  (select-window
                   (get-buffer-window "*omnigent-sessions*"))
                  (omnigent-integration--restore-archive id prompt)
@@ -302,14 +352,16 @@
                   (omnigent-integration--project-heading
                    renamed-project))
                  (omnigent-integration-answering
-                     '((:menu . "Delete")
-                       ("\\`Archive and unassign all sessions" . t))
-                   (omnigent-integration-press "x"))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (not
-                     (omnigent-integration--project-heading
-                      renamed-project))))
+                  '((:menu . "Delete")
+                    ("\\`Archive and unassign all sessions" . t))
+                  (omnigent-integration-press "x"))
+                 (ert-info
+                  ("Deleting the project removes its heading")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not
+                      (omnigent-integration--project-heading
+                       renamed-project)))))
                  (omnigent-integration--session-fields
                   id '((archived . t) (project_id . :null)))
                  (omnigent-integration--restore-archive id prompt)
@@ -323,20 +375,26 @@
                       ()
                       (omnigent-integration--session-row id)))))
                  (omnigent-integration-answering
-                     '((:menu . "Delete")
-                       ("Permanently delete session .*\\? \\'" . t))
-                   (omnigent-integration-press "x"))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (not (omnigent-integration--session-row id))))
-                 (should
-                  (= 404
-                     (omnigent-integration--management-get-status
-                      path)))
-                 (should
-                  (= 404
-                     (omnigent-integration--management-get-status
-                      (concat "/v1/projects/" project-id))))
+                  '((:menu . "Delete")
+                    ("Permanently delete session .*\\? \\'" . t))
+                  (omnigent-integration-press "x"))
+                 (ert-info
+                  ("The deleted session disappears from the list")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (not (omnigent-integration--session-row id)))))
+                 (ert-info
+                  ("The server no longer finds the deleted session")
+                  (should
+                   (= 404
+                      (omnigent-integration--management-get-status
+                       path))))
+                 (ert-info
+                  ("The server no longer finds the deleted project")
+                  (should
+                   (= 404
+                      (omnigent-integration--management-get-status
+                       (concat "/v1/projects/" project-id)))))
                  ;; Create from a file and delete from its conversation.
                  (let* ((file
                          (expand-file-name "management.txt"
@@ -368,8 +426,10 @@
                                (setq created (alist-get 'id row))))))
                        (omnigent-integration-run-command
                         #'omnigent-sessions-create-from-file)
-                       (omnigent-integration--wait
-                        (lambda () created))))
+                       (ert-info
+                        ("Creating a session from a file opens the new session")
+                        (omnigent-integration--wait
+                         (lambda () created)))))
                    (omnigent-integration--session-fields
                     created
                     `((workspace . ,workspace) (project_id . :null)))
@@ -377,17 +437,19 @@
                        (omnigent-integration--open-session-row
                         created)
                      (omnigent-integration-answering
-                         '(("Permanently delete session .*\\? \\'" . t))
-                       (omnigent-integration-press "C-c C-d")))
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (not
-                       (omnigent-integration--session-row created))))
-                   (should
-                    (= 404
-                       (omnigent-integration--management-get-status
-                        (omnigent-transport--session-path
-                         created))))))))
+                      '(("Permanently delete session .*\\? \\'" . t))
+                      (omnigent-integration-press "C-c C-d")))
+                   (ert-info
+                    ("Permanent deletion removes the file session from the list and server")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (not
+                        (omnigent-integration--session-row created))))
+                    (should
+                     (= 404
+                        (omnigent-integration--management-get-status
+                         (omnigent-transport--session-path
+                          created)))))))))
          (omnigent-disconnect))))))
 
 (ert-deftest
@@ -425,14 +487,17 @@
                    (goto-char (point-max))
                    (insert (car turn))
                    (omnigent-integration-press "C-c C-c")
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (and (omnigent-integration--message-position
-                            (cdr turn))
-                           (eq
-                            (omnigent-integration--session-row-face
-                             source)
-                            'omnigent-session-idle)))))
+                   (ert-info
+                    ((format "The source turn finishes with reply %S"
+                             (cdr turn)))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and (omnigent-integration--message-position
+                             (cdr turn))
+                            (eq
+                             (omnigent-integration--session-row-face
+                              source)
+                             'omnigent-session-idle))))))
                  (let* ((items
                          (alist-get
                           'data
@@ -450,26 +515,35 @@
                           items))
                         (response-id
                          (alist-get 'response_id first-answer)))
-                   (should (stringp response-id))
+                   (ert-info
+                    ("The first response has an ID for the fork")
+                    (should (stringp response-id)))
                    (omnigent-integration-answering
                     `((omnigent--create-menu "H" "RET")
                       ("\\`Fork through response: " .
                        ,(lambda (_prompt choices)
-                          (should (member response-id choices))
+                          (ert-info
+                           ("The fork picker offers the selected response")
+                           (should (member response-id choices)))
                           response-id)))
                     (omnigent-integration-press "C-c C-f" '(4))
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (with-current-buffer (window-buffer
-                                             (selected-window))
-                         (and (derived-mode-p
-                               'omnigent-conversation-mode)
-                              (not
-                               (equal
-                                omnigent-conversation-session-id
-                                source)))))
-                     40))))
-               (let ((fork
+                    (ert-info
+                     ("Forking opens a different conversation")
+                     (omnigent-integration--wait
+                      (lambda ()
+                        (with-current-buffer (window-buffer
+                                              (selected-window))
+                          (and (derived-mode-p
+                                'omnigent-conversation-mode)
+                               (not
+                                (equal
+                                 omnigent-conversation-session-id
+                                 source)))))
+                      40)))))
+               (let
+                   ((fork
+                     (ert-info
+                      ("The fork becomes ready in the selected window")
                       (omnigent-integration--wait
                        (lambda ()
                          (with-current-buffer (window-buffer
@@ -485,12 +559,17 @@
                             (omnigent-integration--message-position
                              first-reply)
                             omnigent-conversation-session-id)))
-                       40)))
-                 (should
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (omnigent-integration--session-row fork))))
-                 (should (omnigent-integration--session-row source))
+                       40))))
+                 (ert-info
+                  ("The fork appears in the session list")
+                  (should
+                   (omnigent-integration--wait
+                    (lambda
+                      ()
+                      (omnigent-integration--session-row fork)))))
+                 (ert-info
+                  ("The original session stays in the list")
+                  (should (omnigent-integration--session-row source)))
                  (with-current-buffer (omnigent-sessions-buffer fork)
                    (let ((prompt
                           (omnigent-integration--message-position
@@ -498,22 +577,28 @@
                          (reply
                           (omnigent-integration--message-position
                            first-reply)))
-                     (should (< prompt reply))
-                     (should
-                      (= 1
-                         (how-many (regexp-quote first-reply)
-                                   (point-min)
-                                   (point-max)))))
-                   (should-not
-                    (omnigent-integration--message-position
-                     second-prompt))
-                   (should-not
-                    (omnigent-integration--message-position
-                     second-reply)))
+                     (ert-info
+                      ("The fork shows the first prompt before its single reply")
+                      (should (< prompt reply))
+                      (should
+                       (= 1
+                          (how-many (regexp-quote first-reply)
+                                    (point-min)
+                                    (point-max))))))
+                   (ert-info
+                    ("The fork excludes the later turn")
+                    (should-not
+                     (omnigent-integration--message-position
+                      second-prompt))
+                    (should-not
+                     (omnigent-integration--message-position
+                      second-reply))))
                  (with-current-buffer source-buffer
-                   (should
-                    (omnigent-integration--message-position
-                     second-reply))))))
+                   (ert-info
+                    ("The original conversation still includes the second reply")
+                    (should
+                     (omnigent-integration--message-position
+                      second-reply)))))))
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-session-management-move-workspace ()
@@ -545,17 +630,25 @@
                     ("\\`Workspace on " . ,destination)
                     ("\\`\\(?:Move\\|Reconnect\\) to " . t))
                   (omnigent-integration-press "C-c C-h")
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (and
-                      (omnigent-conversation-ready-p)
-                      (file-equal-p
-                       (alist-get
-                        'workspace omnigent-conversation-header-data)
-                       destination)))))
-                 (should (equal id omnigent-conversation-session-id))
+                  (ert-info
+                   ("The moved conversation is ready in the destination workspace")
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (and
+                       (omnigent-conversation-ready-p)
+                       (file-equal-p
+                        (alist-get
+                         'workspace omnigent-conversation-header-data)
+                        destination))))))
+                 (ert-info
+                  ("Moving preserves the session ID")
+                  (should
+                   (equal id omnigent-conversation-session-id)))
                  (goto-char (point-max))
-                 (should (search-backward "Keep this draft" nil t)))))
+                 (ert-info
+                  ("The moved conversation retains the unsent draft")
+                  (should
+                   (search-backward "Keep this draft" nil t))))))
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-session-management-parent-session ()
@@ -595,26 +688,37 @@
                 archived-id
                 t
                 (lambda (status _) (setq archive-status status)))
-               (omnigent-integration--wait (lambda () archive-status))
-               (should (omnigent-transport-success-p archive-status))
+               (ert-info
+                ("The server archives the session to exclude from parent selection")
+                (omnigent-integration--wait
+                 (lambda () archive-status))
+                (should
+                 (omnigent-transport-success-p archive-status)))
                (omnigent-integration-answering
                 `((omnigent--create-menu "p" "RET")
                   ("\\`Parent session: " .
                    ,(lambda (_prompt table)
                       (let ((choices (all-completions "" table)))
-                        (should (member choice choices))
-                        (should-not (member archived-choice choices)))
+                        (ert-info
+                         ("The parent picker offers the active session and omits the archived one")
+                         (should (member choice choices))
+                         (should-not
+                          (member archived-choice choices))))
                       choice)))
                 (omnigent-integration-run-command
                  #'omnigent-sessions-create '(4))
-                (omnigent-integration--wait (lambda () child)))
-               (should
-                (equal (alist-get 'parent_session_id child) id))
-               (should (stringp (alist-get 'runner_id parent)))
-               (should
-                (equal
-                 (alist-get 'runner_id child)
-                 (alist-get 'runner_id parent)))))
+                (ert-info
+                 ("The new child session opens")
+                 (omnigent-integration--wait (lambda () child))))
+               (ert-info
+                ("The child references the selected parent and shares its runner")
+                (should
+                 (equal (alist-get 'parent_session_id child) id))
+                (should (stringp (alist-get 'runner_id parent)))
+                (should
+                 (equal
+                  (alist-get 'runner_id child)
+                  (alist-get 'runner_id parent))))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-session-management-test.el ends here

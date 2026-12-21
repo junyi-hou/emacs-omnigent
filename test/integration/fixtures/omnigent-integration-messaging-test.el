@@ -13,11 +13,15 @@
   (let ((previous (point-min)))
     (dolist (text texts)
       (let ((position (omnigent-integration--message-position text)))
-        (should position)
-        (should (<= previous position))
-        (should
-         (= (how-many (regexp-quote text) (point-min) (point-max)) 1))
-        (should (get-text-property position 'read-only))
+        (ert-info
+         ((format
+           "The transcript shows %S once, in order and read-only"
+           text))
+         (should position) (should (<= previous position))
+         (should
+          (= (how-many (regexp-quote text) (point-min) (point-max))
+             1))
+         (should (get-text-property position 'read-only)))
         (setq previous (+ position (length text)))))))
 
 (defun omnigent-integration--check-messaging-history (history)
@@ -33,7 +37,9 @@
            (omnigent-integration--message-position queue-reply))
           (final-position
            (omnigent-integration--message-position final-reply)))
-      (should final-position)
+      (ert-info
+       ("The transcript includes the final reply")
+       (should final-position))
       (omnigent-integration--check-message-history
        (append
         (list prompt first-reply follow-up)
@@ -56,10 +62,12 @@
                  ,final-reply)
                history))
     (goto-char (point-max))
-    (should (equal (buffer-substring (- (point) 2) (point)) "> "))
-    (should-error
-     (delete-region (- (point) 2) (- (point) 1))
-     :type 'text-read-only)
+    (ert-info
+     ("The composer prompt is visible and protected from deletion")
+     (should (equal (buffer-substring (- (point) 2) (point)) "> "))
+     (should-error
+      (delete-region (- (point) 2) (- (point) 1))
+      :type 'text-read-only))
     (insert "Messaging fixture first prompt")
     (funcall #'newline nil 1)
     (insert "  Keep this indentation: ≥ →")
@@ -70,21 +78,27 @@
       (lambda ()
         (omnigent-integration--message-position
          "**Streaming reply**"))))
-    (should-not (omnigent-integration--message-position first-reply))
-    (should
-     (omnigent-integration--message-position
-      "codex-native-ui:\n**Streaming reply**"))
+    (ert-info
+     ("The agent label appears before the full reply arrives")
+     (should-not (omnigent-integration--message-position first-reply))
+     (should
+      (omnigent-integration--message-position
+       "codex-native-ui:\n**Streaming reply**")))
     (font-lock-ensure)
-    (should-not
-     (get-text-property
-      (+
-       2
-       (omnigent-integration--message-position "**Streaming reply**"))
-      'font-lock-face))
-    (should
-     (omnigent-integration--message-position
-      (concat "You:\n" prompt)))
-    (should (string-suffix-p "> " (buffer-string)))
+    (ert-info
+     ("The partial reply still shows raw Markdown")
+     (should-not
+      (get-text-property
+       (+ 2
+          (omnigent-integration--message-position
+           "**Streaming reply**"))
+       'font-lock-face)))
+    (ert-info
+     ("Sending adds the user message and clears the composer")
+     (should
+      (omnigent-integration--message-position
+       (concat "You:\n" prompt)))
+     (should (string-suffix-p "> " (buffer-string))))
     (ert-info
      ("Wait for the running session row and conversation spinner")
      (omnigent-integration--wait
@@ -97,12 +111,17 @@
     (goto-char (point-max))
     (insert follow-up)
     (backward-char 2)
-    (omnigent-integration--wait
-     (lambda ()
-       (omnigent-integration--message-position
-        "**Streaming reply** gives Emacs time")))
-    (should (string-suffix-p (concat "> " follow-up) (buffer-string)))
-    (should (= (- (point-max) (point)) 2))
+    (ert-info
+     ("The first reply continues to stream while the user types")
+     (omnigent-integration--wait
+      (lambda ()
+        (omnigent-integration--message-position
+         "**Streaming reply** gives Emacs time"))))
+    (ert-info
+     ("The draft and cursor offset survive a streaming update")
+     (should
+      (string-suffix-p (concat "> " follow-up) (buffer-string)))
+     (should (= (- (point-max) (point)) 2)))
     (let* ((window (selected-window))
            (reading (omnigent-integration--message-position prompt))
            (anchor
@@ -114,14 +133,18 @@
       ;; would last until `delete-process' redisplays during C-c C-r.
       ;; That redisplay would move point from the draft into view.
       (set-window-start window reading t)
-      (omnigent-integration--wait
-       (lambda ()
-         (omnigent-integration--message-position
-          "show an update while")))
-      (should (= (point) reading))
-      (should (= (window-start window) reading))
-      (should (region-active-p))
-      (should (= (mark) anchor))
+      (ert-info
+       ("More text arrives while the user has a selection")
+       (omnigent-integration--wait
+        (lambda ()
+          (omnigent-integration--message-position
+           "show an update while"))))
+      (ert-info
+       ("Streaming preserves the selection and window position")
+       (should (= (point) reading))
+       (should (= (window-start window) reading))
+       (should (region-active-p))
+       (should (= (mark) anchor)))
       (deactivate-mark))
     (ert-info
      ("Wait for the first completed reply and spinner to clear")
@@ -141,13 +164,15 @@
            (+ 2
               (omnigent-integration--message-position
                "**Streaming reply**"))))
-      (should
-       (memq
-        'markdown-bold-face
-        (append
-         (ensure-list (get-text-property bold-word 'face))
-         (ensure-list
-          (get-text-property bold-word 'font-lock-face))))))
+      (ert-info
+       ("The completed reply renders bold Markdown")
+       (should
+        (memq
+         'markdown-bold-face
+         (append
+          (ensure-list (get-text-property bold-word 'face))
+          (ensure-list
+           (get-text-property bold-word 'font-lock-face)))))))
     (goto-char (point-max))
     (omnigent-integration-press "C-c C-c")
     (ert-info
@@ -212,14 +237,17 @@
               (omnigent-integration--session-row-face id)
               'omnigent-session-idle)
              (not (omnigent-integration--session-row-spinner id))))))
-    (should-not
-     (omnigent-integration--message-position "[steering] >"))
+    (ert-info
+     ("The completed transcript removes the steering marker")
+     (should-not
+      (omnigent-integration--message-position "[steering] >")))
     (omnigent-integration--check-messaging-history history)
-    (should
-     (= (how-many "before the last part of this reply arrives"
-                  (point-min)
-                  (point-max))
-        1))))
+    (ert-info
+     ("The transcript contains the last part of the reply only once")
+     (should
+      (= (how-many "before the last part of this reply arrives"
+                   (point-min) (point-max))
+         1)))))
 
 (defun omnigent-integration--post-assistant-image (id)
   "Post a completed assistant message with an image to session ID.
@@ -255,32 +283,42 @@ may change the text between them."
   (let* ((before "Before the screenshot.")
          (after "After the screenshot.")
          (image
-          (condition-case err
-              (omnigent-integration--wait
-               (lambda ()
-                 (redisplay t)
-                 (when-let* ((start
-                              (omnigent-integration--message-position
-                               before))
-                             (end
-                              (omnigent-integration--message-position
-                               after)))
-                   (seq-find
-                    (lambda (position)
-                      (eq (car-safe (get-text-property position 'display))
-                          'image))
-                    (number-sequence start end)))))
-            (ert-test-failed
-             (message "Transcript end: %S"
-                      (buffer-substring-no-properties
-                       (max (point-min) (- (point-max) 600))
-                       (point-max)))
-             (signal (car err) (cdr err))))))
-    (should (= (how-many (regexp-quote before) (point-min) (point-max)) 1))
-    (should (get-text-property image 'read-only))
+          (ert-info
+           ("The reply renders an image between its surrounding text")
+           (condition-case err
+               (omnigent-integration--wait
+                (lambda ()
+                  (redisplay t)
+                  (when-let* ((start
+                               (omnigent-integration--message-position
+                                before))
+                              (end
+                               (omnigent-integration--message-position
+                                after)))
+                    (seq-find
+                     (lambda (position)
+                       (eq
+                        (car-safe
+                         (get-text-property position 'display))
+                        'image))
+                     (number-sequence start end)))))
+             (ert-test-failed
+              (message "Transcript end: %S"
+                       (buffer-substring-no-properties
+                        (max (point-min)
+                             (- (point-max) 600))
+                        (point-max)))
+              (signal (car err) (cdr err)))))))
+    (ert-info
+     ("The text appears once and the inline image is protected")
+     (should
+      (= (how-many (regexp-quote before) (point-min) (point-max)) 1))
+     (should (get-text-property image 'read-only)))
     (let ((display (get-text-property image 'display)))
-      (should (eq (image-property display :type) 'png))
-      (should (> (car (image-size display t)) 0)))))
+      (ert-info
+       ("The inline PNG renders at a positive width")
+       (should (eq (image-property display :type) 'png))
+       (should (> (car (image-size display t)) 0))))))
 
 (defconst omnigent-integration--workspace-image-png
   (base64-decode-string
@@ -300,36 +338,45 @@ frame shows it."
     (id buffer host)
   "Check disconnect with an active conversation BUFFER and remote HOST.
 Use a pending REST request for session ID to check callback invalidation."
-  (let* ((stream
-          (buffer-local-value 'omnigent-conversation--stream buffer))
-         (sse (omnigent-stream-process stream))
-         (ws
-          (omnigent-integration--wait
-           (lambda ()
-             (when (omnigent-session-updates-connected
-                    omnigent-sessions-updates)
-               (omnigent-session-updates-websocket
-                omnigent-sessions-updates)))))
-         callback-called)
-    (should (process-live-p sse))
-    (should (websocket-openp ws))
-    (should (process-live-p host))
+  (let*
+      ((stream
+        (buffer-local-value 'omnigent-conversation--stream buffer))
+       (sse (omnigent-stream-process stream))
+       (ws
+        (ert-info
+         ("The session updates socket is connected before disconnect")
+         (omnigent-integration--wait
+          (lambda ()
+            (when (omnigent-session-updates-connected
+                   omnigent-sessions-updates)
+              (omnigent-session-updates-websocket
+               omnigent-sessions-updates))))))
+       callback-called)
+    (ert-info
+     ("The stream, updates socket and host are live before disconnect")
+     (should (process-live-p sse))
+     (should (websocket-openp ws))
+     (should (process-live-p host)))
     (let ((request
            (omnigent-transport-get-session
             id (lambda (_status _body) (setq callback-called t)))))
       (unwind-protect
           (progn
-            (should (buffer-live-p request))
-            (should-not callback-called)
+            (ert-info
+             ("The request is still pending before disconnect")
+             (should (buffer-live-p request))
+             (should-not callback-called))
             (omnigent-disconnect)
-            (omnigent-integration--wait
-             (lambda ()
-               (and (not (buffer-live-p request))
-                    (not (websocket-openp ws))
-                    (not (process-live-p host)))))
-            (should-not callback-called)
-            (should-not (process-live-p sse))
-            (should-not (buffer-live-p buffer)))
+            (ert-info
+             ("Disconnect closes the conversation and transports without calling back")
+             (omnigent-integration--wait
+              (lambda ()
+                (and (not (buffer-live-p request))
+                     (not (websocket-openp ws))
+                     (not (process-live-p host)))))
+             (should-not callback-called)
+             (should-not (process-live-p sse))
+             (should-not (buffer-live-p buffer))))
         (when (buffer-live-p request)
           (kill-buffer request))))))
 
@@ -412,7 +459,9 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
                  (with-current-buffer reopened
                    (omnigent-integration--check-messaging-history
                     history)
-                   (should (string-suffix-p "> " (buffer-string))))
+                   (ert-info
+                    ("Reopening the conversation shows an empty composer")
+                    (should (string-suffix-p "> " (buffer-string)))))
                  (omnigent-integration--check-messaging-disconnect
                   id reopened host))))
          (when omnigent-sessions-updates
@@ -642,67 +691,80 @@ Upload the bundle with the session so other tests retain their default agents."
              (model_override . "mock-model")
              (title . "Delegation journey")))))
     (with-temp-buffer
-      (should
-       (zerop
-        (call-process "tar"
-                      nil
-                      t
-                      nil
-                      "-czf"
-                      "agent.tar.gz"
-                      "config.yaml"
-                      "agents"
-                      "skills")))
-      (should
-       (zerop
-        (call-process "curl"
-                      nil
-                      t
-                      nil
-                      "--silent"
-                      "--show-error"
-                      "--fail-with-body"
-                      "--max-time"
-                      (number-to-string omnigent-integration--timeout)
-                      "--form-string"
-                      (concat "metadata=" metadata)
-                      "--form"
-                      "bundle=@agent.tar.gz;type=application/gzip"
-                      (concat omnigent-server-url "/v1/sessions"))))
+      (ert-info
+       ("The delegation agent bundle can be archived")
+       (should
+        (zerop
+         (call-process "tar"
+                       nil
+                       t
+                       nil
+                       "-czf"
+                       "agent.tar.gz"
+                       "config.yaml"
+                       "agents"
+                       "skills"))))
+      (ert-info
+       ("The server accepts the delegation bundle upload")
+       (should
+        (zerop
+         (call-process
+          "curl"
+          nil
+          t
+          nil
+          "--silent"
+          "--show-error"
+          "--fail-with-body"
+          "--max-time"
+          (number-to-string omnigent-integration--timeout)
+          "--form-string"
+          (concat "metadata=" metadata)
+          "--form"
+          "bundle=@agent.tar.gz;type=application/gzip"
+          (concat omnigent-server-url "/v1/sessions")))))
       (goto-char (point-min))
       (let ((id
              (alist-get
               'session_id (json-parse-buffer :object-type 'alist))))
-        (should (stringp id))
+        (ert-info
+         ("The uploaded agent session has an ID")
+         (should (stringp id)))
         id))))
 
 (defun omnigent-integration--release-delegation-gate (mock gate)
   "Wait for the named GATE on MOCK and release it."
   (let ((omnigent-server-url mock)
         (url-request-method "POST"))
-    (omnigent-integration--wait
-     (lambda ()
-       (eq
-        t
-        (alist-get
-         'released
-         (omnigent-integration--get-json
-          (concat "/gate/release?gate=" gate))))))))
+    (ert-info
+     ((format "The mock releases the %s gate" gate))
+     (omnigent-integration--wait
+      (lambda ()
+        (eq
+         t
+         (alist-get
+          'released
+          (omnigent-integration--get-json
+           (concat "/gate/release?gate=" gate)))))))))
 
 (defun omnigent-integration--check-delegation-transcript
     (parent-reply meta-reply meta-message worker-reply)
   "Check visible replies and hidden work messages in the parent's transcript."
-  (should (omnigent-integration--message-position parent-reply))
-  (should (omnigent-integration--message-position meta-reply))
-  (should
-   (omnigent-integration--message-position "You:\n/fixture-context"))
-  (should-not (omnigent-integration--message-position meta-message))
+  (ert-info
+   ("The transcript shows both replies and the command without exposing hidden context")
+   (should (omnigent-integration--message-position parent-reply))
+   (should (omnigent-integration--message-position meta-reply))
+   (should
+    (omnigent-integration--message-position "You:\n/fixture-context"))
+   (should-not (omnigent-integration--message-position meta-message)))
   ;; The inbox can retain the worker reply and notice inside a collapsed tool block.
   (dolist (text (list worker-reply "[System: sub-agent"))
     (save-excursion
       (goto-char (point-min))
       (while (search-forward text nil t)
-        (should (invisible-p (match-beginning 0)))))))
+        (ert-info
+         ("Hidden context stays invisible in the conversation")
+         (should (invisible-p (match-beginning 0))))))))
 
 (ert-deftest omnigent-integration-messaging-agent-delegation ()
   "Follow delegated work in the session list and open the worker conversation.
@@ -816,36 +878,52 @@ Check that internal notifications and skill context stay hidden."
                         (get-buffer-window "*omnigent-sessions*"))
                        (goto-char
                         (omnigent-integration--session-row parent))
-                       (should (looking-at "  ▸ | Delegation"))
-                       (should-not
-                        (omnigent-integration--session-row child))
+                       (ert-info
+                        ("The collapsed delegation row hides the worker")
+                        (should (looking-at "  ▸ | Delegation"))
+                        (should-not
+                         (omnigent-integration--session-row child)))
                        (omnigent-integration-press "TAB")
-                       (should
-                        (omnigent-integration--wait
-                         (lambda ()
-                           (omnigent-integration--session-row-spinner
-                            child))))
-                       (should
-                        (= (omnigent-integration--session-row child)
-                           (line-beginning-position 2)))
-                       (should
-                        (save-excursion
-                          (forward-line 1)
-                          (looking-at "      | worker:")))
+                       (ert-info
+                        ("The expanded worker row shows a spinner")
+                        (should
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (omnigent-integration--session-row-spinner
+                             child)))))
+                       (ert-info
+                        ("The worker appears directly below its parent")
+                        (should
+                         (= (omnigent-integration--session-row child)
+                            (line-beginning-position 2)))
+                        (should
+                         (save-excursion
+                           (forward-line 1)
+                           (looking-at "      | worker:"))))
                        (omnigent-integration-press "TAB")
-                       (should
-                        (eq
-                         (point)
-                         (omnigent-integration--session-row parent)))
-                       (should-not
-                        (omnigent-integration--session-row child))
+                       (ert-info
+                        ("Navigation returns point to the parent")
+                        (should
+                         (eq
+                          (point)
+                          (omnigent-integration--session-row
+                           parent))))
+                       (ert-info
+                        ("Collapsing the parent hides its worker")
+                        (should-not
+                         (omnigent-integration--session-row child)))
                        (omnigent-integration-press "TAB")
-                       (should
-                        (eq
-                         (point)
-                         (omnigent-integration--session-row parent)))
-                       (should
-                        (omnigent-integration--session-row child)))
+                       (ert-info
+                        ("Point stays on the parent after the tree changes")
+                        (should
+                         (eq
+                          (point)
+                          (omnigent-integration--session-row
+                           parent))))
+                       (ert-info
+                        ("Expanding the parent reveals the worker again")
+                        (should
+                         (omnigent-integration--session-row child))))
                      (with-current-buffer parent-buffer
                        (ert-info
                         ("The parent's spinner advances while the child is running")
@@ -887,35 +965,45 @@ Check that internal notifications and skill context stay hidden."
                      (let ((child-buffer
                             (omnigent-integration--open-session-row
                              child)))
-                       (should
-                        (get-buffer-window "*omnigent-sessions*"))
-                       (should-not (eq parent-buffer child-buffer))
+                       (ert-info
+                        ("The session list remains visible during delegation")
+                        (should
+                         (get-buffer-window "*omnigent-sessions*")))
+                       (ert-info
+                        ("Parent and worker open in different conversation buffers")
+                        (should-not (eq parent-buffer child-buffer)))
                        (omnigent-integration--release-delegation-gate
                         mock "worker")
                        (with-current-buffer child-buffer
-                         (omnigent-integration--wait
-                          (lambda ()
-                            (and
-                             (omnigent-integration--message-position
-                              worker-reply)
-                             (eq
-                              (omnigent-integration--session-row-face
-                               child)
-                              'omnigent-session-idle)
-                             (not
-                              (omnigent-integration--session-row-spinner
-                               child)))))
+                         (ert-info
+                          ("The worker shows its reply and becomes idle")
+                          (omnigent-integration--wait
+                           (lambda ()
+                             (and
+                              (omnigent-integration--message-position
+                               worker-reply)
+                              (eq
+                               (omnigent-integration--session-row-face
+                                child)
+                               'omnigent-session-idle)
+                              (not
+                               (omnigent-integration--session-row-spinner
+                                child))))))
                          (let ((host
                                 (buffer-local-value
                                  'omnigent-conversation-host-id
                                  parent-buffer)))
-                           (should host)
-                           (should
-                            (equal
-                             omnigent-conversation-host-id host)))
-                         (should-not
-                          (omnigent-integration--message-position
-                           parent-reply))))
+                           (ert-info
+                            ("The worker uses the expected host")
+                            (should host)
+                            (should
+                             (equal
+                              omnigent-conversation-host-id host))))
+                         (ert-info
+                          ("The worker transcript excludes the parent reply")
+                          (should-not
+                           (omnigent-integration--message-position
+                            parent-reply)))))
                      (omnigent-integration--release-delegation-gate
                       mock "delegation-wait")
                      (with-current-buffer
@@ -1047,18 +1135,24 @@ Check that MIRROR also receives and clears the request, if supplied."
         (progn
           (dolist (buffer (delq nil (list (current-buffer) mirror)))
             (with-current-buffer buffer
-              (omnigent-integration--wait
-               (lambda ()
-                 (omnigent-integration--message-position
-                  (concat "> " title))))))
-          (should (= (- (point-max) (point)) draft-offset))
-          (should
-           (string-suffix-p "> Unsent release draft" (buffer-string)))
-          (should
-           (equal
-            "pending"
-            (alist-get
-             'status (omnigent-integration--get-json request-path))))
+              (ert-info
+               ("The request appears in the conversation")
+               (omnigent-integration--wait
+                (lambda ()
+                  (omnigent-integration--message-position
+                   (concat "> " title)))))))
+          (ert-info
+           ("The pending request preserves the draft and cursor position")
+           (should (= (- (point-max) (point)) draft-offset))
+           (should
+            (string-suffix-p
+             "> Unsent release draft" (buffer-string)))
+           (should
+            (equal
+             "pending"
+             (alist-get
+              'status
+              (omnigent-integration--get-json request-path)))))
           (when fill
             (funcall fill))
           (let ((button
@@ -1067,27 +1161,42 @@ Check that MIRROR also receives and clears the request, if supplied."
                     (and (widget-get widget :response-action)
                          (equal (widget-value widget) label)))
                   omnigent-conversation--widgets)))
-            (should button)
+            (ert-info
+             ("The request offers the selected action")
+             (should button))
             (widget-apply button :action))
-          (omnigent-integration--wait (lambda () result))
+          (ert-info
+           ("The server returns the submitted answer")
+           (omnigent-integration--wait (lambda () result)))
           (dolist (entry expected)
-            (should
-             (equal (alist-get (car entry) result) (cdr entry))))
+            (ert-info
+             ((format "The answer contains the expected value for %s"
+                      (car entry)))
+             (should
+              (equal (alist-get (car entry) result) (cdr entry)))))
           (dolist (buffer (delq nil (list (current-buffer) mirror)))
             (with-current-buffer buffer
-              (omnigent-integration--wait
-               (lambda ()
-                 (not
-                  (omnigent-integration--message-position title))))))
-          (should
-           (equal
-            "resolved"
-            (alist-get
-             'status (omnigent-integration--get-json request-path))))
-          (should (= (- (point-max) (point)) draft-offset))
-          (should
-           (string-suffix-p
-            "> Unsent release draft" (buffer-string))))
+              (ert-info
+               ("Resolving the request removes it from the conversation")
+               (omnigent-integration--wait
+                (lambda ()
+                  (not
+                   (omnigent-integration--message-position
+                    title)))))))
+          (ert-info
+           ("The server marks the request as resolved")
+           (should
+            (equal
+             "resolved"
+             (alist-get
+              'status
+              (omnigent-integration--get-json request-path)))))
+          (ert-info
+           ("Resolving the request preserves the draft and cursor position")
+           (should (= (- (point-max) (point)) draft-offset))
+           (should
+            (string-suffix-p
+             "> Unsent release draft" (buffer-string)))))
       (when (buffer-live-p response)
         (kill-buffer response)))))
 
@@ -1098,7 +1207,8 @@ Check that MIRROR also receives and clears the request, if supplied."
           (lambda (widget)
             (equal (widget-get widget :field-name) name))
           omnigent-conversation--widgets)))
-    (should field)
+    (ert-info
+     ("The request form contains the requested field") (should field))
     field))
 
 (ert-deftest omnigent-integration-messaging-elicitation-direct ()
@@ -1191,7 +1301,9 @@ Check that both conversations clear the requests and retain their drafts."
                (omnigent-transport-request
                 "POST" "/v1/sessions"
                 (lambda (status body)
-                  (should (omnigent-transport-success-p status))
+                  (ert-info
+                   ("The server accepts the child session request")
+                   (should (omnigent-transport-success-p status)))
                   (setq child-id (alist-get 'id body)))
                 `((agent_id
                    .
@@ -1207,12 +1319,16 @@ Check that both conversations clear the requests and retain their drafts."
                         "/v1/agents")))))
                   (parent_session_id . ,id)
                   (title . "Elicitation child")))
-               (omnigent-integration--wait (lambda () child-id))
+               (ert-info
+                ("The child session receives an ID")
+                (omnigent-integration--wait (lambda () child-id)))
                (omnigent-conversation-open child-id)
                (setq child (omnigent-sessions-buffer child-id))
                (with-current-buffer child
-                 (omnigent-integration--wait
-                  #'omnigent-conversation-ready-p)
+                 (ert-info
+                  ("The child conversation is ready for a draft")
+                  (omnigent-integration--wait
+                   #'omnigent-conversation-ready-p))
                  (goto-char (point-max))
                  (insert "Unsent release draft"))
                (with-current-buffer parent
@@ -1542,56 +1658,73 @@ Reopen the chat from the session list and ask through the Lisp API."
                     side
                     result)
                (with-current-buffer source
-                 (omnigent-integration--wait
-                  #'omnigent-conversation-ready-p)
+                 (ert-info
+                  ("The source conversation is ready for the first message")
+                  (omnigent-integration--wait
+                   #'omnigent-conversation-ready-p))
                  (goto-char (point-max))
                  (insert prompt)
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-conversation-ready-p)
-                         (equal omnigent-conversation--status "idle")
-                         (omnigent-integration--message-position
-                          source-reply))))
+                 (ert-info
+                  ("The source reply finishes before the side chat opens")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (equal omnigent-conversation--status "idle")
+                          (omnigent-integration--message-position
+                           source-reply)))))
                  (omnigent-integration--check-side-chat-commands id)
                  (goto-char (point-max))
                  (insert "/btw " btw-question)
                  (omnigent-integration-press "C-c C-c"))
-               (setq side
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (let ((buffer
-                               (window-buffer (selected-window))))
-                          (when (buffer-local-value
-                                 'omnigent--conversation-side-chat-p
-                                 buffer)
-                            buffer)))))
-               (with-current-buffer side
-                 (should-not
-                  (equal omnigent-conversation-session-id id))
+               (setq
+                side
+                (ert-info
+                 ("/btw opens a conversation in the selected window")
                  (omnigent-integration--wait
                   (lambda ()
-                    (omnigent-integration--message-position
-                     btw-reply)))
+                    (let ((buffer
+                           (window-buffer (selected-window))))
+                      (when (buffer-local-value
+                             'omnigent--conversation-side-chat-p
+                             buffer)
+                        buffer))))))
+               (with-current-buffer side
+                 (ert-info
+                  ("The side chat has its own session")
+                  (should-not
+                   (equal omnigent-conversation-session-id id)))
+                 (ert-info
+                  ("The side chat receives the reply to /btw")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      btw-reply))))
                  (let ((host
                         (buffer-local-value
                          'omnigent-conversation-host-id source)))
-                   (should host)
-                   (should
-                    (equal omnigent-conversation-host-id host)))
-                 (should
-                  (omnigent-integration--message-position
-                   btw-question)))
+                   (ert-info
+                    ("The side chat uses the source host")
+                    (should host)
+                    (should
+                     (equal omnigent-conversation-host-id host))))
+                 (ert-info
+                  ("The side chat shows the original question")
+                  (should
+                   (omnigent-integration--message-position
+                    btw-question))))
                (let ((side-id
                       (buffer-local-value
                        'omnigent-conversation-session-id side)))
                  (kill-buffer side)
                  (omnigent-session-list)
                  (let ((position
-                        (omnigent-integration--wait
-                         (lambda
-                           ()
-                           (omnigent-integration--session-row id)))))
+                        (ert-info
+                         ("The side chat appears in the session list")
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (omnigent-integration--session-row
+                             id))))))
                    (with-selected-window (get-buffer-window
                                           "*omnigent-sessions*")
                      (goto-char position)
@@ -1600,35 +1733,48 @@ Reopen the chat from the session list and ask through the Lisp API."
                        (omnigent-integration--open-session-row
                         side-id))
                  (with-current-buffer side
-                   (should omnigent--conversation-side-chat-p)
-                   (should
-                    (omnigent-integration--message-position
-                     btw-question))
-                   (should
-                    (omnigent-integration--message-position
-                     btw-reply))))
+                   (ert-info
+                    ("The reopened side chat retains its question and reply")
+                    (should omnigent--conversation-side-chat-p)
+                    (should
+                     (omnigent-integration--message-position
+                      btw-question))
+                    (should
+                     (omnigent-integration--message-position
+                      btw-reply)))))
                (let ((buffers (buffer-list)))
                  (omnigent-side-chat-ask
                   id api-question
                   (lambda (status body)
                     (setq result (cons status body))))
-                 (omnigent-integration--wait (lambda () result))
-                 (should (omnigent-transport-success-p (car result)))
-                 (should (equal (cdr result) api-reply))
+                 (ert-info
+                  ("The Lisp API returns the expected side chat reply")
+                  (omnigent-integration--wait (lambda () result))
+                  (should (omnigent-transport-success-p (car result)))
+                  (should (equal (cdr result) api-reply)))
                  (dolist (buffer (buffer-list))
                    (when (buffer-local-value
                           'omnigent--conversation-side-chat-p buffer)
-                     (should (memq buffer buffers)))))
+                     (ert-info
+                      ("The API call opens no new conversation buffer")
+                      (should (memq buffer buffers))))))
                (with-current-buffer source
-                 (should (string-suffix-p "> " (buffer-string)))
+                 (ert-info
+                  ("The source composer is empty after the side chat")
+                  (should (string-suffix-p "> " (buffer-string))))
                  (dolist (text
                           (list
                            btw-question
                            btw-reply
                            api-question
                            api-reply))
-                   (should-not
-                    (omnigent-integration--message-position text))))))
+                   (ert-info
+                    ((format
+                      "The source transcript excludes side chat text %S"
+                      text))
+                    (should-not
+                     (omnigent-integration--message-position
+                      text)))))))
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-messaging-interrupt-and-continue ()
@@ -1669,21 +1815,23 @@ Reopen the chat from the session list and ask through the Lisp API."
                  (goto-char (point-max))
                  (insert first-prompt)
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-integration--message-position
-                          first-reply)
-                         (eq
-                          (omnigent-integration--session-row-face id)
-                          'omnigent-session-idle)
-                         (not
-                          (omnigent-integration--session-row-spinner
-                           id)))))
+                 (ert-info
+                  ("The first turn finishes before the interruption test")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-integration--message-position
+                           first-reply)
+                          (eq
+                           (omnigent-integration--session-row-face id)
+                           'omnigent-session-idle)
+                          (not
+                           (omnigent-integration--session-row-spinner
+                            id))))))
                  (goto-char (point-max))
                  (insert long-prompt)
                  (omnigent-integration-press "C-c C-c")
                  (ert-info
-                  ("Interrupt after Codex starts streaming")
+                  ("The reply starts streaming and both spinners are active")
                   (omnigent-integration--wait
                    (lambda ()
                      (and
@@ -1697,7 +1845,9 @@ Reopen the chat from the session list and ask through the Lisp API."
                        '("|" "/" "-" "\\")))))
                   (should-not
                    (omnigent-integration--message-position
-                    end-marker))
+                    end-marker)))
+                 (ert-info
+                  ("Interrupting restores editing and clears both spinners")
                   (omnigent-integration-press "C-c C-k")
                   (omnigent-integration--wait
                    (lambda ()
@@ -1716,20 +1866,27 @@ Reopen the chat from the session list and ask through the Lisp API."
                  (goto-char (point-max))
                  (insert follow-up)
                  (omnigent-integration-press "C-c C-c")
-                 (let ((reply
+                 (let
+                     ((reply
+                       (ert-info
+                        ("The conversation receives the final reply after continuation")
                         (omnigent-integration--wait
                          (lambda ()
                            (omnigent-integration--message-position
-                            final-reply)))))
-                   (should
-                    (< (omnigent-integration--message-position
-                        first-reply)
-                       (omnigent-integration--message-position
-                        follow-up)
-                       reply)))
-                 (should-not
-                  (omnigent-integration--message-position
-                   end-marker))))
+                            final-reply))))))
+                   (ert-info
+                    ("The continued turn follows the earlier messages in order")
+                    (should
+                     (< (omnigent-integration--message-position
+                         first-reply)
+                        (omnigent-integration--message-position
+                         follow-up)
+                        reply))))
+                 (ert-info
+                  ("The interrupted reply never reaches its end marker")
+                  (should-not
+                   (omnigent-integration--message-position
+                    end-marker)))))
              (ert-info
               ("Check the follow-up continues the Codex conversation")
               (let* ((omnigent-server-url mock)
@@ -1759,7 +1916,7 @@ Reopen the chat from the session list and ask through the Lisp API."
 (defun omnigent-integration--select-text (text)
   "Select TEXT in the current buffer with the keys a user would press."
   (let ((start (omnigent-integration--message-position text)))
-    (should start)
+    (ert-info ("The reply contains the text to quote") (should start))
     (goto-char start)
     (omnigent-integration-press "C-SPC")
     (goto-char (+ start (length text)))))
@@ -1771,12 +1928,14 @@ Reopen the chat from the session list and ask through the Lisp API."
 
 (defun omnigent-integration--quote-edit-buffer ()
   "Wait for the quote edit buffer in the selected window and return it."
-  (omnigent-integration--wait
-   (lambda ()
-     (let ((buffer (window-buffer (selected-window))))
-       (and (with-current-buffer buffer
-              (derived-mode-p 'omnigent-quote-edit-mode))
-            buffer)))))
+  (ert-info
+   ("The quote editor opens in the selected window")
+   (omnigent-integration--wait
+    (lambda ()
+      (let ((buffer (window-buffer (selected-window))))
+        (and (with-current-buffer buffer
+               (derived-mode-p 'omnigent-quote-edit-mode))
+             buffer))))))
 
 (ert-deftest omnigent-integration-messaging-quote ()
   "Quote parts of an agent reply into the composer or a side chat.
@@ -1806,17 +1965,21 @@ Journeys, in order:
                (with-current-buffer buffer
                  (omnigent-integration-mock-reply
                   run "Quote fixture"
-                  `(((text . ,(concat first "\n\n" second))
+                  `(((text
+                      .
+                      ,(concat first "\n\n" second))
                      (stream . t))))
                  (goto-char (point-max))
                  (insert "Quote fixture: review the parser")
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-conversation-ready-p)
-                         (equal omnigent-conversation--status "idle")
-                         (omnigent-integration--message-position
-                          second))))
+                 (ert-info
+                  ("The completed second reply is ready to quote")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (equal omnigent-conversation--status "idle")
+                          (omnigent-integration--message-position
+                           second)))))
                  (ert-info
                   ("Quote reply text in the composer")
                   (omnigent-integration--select-text first)
@@ -1993,10 +2156,12 @@ Journeys, in order:
                  (goto-char (point-max))
                  (insert "Queue fixture start: write a long reply")
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-integration--message-position
-                     "Queue turn starts")))
+                 (ert-info
+                  ("The first turn starts streaming before the next message is queued")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "Queue turn starts"))))
                  (ert-info
                   ("Queue two messages with a prefix argument")
                   (dolist (text (list first second))

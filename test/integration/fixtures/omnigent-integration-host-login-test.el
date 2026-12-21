@@ -57,34 +57,48 @@
      (set-file-modes omnigent-executable #o700)
      (unwind-protect
          (omnigent-integration-answering
-             `(("\\`Omnigent CLI username: \\'" .
-                ,(lambda (_prompt initial)
-                   (should (equal initial "test-operator"))
-                   (push 'username prompts)
-                   "test-operator"))
-               ("\\`Omnigent CLI password: \\'" .
-                ,(lambda (_prompt _choices)
-                   (push 'password prompts)
-                   "test-password")))
-          (cl-letf (((symbol-function 'omnigent--start) #'ignore)
-                    ((symbol-function 'pop-to-buffer)
-                     (lambda (&rest _)
-                       (ert-fail
-                        "The CLI login terminal should stay hidden"))))
-           (omnigent-connect omnigent-server-url)
-           (setq terminal-name
-                 (format "*Omnigent CLI Login %d*"
-                         omnigent-transport--generation))
-           (omnigent-integration--wait
-            (lambda () (not (get-buffer registration-name))) 10)
-           (should (equal prompts '(password username)))
-           (with-temp-buffer
-             (insert-file-contents calls)
-             (should (equal (buffer-string) "host\nlogin\nhost\n")))
-           (with-current-buffer (get-buffer terminal-name)
-             (should-not (get-buffer-window (current-buffer) t))
-             (should-not
-              (string-match-p "test-password" (buffer-string))))))
+          `(("\\`Omnigent CLI username: \\'" .
+             ,(lambda (_prompt initial)
+                (ert-info
+                 ("The username prompt offers the configured operator")
+                 (should (equal initial "test-operator")))
+                (push 'username prompts)
+                "test-operator"))
+            ("\\`Omnigent CLI password: \\'" .
+             ,(lambda (_prompt _choices)
+                (push 'password prompts)
+                "test-password")))
+          (cl-letf
+              (((symbol-function 'omnigent--start) #'ignore)
+               ((symbol-function 'pop-to-buffer)
+                (lambda (&rest _)
+                  (ert-info
+                   ("Host login runs without displaying a terminal")
+                   (ert-fail
+                    "The CLI login terminal should stay hidden")))))
+            (omnigent-connect omnigent-server-url)
+            (setq terminal-name
+                  (format "*Omnigent CLI Login %d*"
+                          omnigent-transport--generation))
+            (ert-info
+             ("Registration closes its buffer after login")
+             (omnigent-integration--wait
+              (lambda () (not (get-buffer registration-name))) 10))
+            (ert-info
+             ("The host asks for credentials in the expected order")
+             (should (equal prompts '(password username))))
+            (with-temp-buffer
+              (insert-file-contents calls)
+              (ert-info
+               ("The CLI receives the host login commands in order")
+               (should
+                (equal (buffer-string) "host\nlogin\nhost\n"))))
+            (with-current-buffer (get-buffer terminal-name)
+              (ert-info
+               ("The login buffer stays hidden and contains no password")
+               (should-not (get-buffer-window (current-buffer) t))
+               (should-not
+                (string-match-p "test-password" (buffer-string)))))))
        (dolist (name
                 (delq nil (list terminal-name registration-name)))
          (when-let* ((buffer (get-buffer name)))

@@ -69,89 +69,109 @@
          (unwind-protect
              (progn
                (omnigent-connect omnigent-server-url)
-               (omnigent-integration-run-command #'omnigent-sessions-create)
-               (setq buffer
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (let ((selected
-                               (window-buffer (selected-window))))
-                          (with-current-buffer selected
-                            (and (derived-mode-p
-                                  'omnigent-conversation-mode)
-                                 selected))))))
+               (omnigent-integration-run-command
+                #'omnigent-sessions-create)
+               (setq
+                buffer
+                (ert-info
+                 ("Creating a managed session opens its conversation")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (let ((selected
+                           (window-buffer (selected-window))))
+                      (with-current-buffer selected
+                        (and (derived-mode-p
+                              'omnigent-conversation-mode)
+                             selected)))))))
                (setq id
                      (buffer-local-value
                       'omnigent-conversation-session-id buffer))
                (with-current-buffer buffer
                  (let
                      ((first
-                       (omnigent-integration--wait
-                        (lambda ()
-                          (let
-                              ((display
-                                (omnigent-integration--sandbox-display)))
-                            (and display
-                                 (string-match-p
-                                  "Provisioning sandbox" display)
-                                 display))))))
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (let ((display
+                       (ert-info
+                        ("The conversation shows the initial provisioning status")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (let
+                               ((display
+                                 (omnigent-integration--sandbox-display)))
+                             (and display
+                                  (string-match-p
+                                   "Provisioning sandbox" display)
+                                  display)))))))
+                   (ert-info
+                    ("The sandbox status changes as provisioning progresses")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (let
+                           ((display
                              (omnigent-integration--sandbox-display)))
-                        (and display (not (equal display first))))))))
+                         (and display
+                              (not (equal display first)))))))))
                (kill-buffer buffer)
                (omnigent-conversation-open id)
                (setq buffer (omnigent-sessions-buffer id))
                (with-current-buffer buffer
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-conversation-ready-p)
-                         (string-match-p
-                          "Provisioning sandbox"
-                          (or (omnigent-integration--sandbox-display)
-                              "")))))
+                 (ert-info
+                  ("The composer becomes ready while provisioning continues")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (string-match-p
+                           "Provisioning sandbox"
+                           (or (omnigent-integration--sandbox-display)
+                               ""))))))
                  (goto-char (point-max))
                  (insert prompt)
                  (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-conversation-ready-p)
-                         (omnigent-integration--message-position
-                          (concat "[steering] > " prompt)))))
+                 (ert-info
+                  ("The prompt appears as a steering message during provisioning")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (omnigent-integration--message-position
+                           (concat "[steering] > " prompt))))))
                  (let ((session
                         (omnigent-integration--get-json
                          (omnigent-transport--session-path id))))
-                   (should
-                    (equal
-                     (alist-get
-                      'stage (alist-get 'sandbox_status session))
-                     "provisioning"))
+                   (ert-info
+                    ("The server reports the provisioning stage")
+                    (should
+                     (equal
+                      (alist-get
+                       'stage (alist-get 'sandbox_status session))
+                      "provisioning")))
                    (setq requested-host
                          (alist-get
                           'omnigent.sandbox.requested_host_id
                           (alist-get 'labels session)))
-                   (should (stringp requested-host))
-                   (should (eq (alist-get 'host_id session) :null))
-                   (should
-                    (equal
-                     (mapcar
-                      (lambda (item)
-                        (alist-get
-                         'text (car (alist-get 'content item))))
-                      (alist-get 'pending_inputs session))
-                     (list prompt))))
+                   (ert-info
+                    ("The server records the requested host and prompt before assigning a host")
+                    (should (stringp requested-host))
+                    (should (eq (alist-get 'host_id session) :null))
+                    (should
+                     (equal
+                      (mapcar
+                       (lambda (item)
+                         (alist-get
+                          'text (car (alist-get 'content item))))
+                       (alist-get 'pending_inputs session))
+                      (list prompt)))))
                  (goto-char (point-max))
                  (insert draft)
                  (omnigent-integration--post-json
                   (concat
                    omnigent-server-url "/__test/provision/release")
                   '())
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and
-                     (not buffer-read-only)
-                     (not (omnigent-integration--sandbox-display))))
-                  30)
+                 (ert-info
+                  ("Provisioning clears the status and enables editing")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (not buffer-read-only)
+                      (not (omnigent-integration--sandbox-display))))
+                   30))
                  (ert-info
                   ("Wait for the reply to the prompt sent during provisioning")
                   (omnigent-integration--wait
@@ -161,9 +181,11 @@
                       (not
                        (omnigent-integration--message-position
                         (concat "[steering] > " prompt)))))))
-                 (should
-                  (string-suffix-p
-                   (concat "> " draft) (buffer-string))))
+                 (ert-info
+                  ("The draft survives the end of provisioning")
+                  (should
+                   (string-suffix-p
+                    (concat "> " draft) (buffer-string)))))
                (let* ((source
                        (omnigent-integration--get-json
                         (omnigent-transport--session-path id)))
@@ -175,17 +197,21 @@
                         (lambda (row)
                           (setq created (alist-get 'id row)))
                         omnigent-sessions-open-hook)))
-                 (should (equal host requested-host))
-                 (should (stringp workspace))
+                 (ert-info
+                  ("The session uses the requested host and has a workspace")
+                  (should (equal host requested-host))
+                  (should (stringp workspace)))
                  ;; Provisioning can finish before the host answers filesystem
                  ;; requests.  Wait before submitting another session.
                  (let ((path
                         (omnigent-sessions--filesystem-path
                          host workspace)))
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (ignore-errors
-                        (omnigent-integration--get-json path)))))
+                   (ert-info
+                    ("The provisioned host answers workspace requests")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (ignore-errors
+                         (omnigent-integration--get-json path))))))
                  (let* ((path "managed-workspace.txt")
                         (contents "Managed workspace file contents\n")
                         (omnigent-host-address-function
@@ -198,40 +224,51 @@
                     id ""
                     (lambda (status body)
                       (setq listing (cons status body))))
-                   (omnigent-integration--wait (lambda () listing))
-                   (should
-                    (omnigent-transport-success-p (car listing)))
-                   (should
-                    (seq-find
-                     (lambda (entry)
-                       (equal (alist-get 'name entry) path))
-                     (cdr listing)))
+                   (ert-info
+                    ("The workspace listing includes the expected file")
+                    (omnigent-integration--wait (lambda () listing))
+                    (should
+                     (omnigent-transport-success-p (car listing)))
+                    (should
+                     (seq-find
+                      (lambda (entry)
+                        (equal (alist-get 'name entry) path))
+                      (cdr listing))))
                    (unwind-protect
                        (with-current-buffer buffer
                          (omnigent-integration-answering
-                             ;; Hosts without file search browse one
-                             ;; directory per prompt: "Workspace file /DIR/: ".
-                             `(("\\`Workspace file\\(?: /\\([^:]*\\)\\)?: " .
-                                ,(lambda (prompt table)
-                                   (let ((choice
-                                          (if (string-match
-                                               "\\`Workspace file /\\([^:]*\\): "
-                                               prompt)
-                                              (let ((rest
-                                                     (string-remove-prefix
-                                                      (match-string 1 prompt)
-                                                      path)))
-                                                (if (string-match
-                                                     "\\`[^/]*/" rest)
-                                                    (match-string 0 rest)
-                                                  rest))
-                                            path)))
-                                     (should
-                                      (member
-                                       choice (all-completions "" table)))
-                                     choice))))
-                           (omnigent-integration-run-command
-                            #'omnigent-workspace-find-file)
+                          ;; Hosts without file search browse one
+                          ;; directory per prompt: "Workspace file /DIR/: ".
+                          `(("\\`Workspace file\\(?: /\\([^:]*\\)\\)?: "
+                             .
+                             ,(lambda (prompt table)
+                                (let
+                                    ((choice
+                                      (if (string-match
+                                           "\\`Workspace file /\\([^:]*\\): "
+                                           prompt)
+                                          (let
+                                              ((rest
+                                                (string-remove-prefix
+                                                 (match-string 1
+                                                               prompt)
+                                                 path)))
+                                            (if (string-match
+                                                 "\\`[^/]*/" rest)
+                                                (match-string 0 rest)
+                                              rest))
+                                        path)))
+                                  (ert-info
+                                   ("The file picker offers the requested path component")
+                                   (should
+                                    (member
+                                     choice
+                                     (all-completions "" table))))
+                                  choice))))
+                          (omnigent-integration-run-command
+                           #'omnigent-workspace-find-file)
+                          (ert-info
+                           ("Selecting the file opens a workspace preview")
                            (omnigent-integration--wait
                             (lambda ()
                               (seq-find
@@ -239,52 +276,64 @@
                                  (buffer-local-value
                                   'omnigent--workspace-file-source
                                   candidate))
-                               (buffer-list)))))
+                               (buffer-list))))))
                          (setq
                           preview
-                          (omnigent-integration--wait
-                           (lambda ()
-                             (seq-find
-                              (lambda (candidate)
-                                (equal
-                                 (buffer-local-value
-                                  'omnigent--workspace-file-source
-                                  candidate)
-                                 (list
-                                  omnigent-transport--generation
-                                  id
-                                  path)))
-                              (buffer-list)))))
+                          (ert-info
+                           ("The preview belongs to the selected workspace file")
+                           (omnigent-integration--wait
+                            (lambda ()
+                              (seq-find
+                               (lambda (candidate)
+                                 (equal
+                                  (buffer-local-value
+                                   'omnigent--workspace-file-source
+                                   candidate)
+                                  (list
+                                   omnigent-transport--generation
+                                   id
+                                   path)))
+                               (buffer-list))))))
                          (with-current-buffer preview
-                           (should buffer-read-only)
-                           (should-not
-                            (file-remote-p buffer-file-name))
-                           (should (equal (buffer-string) contents))))
+                           (ert-info
+                            ("The read-only local preview shows the remote file contents")
+                            (should buffer-read-only)
+                            (should-not
+                             (file-remote-p buffer-file-name))
+                            (should
+                             (equal (buffer-string) contents)))))
                      (when (buffer-live-p preview)
                        (kill-buffer preview))))
                  (omnigent-session-list)
                  (with-current-buffer "*omnigent-sessions*"
                    (goto-char
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (omnigent-integration--session-row id))))
+                    (ert-info
+                     ("The provisioned session appears in the session list")
+                     (omnigent-integration--wait
+                      (lambda
+                        ()
+                        (omnigent-integration--session-row id)))))
                    ;; External creation reuses the selected row's host.
                    (let ((omnigent-session-default-host-type
                           "external"))
                      (omnigent-sessions-create)))
-                 (omnigent-integration--wait (lambda () created))
+                 (ert-info
+                  ("The second session opens in the provisioned workspace")
+                  (omnigent-integration--wait (lambda () created)))
                  (let ((session
                         (omnigent-integration--get-json
                          (omnigent-transport--session-path created))))
-                   (should (equal (alist-get 'host_id session) host))
-                   (should
-                    (file-equal-p
-                     (alist-get 'workspace session) workspace))
-                   (should (stringp (alist-get 'runner_id session)))
-                   (should-not
-                    (equal
-                     (alist-get 'runner_id session)
-                     (alist-get 'runner_id source))))))
+                   (ert-info
+                    ("The second session reuses the host and workspace with a new runner")
+                    (should (equal (alist-get 'host_id session) host))
+                    (should
+                     (file-equal-p
+                      (alist-get 'workspace session) workspace))
+                    (should (stringp (alist-get 'runner_id session)))
+                    (should-not
+                     (equal
+                      (alist-get 'runner_id session)
+                      (alist-get 'runner_id source)))))))
            (when (buffer-live-p buffer)
              (kill-buffer buffer))
            (ignore-errors

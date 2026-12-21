@@ -53,30 +53,42 @@ returns.  The in-flight request must fail, and a new request must succeed."
           updates)
      (unwind-protect
          (progn
-           (omnigent-integration--wait
-            (lambda ()
-              (omnigent-integration--proxy-output-p proxy "READY")))
+           (ert-info
+            ("The proxy is ready before the client connects")
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-integration--proxy-output-p proxy "READY"))))
            (setq updates
                  (omnigent-transport-start-session-updates
                   #'ignore #'ignore (lambda () (cl-incf opens))))
            (let ((before (omnigent-integration--list-sessions)))
-             (omnigent-integration--wait
-              (lambda () (and (= opens 1) (eql (car before) 200)))))
+             (ert-info
+              ("One updates connection opens and the initial request succeeds")
+              (omnigent-integration--wait
+               (lambda () (and (= opens 1) (eql (car before) 200))))))
            (signal-process proxy 'SIGUSR1)
-           (omnigent-integration--wait
-            (lambda ()
-              (omnigent-integration--proxy-output-p proxy "DOWN")))
+           (ert-info
+            ("The proxy reports the simulated outage")
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-integration--proxy-output-p proxy "DOWN"))))
            (let ((in-flight (omnigent-integration--list-sessions)))
              ;; Freeze Emacs past the watchdog's scheduling-gap limit,
              ;; as a laptop sleep does.
              (call-process "sleep" nil nil nil "20")
              (signal-process proxy 'SIGUSR2)
-             (omnigent-integration--wait (lambda () (> opens 1)) 15)
-             (should (consp (car in-flight))))
+             (ert-info
+              ("Session updates reconnect after the outage")
+              (omnigent-integration--wait (lambda () (> opens 1)) 15))
+             (ert-info
+              ("The interrupted request reports a transport error")
+              (should (consp (car in-flight)))))
            (let ((after (omnigent-integration--list-sessions)))
-             (omnigent-integration--wait
-              (lambda () (not (eq (car after) :pending))) 15)
-             (should (eql (car after) 200))))
+             (ert-info
+              ("A fresh HTTP request succeeds after recovery")
+              (omnigent-integration--wait
+               (lambda () (not (eq (car after) :pending))) 15)
+              (should (eql (car after) 200)))))
        (when updates
          (omnigent-transport-stop-session-updates updates))
        (omnigent-transport-reset)

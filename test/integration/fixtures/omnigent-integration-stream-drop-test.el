@@ -12,7 +12,9 @@
   (let ((page
          (omnigent-integration--get-json
           (format "/v1/sessions/%s/items?order=asc" id))))
-    (should (eq (alist-get 'has_more page) :false))
+    (ert-info
+     ("One page contains the complete server transcript")
+     (should (eq (alist-get 'has_more page) :false)))
     (delq
      nil
      (mapcar
@@ -21,7 +23,9 @@
           (pcase (alist-get 'type item)
             ("resource_event" nil)
             ("error"
-             (should (stringp (alist-get 'message item)))
+             (ert-info
+              ("Each message has text for the transcript comparison")
+              (should (stringp (alist-get 'message item))))
              (cons "Error" (alist-get 'message item)))
             ("message"
              (cons
@@ -35,7 +39,10 @@
                    (lambda (part) (alist-get 'text part)) content
                    "")))))
             (type
-             (ert-fail (list "Unexpected server item" type item))))))
+             (ert-info
+              ("The server history contains only supported item types")
+              (ert-fail
+               (list "Unexpected server item" type item)))))))
       (alist-get 'data page)))))
 
 (defun omnigent-integration--warm-up-stream (id prompt reply)
@@ -43,13 +50,15 @@
   (goto-char (point-max))
   (insert prompt)
   (omnigent-integration-press "C-c C-c")
-  (omnigent-integration--wait
-   (lambda ()
-     (and (omnigent-integration--message-position reply)
-          (not (omnigent-conversation--busy-p))
-          (eq
-           (omnigent-integration--session-row-face id)
-           'omnigent-session-idle)))))
+  (ert-info
+   ("The warmup reply finishes and the session becomes idle")
+   (omnigent-integration--wait
+    (lambda ()
+      (and (omnigent-integration--message-position reply)
+           (not (omnigent-conversation--busy-p))
+           (eq
+            (omnigent-integration--session-row-face id)
+            'omnigent-session-idle))))))
 
 (ert-deftest omnigent-integration-stream-drop-visible-idle ()
   "Reconnect a visible idle conversation without sending a prompt."
@@ -146,35 +155,44 @@
                      (lambda ()
                        (not (omnigent-stream-process idle-stream))))
                     (should-not (omnigent-stream-timer idle-stream)))
-                   (should-not buffer-read-only)
+                   (ert-info
+                    ("The composer stays editable after a hidden stream drops")
+                    (should-not buffer-read-only))
                    (goto-char (point-max))
                    (insert second-prompt)
                    ;; Only the prompt-triggered connection uses the shorter limit.
                    (let ((omnigent-transport--stream-max-age 10))
                      (omnigent-conversation-send))
-                   (should-not
-                    (eq idle-stream omnigent-conversation--stream))
-                   (should
-                    (string-match-p
-                     "Reconnecting session"
-                     (overlay-get
-                      omnigent-conversation--sandbox-overlay
-                      'before-string))))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-integration--message-position
-                     "section04")))
-                 (should-not omnigent-conversation--reconnecting-send)
-                 (should-not
-                  (string-match-p
-                   "Reconnecting session"
-                   (or (overlay-get
-                        omnigent-conversation--sandbox-overlay
-                        'before-string)
-                       "")))
-                 (should-not
-                  (omnigent-integration--message-position
-                   "section24"))
+                   (ert-info
+                    ("Sending starts a new stream and displays the reconnect status")
+                    (should-not
+                     (eq idle-stream omnigent-conversation--stream))
+                    (should
+                     (string-match-p
+                      "Reconnecting session"
+                      (overlay-get
+                       omnigent-conversation--sandbox-overlay
+                       'before-string)))))
+                 (ert-info
+                  ("The numbered reply begins streaming after reconnect")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "section04"))))
+                 (ert-info
+                  ("The reconnect status clears before the last section arrives")
+                  (should-not
+                   omnigent-conversation--reconnecting-send)
+                  (should-not
+                   (string-match-p
+                    "Reconnecting session"
+                    (or (overlay-get
+                         omnigent-conversation--sandbox-overlay
+                         'before-string)
+                        "")))
+                  (should-not
+                   (omnigent-integration--message-position
+                    "section24")))
                  (goto-char (point-max))
                  (insert draft)
                  (backward-char 5)

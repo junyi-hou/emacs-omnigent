@@ -12,7 +12,9 @@
     (omnigent-transport-request
      method path
      (lambda (status body) (setq response (cons status body))) data)
-    (omnigent-integration--wait (lambda () response))))
+    (ert-info
+     ("The authenticated request returns a response")
+     (omnigent-integration--wait (lambda () response)))))
 
 (defun omnigent-integration--check-auth-stream ()
   "Check that an unauthenticated SSE connection logs in and receives a frame."
@@ -23,15 +25,19 @@
            (lambda (entry)
              (equal (alist-get 'name entry) "codex-native-ui"))
            (alist-get 'data (cdr agents)))))
-    (should (= 200 (car agents)))
-    (should agent)
+    (ert-info
+     ("The authenticated agent list includes the requested agent")
+     (should (= 200 (car agents)))
+     (should agent))
     (let* ((response
             (omnigent-integration--auth-request
              "POST" "/v1/sessions"
              `((agent_id . ,(alist-get 'id agent)))))
            (id (alist-get 'id (cdr response))))
-      (should (= 201 (car response)))
-      (should (stringp id))
+      (ert-info
+       ("Creating an authenticated session returns its ID")
+       (should (= 201 (car response)))
+       (should (stringp id)))
       (remhash
        (omnigent-transport--origin) omnigent-transport--login-tokens)
       ;; Let curl receive the 401 before the REST snapshot can log in.
@@ -42,8 +48,10 @@
                (omnigent-transport-start-session-stream
                 id #'ignore #'ignore)))
           (unwind-protect
-              (omnigent-integration--wait
-               (lambda () (omnigent-stream-ready stream)))
+              (ert-info
+               ("The authenticated session stream becomes ready")
+               (omnigent-integration--wait
+                (lambda () (omnigent-stream-ready stream))))
             (omnigent-transport-stop-session-stream stream)))))))
 
 (ert-deftest omnigent-integration-auth ()
@@ -75,24 +83,28 @@
        (dolist (headers
                 '(nil ("-H" "Authorization: Bearer invalid-token")))
          (with-temp-buffer
-           (should
-            (zerop
-             (apply #'call-process
-                    "curl"
-                    nil
-                    t
-                    nil
-                    "--silent"
-                    "--show-error"
-                    "--max-time"
-                    "5"
-                    "--output"
-                    "/dev/null"
-                    "--write-out"
-                    "%{http_code}"
-                    (concat omnigent-server-url "/v1/sessions")
-                    headers)))
-           (should (equal (buffer-string) "401"))))
+           (ert-info
+            ("The unauthenticated request reaches the server")
+            (should
+             (zerop
+              (apply #'call-process
+                     "curl"
+                     nil
+                     t
+                     nil
+                     "--silent"
+                     "--show-error"
+                     "--max-time"
+                     "5"
+                     "--output"
+                     "/dev/null"
+                     "--write-out"
+                     "%{http_code}"
+                     (concat omnigent-server-url "/v1/sessions")
+                     headers))))
+           (ert-info
+            ("The server rejects the unauthenticated request")
+            (should (equal (buffer-string) "401")))))
        (cl-letf (((symbol-function 'omnigent-sessions--refreshed)
                   (lambda (number status body)
                     (setq list-status status)
@@ -101,17 +113,21 @@
            (unwind-protect
                (progn
                  (omnigent-connect omnigent-server-url)
-                 (should
-                  (= 200
-                     (omnigent-integration--wait
-                      (lambda () list-status))))
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (omnigent-session-updates-connected
-                     omnigent-sessions-updates)))
-                 (should (= password-calls 1)))
+                 (ert-info
+                  ("One password prompt authenticates the session list and live updates")
+                  (should
+                   (= 200
+                      (omnigent-integration--wait
+                       (lambda () list-status))))
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-session-updates-connected
+                      omnigent-sessions-updates)))
+                  (should (= password-calls 1))))
              (omnigent-disconnect)))
          (omnigent-integration--check-auth-stream)
-         (should (= password-calls 2)))))))
+         (ert-info
+          ("Opening the authenticated stream prompts for the password again")
+          (should (= password-calls 2))))))))
 
 ;;; omnigent-integration-auth-test.el ends here

@@ -65,6 +65,11 @@ Unit tests alone are not sufficient for a journey. Use unit tests in
   Do not stub `transient-setup` or the minibuffer by hand. If no step covers
   a user action, add a step to `omnigent-integration-steps.el` and add a
   unit test for it in `test/unit/omnigent-integration-steps-test.el`.
+- Always use `ert-info` around integration assertions and waits, including
+  those in shared helpers. Describe the action and expected result so a
+  failure identifies the step. Group related assertions for one result in
+  the same block. Include the command or input when a loop checks several
+  cases.
 - Wait for asynchronous results with `omnigent-integration--wait`. Do not
   use fixed sleeps.
 - The tests run in a graphical frame. Check graphical results, such as an

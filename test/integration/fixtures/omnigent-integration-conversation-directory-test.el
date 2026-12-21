@@ -35,31 +35,38 @@
                      run "Conversation directory" nil workspace)))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
-                 (should
-                  (file-equal-p
-                   default-directory (expand-file-name "~/")))
+                 (ert-info
+                  ("The conversation uses the local home directory")
+                  (should
+                   (file-equal-p
+                    default-directory (expand-file-name "~/"))))
                  (with-temp-file file
                    (insert updated))
                  (let ((inhibit-read-only t))
                    (goto-char (point-max))
                    (omnigent--attachment-open
                     (insert-text-button path))))
-               (setq file-buffer
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (seq-find
-                         (lambda (buffer)
-                           (equal
-                            (buffer-local-value
-                             'omnigent--workspace-file-source buffer)
-                            (list
-                             omnigent-transport--generation id path)))
-                         (buffer-list)))))
+               (setq
+                file-buffer
+                (ert-info
+                 ("Opening the workspace file displays its preview")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (seq-find
+                     (lambda (buffer)
+                       (equal
+                        (buffer-local-value
+                         'omnigent--workspace-file-source buffer)
+                        (list
+                         omnigent-transport--generation id path)))
+                     (buffer-list))))))
                (with-current-buffer file-buffer
-                 (should buffer-read-only)
-                 (should-not (file-remote-p buffer-file-name))
-                 (should-not (equal buffer-file-name file))
-                 (should (equal (buffer-string) updated)))))
+                 (ert-info
+                  ("The read-only preview shows updated contents in a separate local file")
+                  (should buffer-read-only)
+                  (should-not (file-remote-p buffer-file-name))
+                  (should-not (equal buffer-file-name file))
+                  (should (equal (buffer-string) updated))))))
          (when (buffer-live-p file-buffer)
            (kill-buffer file-buffer))
          (omnigent-disconnect))))))
