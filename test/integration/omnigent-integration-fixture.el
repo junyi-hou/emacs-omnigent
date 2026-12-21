@@ -503,30 +503,59 @@ an `unwind-protect' cleanup clause."
             (when (file-directory-p root)
               (delete-directory root t))))))))
 
-(defun omnigent-integration--stop-codex-processes (root previous)
-  "Request shutdown of fixture Codex processes and return their live PIDs.
-ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
-  ;; App servers and MCP bridges retain the session directory in their
-  ;; arguments even after the runner exits and they are reparented.
+(defun omnigent-integration--process-home (pid)
+  "Return the HOME value in the environment of process PID, or nil.
+Read it from procfs, so return nil on systems without it."
+  (let ((file (format "/proc/%d/environ" pid)))
+    (when (file-readable-p file)
+      (ignore-errors
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (insert-file-contents-literally file)
+          (seq-some
+           (lambda (entry)
+             (and (string-prefix-p "HOME=" entry)
+                  (substring entry 5)))
+           (split-string (buffer-string) "\0" t)))))))
+
+(defun omnigent-integration--fixture-process-p (pid args root)
+  "Return non-nil when process PID with ARGS belongs to the fixture at ROOT."
   (let ((directory
          (expand-file-name "home/.omnigent/codex-native/" root))
-        live)
+        (home (omnigent-integration--process-home pid)))
+    (or
+     ;; Agent CLIs and their helpers inherit the fixture HOME.  This
+     ;; catches Claude Code and other runners that keep writing there.
+     (and home
+          (string-equal
+           (directory-file-name home)
+           (directory-file-name (expand-file-name "home" root))))
+     ;; App servers and MCP bridges retain the session directory in their
+     ;; arguments even after the runner exits and they are reparented.
+     (and (string-search directory args)
+          (or
+           (and (string-search "mcp_servers.omnigent.args=" args)
+                (string-search " app-server --listen " args))
+           (string-search
+            "codex_native.mcp_bridge serve-mcp --bridge-dir "
+            args))))))
+
+(defun omnigent-integration--stop-detached-processes (root previous)
+  "Request shutdown of detached fixture processes and return their live PIDs.
+ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
+  (let (live)
     (dolist (pid (list-system-processes))
       (let* ((attributes (process-attributes pid))
              (args (alist-get 'args attributes)))
         (when (and args
+                   (/= pid (emacs-pid))
                    (not (equal (alist-get 'state attributes) "Z"))
-                   (string-search directory args)
-                   (or
-                    (and (string-search
-                          "mcp_servers.omnigent.args=" args)
-                         (string-search " app-server --listen " args))
-                    (string-search
-                     "codex_native.mcp_bridge serve-mcp --bridge-dir "
-                     args)))
+                   (omnigent-integration--fixture-process-p
+                    pid args root))
           (push pid live)
           (unless (memq pid previous)
-            (message "Stopping fixture Codex process %d" pid)
+            (message "Stopping fixture process %d: %s"
+                     pid (truncate-string-to-width args 120))
             (signal-process pid 'SIGTERM)))))
     live))
 
@@ -547,9 +576,9 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
       (when (buffer-live-p log)
         (kill-buffer log)))
     (let ((root (omnigent-integration-run-root run))
-          codex)
+          detached)
       (ert-info
-       ("Fixture descendants and detached Codex processes exit before cleanup")
+       ("Fixture descendants and detached processes exit before cleanup")
        (condition-case nil
            (omnigent-integration--wait
             (lambda ()
@@ -561,17 +590,17 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
                                'state (process-attributes pid))))
                          (and state (not (equal state "Z")))))
                      descendants))
-              (setq codex
-                    (omnigent-integration--stop-codex-processes
-                     root codex))
-              (not (or descendants codex))))
+              (setq detached
+                    (omnigent-integration--stop-detached-processes
+                     root detached))
+              (not (or descendants detached))))
          (ert-test-failed
           (ert-fail
            (list
             "Fixture processes still running"
             :root root
             :descendants descendants
-            :codex codex)))))
+            :detached detached)))))
       (when (file-directory-p root)
         (delete-directory root t)))))
 
