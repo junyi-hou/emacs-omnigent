@@ -1212,7 +1212,8 @@ Check that MIRROR also receives and clears the request, if supplied."
     field))
 
 (ert-deftest omnigent-integration-messaging-elicitation-direct ()
-  "Approve and decline requests, then submit a form without losing the draft."
+  "Approve and decline requests, then submit forms without losing the draft.
+Submit a text field, then pick one dropdown and leave another unanswered."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -1306,8 +1307,10 @@ Check that MIRROR also receives and clears the request, if supplied."
                            (notify
                             (omnigent-integration--elicitation-field
                              "notify")))
-                       (should (eq (widget-value channel) :unanswered))
-                       (should (eq (widget-value notify) :unanswered))
+                       (ert-info
+                        ("Untouched dropdowns start as Unanswered")
+                        (should (eq (widget-value channel) :unanswered))
+                        (should (eq (widget-value notify) :unanswered)))
                        (widget-value-set channel "stable")
                        (widget-apply channel :notify channel))))))))
          (omnigent-disconnect))))))
@@ -1425,8 +1428,11 @@ Check that both conversations clear the requests and retain their drafts."
                            (notes
                             (omnigent-integration--elicitation-field
                              "notes")))
-                       (should (= 2 (length (widget-get branch :buttons))))
-                       (should-not (widget-value branch))
+                       (ert-info
+                        ("The radio question has no Unanswered button and starts unselected")
+                        (should
+                         (= 2 (length (widget-get branch :buttons))))
+                        (should-not (widget-value branch)))
                        (widget-apply
                         (nth 1 (widget-get branch :buttons))
                         :action)
