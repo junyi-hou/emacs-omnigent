@@ -10,19 +10,23 @@ and how to update this list.
 | Log in with a password | `omnigent-integration-auth-test.el` |
 | Log in to a host from the minibuffer | `omnigent-integration-host-login-test.el` |
 | Create and manage sessions in the list | `omnigent-integration-session-management-test.el` |
-| Select a parent session | `omnigent-integration-parent-session-test.el` |
+| Select a parent session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-parent-session`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
+| Follow delegated work and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
-| Answer an elicitation | `omnigent-integration-elicitation-test.el` |
-| Interrupt a turn | `omnigent-integration-interrupt-test.el` |
-| Fork a session | `omnigent-integration-fork-test.el` |
-| Ask in a side chat | `omnigent-integration-side-chat-test.el` |
-| Move a session to another host | `omnigent-integration-move-test.el` |
+| Answer approvals and forms without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
+| Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
+| Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
+| Fork a session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-fork-from-response`) |
+| Ask in a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
+| Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
-| Recover after sleep or a stream drop | `omnigent-integration-sleep-recovery-test.el`, `omnigent-integration-stream-drop-test.el` |
-| Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-review-test.el` |
+| Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
+| Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
+| Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
+| Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
 | Quote an agent reply into the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Upload or paste a file into the composer | none |
 | Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |

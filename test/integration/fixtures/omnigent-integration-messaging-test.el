@@ -6,6 +6,7 @@
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
 (require 'omnigent-integration-steps)
+(require 'wid-edit)
 
 (defun omnigent-integration--check-message-history (texts)
   "Check that each of TEXTS appears once, in order, in read-only history."
@@ -594,6 +595,949 @@ Journeys, in order:
                   (omnigent-integration--check-assistant-image)))))
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
+
+(defun omnigent-integration--write-delegation-agent
+    (root meta-message)
+  "Write a delegation bundle with one worker and a skill using META-MESSAGE under ROOT."
+  (let*
+      ((bundle (expand-file-name "delegation" root))
+       (worker (expand-file-name "agents/worker" bundle))
+       (skill (expand-file-name "skills/fixture-context" bundle))
+       (executor
+        (concat
+         "spec_version: 1\nexecutor:\n  type: omnigent\n"
+         "  auth: {type: provider, name: test-mock}\n"
+         "  config: {harness: openai-agents}\n"
+         "llm: {model: mock-model}\n"
+         "os_env: {type: caller_process, cwd: ., sandbox: {type: none}}\n")))
+    (make-directory worker t)
+    (make-directory skill t)
+    (with-temp-file (expand-file-name "SKILL.md" skill)
+      (insert
+       "---\nname: fixture-context\ndescription: Supply test context.\n---\n"
+       meta-message
+       "\n"))
+    (with-temp-file (expand-file-name "config.yaml" bundle)
+      (insert
+       executor
+       "name: delegation-fixture\nprompt: Delegate work to the worker.\n"
+       "tools: {agents: [worker]}\n"))
+    (with-temp-file (expand-file-name "config.yaml" worker)
+      (insert executor "name: worker\nprompt: Report the result.\n"))
+    bundle))
+
+(defun omnigent-integration--delegation-session (run meta-message)
+  "Create a session in RUN with a worker and a skill containing META-MESSAGE.
+Upload the bundle with the session so other tests retain their default agents."
+  (let* ((root (omnigent-integration-run-root run))
+         (default-directory
+          (file-name-as-directory
+           (omnigent-integration--write-delegation-agent
+            root meta-message)))
+         (host (omnigent-integration--start-mock-host run))
+         (metadata
+          (json-encode
+           `((host_id . ,host)
+             (workspace . ,root)
+             (model_override . "mock-model")
+             (title . "Delegation journey")))))
+    (with-temp-buffer
+      (should
+       (zerop
+        (call-process "tar"
+                      nil
+                      t
+                      nil
+                      "-czf"
+                      "agent.tar.gz"
+                      "config.yaml"
+                      "agents"
+                      "skills")))
+      (should
+       (zerop
+        (call-process "curl"
+                      nil
+                      t
+                      nil
+                      "--silent"
+                      "--show-error"
+                      "--fail-with-body"
+                      "--max-time"
+                      (number-to-string omnigent-integration--timeout)
+                      "--form-string"
+                      (concat "metadata=" metadata)
+                      "--form"
+                      "bundle=@agent.tar.gz;type=application/gzip"
+                      (concat omnigent-server-url "/v1/sessions"))))
+      (goto-char (point-min))
+      (let ((id
+             (alist-get
+              'session_id (json-parse-buffer :object-type 'alist))))
+        (should (stringp id))
+        id))))
+
+(defun omnigent-integration--release-delegation-gate (mock gate)
+  "Wait for the named GATE on MOCK and release it."
+  (let ((omnigent-server-url mock)
+        (url-request-method "POST"))
+    (omnigent-integration--wait
+     (lambda ()
+       (eq
+        t
+        (alist-get
+         'released
+         (omnigent-integration--get-json
+          (concat "/gate/release?gate=" gate))))))))
+
+(defun omnigent-integration--check-delegation-transcript
+    (parent-reply meta-reply meta-message worker-reply)
+  "Check visible replies and hidden work messages in the parent's transcript."
+  (should (omnigent-integration--message-position parent-reply))
+  (should (omnigent-integration--message-position meta-reply))
+  (should
+   (omnigent-integration--message-position "You:\n/fixture-context"))
+  (should-not (omnigent-integration--message-position meta-message))
+  ;; The inbox can retain the worker reply and notice inside a collapsed tool block.
+  (dolist (text (list worker-reply "[System: sub-agent"))
+    (save-excursion
+      (goto-char (point-min))
+      (while (search-forward text nil t)
+        (should (invisible-p (match-beginning 0)))))))
+
+(ert-deftest omnigent-integration-messaging-agent-delegation ()
+  "Follow delegated work in the session list and open the worker conversation.
+Read the parent's answer, run a skill, and reopen the conversation.
+Check that internal notifications and skill context stay hidden."
+  (let
+      ((meta-message
+        "Delegation fixture internal context, hidden from the transcript"))
+    (omnigent-integration-with-run
+     run
+     (let*
+         ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (mock (omnigent-integration-run-mock-url run))
+          ;; The mock chooses the longest match in the conversation.
+          ;; Keep the prompt shorter than the inbox notification match.
+          (prompt "Delegate one fixture task")
+          (child-prompt "Delegation fixture worker task")
+          (worker-reply "The worker found the answer.")
+          (parent-reply "The parent collected the answer.")
+          (meta-reply "The parent received the context."))
+       (omnigent-integration-mock-reply
+        run prompt
+        `(((block . t)
+           (gate . "dispatch")
+           (tool_calls
+            .
+            [((call_id . "delegation-dispatch")
+              (name . "sys_session_send")
+              (arguments
+               .
+               ,(json-encode
+                 `((agent . "worker")
+                   (title . "fixture-worker")
+                   (args . ,child-prompt)))))]))
+          ((text . "The parent dispatched the worker.")
+           (block . t)
+           (gate . "delegation-wait")))
+        ["sys_session_send"])
+       (omnigent-integration-mock-reply
+        run
+        child-prompt
+        `(((text . ,worker-reply) (block . t) (gate . "worker")))
+        [])
+       (omnigent-integration-mock-reply
+        run "Call sys_read_inbox to collect."
+        `(((tool_calls
+            .
+            [((call_id . "delegation-inbox")
+              (name . "sys_read_inbox")
+              (arguments . "{}"))]))
+          ((text . ,parent-reply)))
+        ["sys_read_inbox"])
+       (omnigent-integration-mock-reply
+        run
+        meta-message
+        `(((text . ,meta-reply)))
+        ["sys_session_send"])
+       (save-window-excursion
+         (unwind-protect
+             (condition-case err
+                 (progn
+                   (omnigent-connect omnigent-server-url)
+                   (let* ((parent
+                           (omnigent-integration--delegation-session
+                            run meta-message))
+                          (parent-buffer
+                           (omnigent-integration--open-session-row
+                            parent))
+                          (children-path
+                           (format "/v1/sessions/%s/child_sessions"
+                                   parent))
+                          child)
+                     (with-current-buffer parent-buffer
+                       (omnigent-integration-send parent prompt)
+                       (ert-info
+                        ("The parent shows a busy row and spinner")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (and
+                            (omnigent-integration--session-row-spinner
+                             parent)
+                            (member
+                             (overlay-get
+                              omnigent-conversation--busy-overlay
+                              'before-string)
+                             '("|" "/" "-" "\\")))))))
+                     (omnigent-integration--release-delegation-gate
+                      mock "dispatch")
+                     (ert-info
+                      ("The running child creates a collapsed branch without a refresh")
+                      (setq child
+                            (omnigent-integration--wait
+                             (lambda ()
+                               (let*
+                                   ((rows
+                                     (alist-get
+                                      'data
+                                      (omnigent-integration--get-json
+                                       children-path)))
+                                    (id (alist-get 'id (car rows))))
+                                 (when (and
+                                        id
+                                        (omnigent-sessions-children
+                                         parent))
+                                   id))))))
+                     (save-selected-window
+                       (select-window
+                        (get-buffer-window "*omnigent-sessions*"))
+                       (goto-char
+                        (omnigent-integration--session-row parent))
+                       (should (looking-at "  ▸ | Delegation"))
+                       (should-not
+                        (omnigent-integration--session-row child))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--session-row-spinner
+                            child))))
+                       (should
+                        (= (omnigent-integration--session-row child)
+                           (line-beginning-position 2)))
+                       (should
+                        (save-excursion
+                          (forward-line 1)
+                          (looking-at "      | worker:")))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (eq
+                         (point)
+                         (omnigent-integration--session-row parent)))
+                       (should-not
+                        (omnigent-integration--session-row child))
+                       (omnigent-integration-press "TAB")
+                       (should
+                        (eq
+                         (point)
+                         (omnigent-integration--session-row parent)))
+                       (should
+                        (omnigent-integration--session-row child)))
+                     (with-current-buffer parent-buffer
+                       (ert-info
+                        ("The parent's spinner advances while the child is running")
+                        (let
+                            ((row-frame
+                              (omnigent-integration--session-row-spinner
+                               parent))
+                             (frame
+                              (overlay-get
+                               omnigent-conversation--busy-overlay
+                               'before-string))
+                             (frames '("|" "/" "-" "\\")))
+                          (should (member frame frames))
+                          (omnigent-integration--wait
+                           (lambda ()
+                             (let
+                                 ((next
+                                   (overlay-get
+                                    omnigent-conversation--busy-overlay
+                                    'before-string)))
+                               (should (member next frames))
+                               ;; Upstream v0.25.0 can report the running
+                               ;; child as idle for a moment, in the child
+                               ;; list and in session updates, and the row
+                               ;; then shows no spinner.  Require both
+                               ;; spinners when the frame advances instead
+                               ;; of on every poll.
+                               (and
+                                (omnigent-integration--session-row-spinner
+                                 parent)
+                                (omnigent-integration--session-row-spinner
+                                 child)
+                                (not (equal next frame))
+                                (not
+                                 (equal
+                                  row-frame
+                                  (omnigent-integration--session-row-spinner
+                                   parent))))))))))
+                     (let ((child-buffer
+                            (omnigent-integration--open-session-row
+                             child)))
+                       (should
+                        (get-buffer-window "*omnigent-sessions*"))
+                       (should-not (eq parent-buffer child-buffer))
+                       (omnigent-integration--release-delegation-gate
+                        mock "worker")
+                       (with-current-buffer child-buffer
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (and
+                             (omnigent-integration--message-position
+                              worker-reply)
+                             (eq
+                              (omnigent-integration--session-row-face
+                               child)
+                              'omnigent-session-idle)
+                             (not
+                              (omnigent-integration--session-row-spinner
+                               child)))))
+                         (let ((host
+                                (buffer-local-value
+                                 'omnigent-conversation-host-id
+                                 parent-buffer)))
+                           (should host)
+                           (should
+                            (equal
+                             omnigent-conversation-host-id host)))
+                         (should-not
+                          (omnigent-integration--message-position
+                           parent-reply))))
+                     (omnigent-integration--release-delegation-gate
+                      mock "delegation-wait")
+                     (with-current-buffer
+                         (omnigent-integration--open-session-row
+                          parent)
+                       (ert-info
+                        ("The parent shows its own reply and returns to idle")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (and
+                            (omnigent-integration--message-position
+                             parent-reply)
+                            (eq
+                             (omnigent-integration--session-row-face
+                              parent)
+                             'omnigent-session-idle)
+                            (not
+                             (omnigent-integration--session-row-spinner
+                              parent))
+                            (equal
+                             (overlay-get
+                              omnigent-conversation--busy-overlay
+                              'before-string)
+                             " ")))))
+                       (omnigent-integration-send
+                        parent "/fixture-context")
+                       (ert-info
+                        ("Hidden context reaches the parent and the server history")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--message-position
+                            meta-reply)))
+                        (let ((items
+                               (alist-get
+                                'data
+                                (omnigent-integration--get-json
+                                 (format "/v1/sessions/%s/items"
+                                         parent)))))
+                          (should
+                           (string-search
+                            "[System: sub-agent worker/fixture-worker finished (completed)"
+                            (json-encode items)))
+                          (should
+                           (seq-some
+                            (lambda (item)
+                              (let ((output (alist-get 'output item)))
+                                (and (stringp output)
+                                     (string-search
+                                      worker-reply output))))
+                            items))
+                          (should
+                           (seq-some
+                            (lambda (item)
+                              (and (eq
+                                    (alist-get 'is_meta item) t)
+                                   (string-search
+                                    meta-message (json-encode item))))
+                            items))))
+                       (omnigent-integration--check-delegation-transcript
+                        parent-reply
+                        meta-reply
+                        meta-message
+                        worker-reply))
+                     (kill-buffer parent-buffer)
+                     (with-current-buffer
+                         (omnigent-integration--open-session-row
+                          parent)
+                       (omnigent-integration--check-delegation-transcript
+                        parent-reply
+                        meta-reply
+                        meta-message
+                        worker-reply))))
+               (error
+                (message "Session list:\n%s"
+                         (with-current-buffer "*omnigent-sessions*"
+                           (buffer-string)))
+                (message "Current buffer:\n%s" (buffer-string))
+                (dolist (log (omnigent-integration-run-logs run))
+                  (message "%s:\n%s"
+                           (buffer-name log)
+                           (omnigent-integration--log-text log)))
+                (signal (car err) (cdr err))))
+           (omnigent-disconnect)))))))
+
+(defun omnigent-integration--answer-request
+    (session-id
+     request-id title params label expected &optional fill mirror)
+  "Answer REQUEST-ID owned by SESSION-ID in the current buffer.
+TITLE and PARAMS describe the request.  Click LABEL and compare the
+verdict with EXPECTED.  Call FILL to enter answers, if supplied.
+Check that MIRROR also receives and clears the request, if supplied."
+  (let*
+      ((path (format "/v1/sessions/%s" session-id))
+       (request-path (concat path "/elicitations/" request-id))
+       (params (append `((mode . "form") (message . ,title)) params))
+       (draft-offset (- (point-max) (point)))
+       result
+       ;; This hook holds the request open and returns the actual verdict.
+       (response
+        (let ((url-request-method "POST")
+              (url-request-extra-headers
+               '(("Content-Type" . "application/json")))
+              (url-request-data
+               (json-encode
+                `((elicitation_id . ,request-id)
+                  (params . ,params)))))
+          (url-retrieve (concat
+                         omnigent-server-url
+                         path
+                         "/hooks/antigravity-elicitation-request")
+                        (lambda (status)
+                          (unwind-protect
+                              (setq result
+                                    (if (or (plist-get status :error)
+                                            (not
+                                             (eq
+                                              url-http-response-status
+                                              200)))
+                                        (list
+                                         status
+                                         url-http-response-status)
+                                      (goto-char
+                                       url-http-end-of-headers)
+                                      (json-parse-buffer
+                                       :object-type 'alist)))
+                            (kill-buffer (current-buffer))))
+                        nil t t))))
+    (unwind-protect
+        (progn
+          (dolist (buffer (delq nil (list (current-buffer) mirror)))
+            (with-current-buffer buffer
+              (omnigent-integration--wait
+               (lambda ()
+                 (omnigent-integration--message-position
+                  (concat "> " title))))))
+          (should (= (- (point-max) (point)) draft-offset))
+          (should
+           (string-suffix-p "> Unsent release draft" (buffer-string)))
+          (should
+           (equal
+            "pending"
+            (alist-get
+             'status (omnigent-integration--get-json request-path))))
+          (when fill
+            (funcall fill))
+          (let ((button
+                 (seq-find
+                  (lambda (widget)
+                    (and (widget-get widget :response-action)
+                         (equal (widget-value widget) label)))
+                  omnigent-conversation--widgets)))
+            (should button)
+            (widget-apply button :action))
+          (omnigent-integration--wait (lambda () result))
+          (dolist (entry expected)
+            (should
+             (equal (alist-get (car entry) result) (cdr entry))))
+          (dolist (buffer (delq nil (list (current-buffer) mirror)))
+            (with-current-buffer buffer
+              (omnigent-integration--wait
+               (lambda ()
+                 (not
+                  (omnigent-integration--message-position title))))))
+          (should
+           (equal
+            "resolved"
+            (alist-get
+             'status (omnigent-integration--get-json request-path))))
+          (should (= (- (point-max) (point)) draft-offset))
+          (should
+           (string-suffix-p
+            "> Unsent release draft" (buffer-string))))
+      (when (buffer-live-p response)
+        (kill-buffer response)))))
+
+(defun omnigent-integration--elicitation-field (name)
+  "Return the request field widget named NAME."
+  (let ((field
+         (seq-find
+          (lambda (widget)
+            (equal (widget-get widget :field-name) name))
+          omnigent-conversation--widgets)))
+    (should field)
+    field))
+
+(ert-deftest omnigent-integration-messaging-elicitation-direct ()
+  "Approve and decline requests, then submit a form without losing the draft."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Direct requests"))
+                    (parent
+                     (omnigent-integration--open-session-row id))
+                    (approval
+                     '((policy_name . "integration_approval"))))
+               (with-current-buffer parent
+                 (goto-char (point-max))
+                 (insert "Unsent release draft")
+                 (backward-char 5)
+                 (ert-info
+                  ("Accept and decline standard requests")
+                  (omnigent-integration--answer-request
+                   id
+                   "elicit_integration_accept"
+                   "Prepare the release?"
+                   approval
+                   "Approve"
+                   '((action . "accept")))
+                  (omnigent-integration--answer-request
+                   id
+                   "elicit_integration_decline"
+                   "Publish the draft?"
+                   approval
+                   "Decline"
+                   '((action . "decline"))))
+                 (ert-info
+                  ("Submit a schema answer")
+                  (omnigent-integration--answer-request
+                   id
+                   "elicit_integration_schema"
+                   "Which branch should I use?"
+                   '((requestedSchema
+                      .
+                      ((type . "object")
+                       (required . ["branch"])
+                       (properties
+                        .
+                        ((branch
+                          .
+                          ((type . "string")
+                           (title . "Release branch"))))))))
+                   "Submit"
+                   '((action . "accept")
+                     (content . ((branch . "release/2.4"))))
+                   (lambda ()
+                     (save-excursion
+                       (goto-char
+                        (widget-field-start
+                         (omnigent-integration--elicitation-field
+                          "branch")))
+                       (insert "release/2.4"))))))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-messaging-elicitation-mirrored ()
+  "Answer a child approval from the parent, then a question from the child.
+Check that both conversations clear the requests and retain their drafts."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Mirrored requests"))
+                    (parent
+                     (omnigent-integration--open-session-row id))
+                    child-id
+                    child)
+               (omnigent-transport-request
+                "POST" "/v1/sessions"
+                (lambda (status body)
+                  (should (omnigent-transport-success-p status))
+                  (setq child-id (alist-get 'id body)))
+                `((agent_id
+                   .
+                   ,(alist-get
+                     'id
+                     (seq-find
+                      (lambda (agent)
+                        (equal
+                         (alist-get 'name agent) "codex-native-ui"))
+                      (alist-get
+                       'data
+                       (omnigent-integration--get-json
+                        "/v1/agents")))))
+                  (parent_session_id . ,id)
+                  (title . "Elicitation child")))
+               (omnigent-integration--wait (lambda () child-id))
+               (omnigent-conversation-open child-id)
+               (setq child (omnigent-sessions-buffer child-id))
+               (with-current-buffer child
+                 (omnigent-integration--wait
+                  #'omnigent-conversation-ready-p)
+                 (goto-char (point-max))
+                 (insert "Unsent release draft"))
+               (with-current-buffer parent
+                 (goto-char (point-max))
+                 (insert "Unsent release draft")
+                 (backward-char 5)
+                 (ert-info
+                  ("Choose a persistence scope from the parent")
+                  (omnigent-integration--answer-request
+                   child-id
+                   "elicit_integration_persist"
+                   "Allow the release tool?"
+                   '((policy_name . "codex_native_mcp_elicitation")
+                     (_meta
+                      .
+                      ((codex_approval_kind . "mcp_tool_call")
+                       (persist . ["session" "always"]))))
+                   "Always allow"
+                   '((action . "accept")
+                     (_meta . ((persist . "always"))))
+                   (lambda ()
+                     (should
+                      (member
+                       "Approve for this session"
+                       (mapcar
+                        #'widget-value
+                        omnigent-conversation--widgets))))
+                   child)))
+               (with-current-buffer child
+                 (ert-info
+                  ("Select an option and enter a custom answer from the child")
+                  (omnigent-integration--answer-request
+                   child-id
+                   "elicit_integration_question"
+                   "Plan the release"
+                   '((policy_name . "codex_native_request_user_input")
+                     (ask_user_question
+                      .
+                      ((questions
+                        .
+                        [((id . "branch")
+                          (question . "Pick a branch")
+                          (isOther . :json-false)
+                          (options
+                           .
+                           [((label . "main")) ((label . "stable"))]))
+                         ((id . "notes")
+                          (question . "Which notes?") (isOther . t)
+                          (options
+                           . [((label . "Default notes"))]))]))))
+                   "Submit"
+                   '((action . "accept")
+                     (content
+                      .
+                      ((branch . "stable") (notes . "Custom notes"))))
+                   (lambda ()
+                     (let ((branch
+                            (omnigent-integration--elicitation-field
+                             "branch"))
+                           (notes
+                            (omnigent-integration--elicitation-field
+                             "notes")))
+                       (widget-apply
+                        (nth 2 (widget-get branch :buttons))
+                        :action)
+                       (widget-apply
+                        (car (last (widget-get notes :buttons)))
+                        :action)
+                       (save-excursion
+                         (goto-char
+                          (widget-field-start
+                           (car (last (widget-get notes :children)))))
+                         (insert "Custom notes"))))
+                   parent)))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-messaging-side-chat ()
+  "Ask through /btw, reopen from the session list, and use the Lisp API."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect nil)
+         (prompt "Side chat source prompt")
+         (source-reply "The source response is ready.")
+         (btw-question "Side chat interactive question")
+         (btw-reply "The interactive side chat answered.")
+         (api-question "Side chat programmatic question")
+         (api-reply "The programmatic side chat answered."))
+     (dolist (exchange
+              (list
+               (cons prompt source-reply)
+               (cons btw-question btw-reply)
+               (cons api-question api-reply)))
+       (omnigent-integration-mock-reply
+        run
+        (car exchange)
+        `(((text . ,(cdr exchange)) (stream . t)))))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Side chat journey"))
+                    (source
+                     (progn
+                       (omnigent-conversation-open id)
+                       (omnigent-sessions-buffer id)))
+                    side
+                    result)
+               (with-current-buffer source
+                 (omnigent-integration--wait
+                  #'omnigent-conversation-ready-p)
+                 (goto-char (point-max))
+                 (insert prompt)
+                 (omnigent-integration-press "C-c C-c")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (and (omnigent-conversation-ready-p)
+                         (equal omnigent-conversation--status "idle")
+                         (omnigent-integration--message-position
+                          source-reply))))
+                 (goto-char (point-max))
+                 (insert "/btw " btw-question)
+                 (omnigent-integration-press "C-c C-c"))
+               (setq side
+                     (omnigent-integration--wait
+                      (lambda ()
+                        (let ((buffer
+                               (window-buffer (selected-window))))
+                          (when (buffer-local-value
+                                 'omnigent--conversation-side-chat-p
+                                 buffer)
+                            buffer)))))
+               (with-current-buffer side
+                 (should-not
+                  (equal omnigent-conversation-session-id id))
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (omnigent-integration--message-position
+                     btw-reply)))
+                 (let ((host
+                        (buffer-local-value
+                         'omnigent-conversation-host-id source)))
+                   (should host)
+                   (should
+                    (equal omnigent-conversation-host-id host)))
+                 (should
+                  (omnigent-integration--message-position
+                   btw-question)))
+               (let ((side-id
+                      (buffer-local-value
+                       'omnigent-conversation-session-id side)))
+                 (kill-buffer side)
+                 (omnigent-session-list)
+                 (let ((position
+                        (omnigent-integration--wait
+                         (lambda
+                           ()
+                           (omnigent-integration--session-row id)))))
+                   (with-selected-window (get-buffer-window
+                                          "*omnigent-sessions*")
+                     (goto-char position)
+                     (omnigent-session-toggle-tree)))
+                 (setq side
+                       (omnigent-integration--open-session-row
+                        side-id))
+                 (with-current-buffer side
+                   (should omnigent--conversation-side-chat-p)
+                   (should
+                    (omnigent-integration--message-position
+                     btw-question))
+                   (should
+                    (omnigent-integration--message-position
+                     btw-reply))))
+               (let ((buffers (buffer-list)))
+                 (omnigent-side-chat-ask
+                  id api-question
+                  (lambda (status body)
+                    (setq result (cons status body))))
+                 (omnigent-integration--wait (lambda () result))
+                 (should (omnigent-transport-success-p (car result)))
+                 (should (equal (cdr result) api-reply))
+                 (dolist (buffer (buffer-list))
+                   (when (buffer-local-value
+                          'omnigent--conversation-side-chat-p buffer)
+                     (should (memq buffer buffers)))))
+               (with-current-buffer source
+                 (should (string-suffix-p "> " (buffer-string)))
+                 (dolist (text
+                          (list
+                           btw-question
+                           btw-reply
+                           api-question
+                           api-reply))
+                   (should-not
+                    (omnigent-integration--message-position text))))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-messaging-interrupt-and-continue ()
+  "Interrupt a live Codex reply and continue in the same Codex conversation."
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (mock (omnigent-integration-run-mock-url run))
+          (first-prompt "Interrupt fixture warmup")
+          (long-prompt "Interrupt fixture long turn")
+          (follow-up "Interrupt fixture continue")
+          (first-reply "Ready to write the report.")
+          (final-reply "Continuing the report now.")
+          (end-marker "section60")
+          (interruption "<turn_aborted>"))
+     (omnigent-integration-mock-reply
+      run "Interrupt fixture"
+      `(((text . ,first-reply))
+        ((text
+          .
+          ,(mapconcat (lambda (index) (format "section%02d" index))
+                      (number-sequence 1 60)
+                      " "))
+         (stream . t) (chunk_delay . 0.4))
+        ((text . ,final-reply))))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let ((id
+                    (omnigent-integration--mock-session
+                     run "Interrupt and continue")))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (goto-char (point-max))
+                 (insert first-prompt)
+                 (omnigent-integration-press "C-c C-c")
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (and (omnigent-integration--message-position
+                          first-reply)
+                         (eq
+                          (omnigent-integration--session-row-face id)
+                          'omnigent-session-idle)
+                         (not
+                          (omnigent-integration--session-row-spinner
+                           id)))))
+                 (goto-char (point-max))
+                 (insert long-prompt)
+                 (omnigent-integration-press "C-c C-c")
+                 (ert-info
+                  ("Interrupt after Codex starts streaming")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (omnigent-integration--message-position
+                       "section04")
+                      (omnigent-integration--session-row-spinner id)
+                      (member
+                       (overlay-get
+                        omnigent-conversation--busy-overlay
+                        'before-string)
+                       '("|" "/" "-" "\\")))))
+                  (should-not
+                   (omnigent-integration--message-position
+                    end-marker))
+                  (omnigent-integration-press "C-c C-k")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (not buffer-read-only)
+                      (eq
+                       (omnigent-integration--session-row-face id)
+                       'omnigent-session-idle)
+                      (not
+                       (omnigent-integration--session-row-spinner id))
+                      (equal
+                       (overlay-get
+                        omnigent-conversation--busy-overlay
+                        'before-string)
+                       " ")))))
+                 (goto-char (point-max))
+                 (insert follow-up)
+                 (omnigent-integration-press "C-c C-c")
+                 (let ((reply
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--message-position
+                            final-reply)))))
+                   (should
+                    (< (omnigent-integration--message-position
+                        first-reply)
+                       (omnigent-integration--message-position
+                        follow-up)
+                       reply)))
+                 (should-not
+                  (omnigent-integration--message-position
+                   end-marker))))
+             (ert-info
+              ("Check the follow-up continues the Codex conversation")
+              (let* ((omnigent-server-url mock)
+                     (requests
+                      (alist-get
+                       'requests
+                       (omnigent-integration--get-json
+                        "/mock/requests")))
+                     (continued nil))
+                (dolist (request requests)
+                  (let ((body (json-encode request)))
+                    (when-let* ((prompt-position
+                                 (string-search follow-up body)))
+                      (should-not
+                       (string-search "Conversation so far:" body))
+                      (when-let* ((marker-position
+                                   (string-search interruption body)))
+                        (should-not
+                         (string-search interruption body
+                                        (+ marker-position
+                                           (length interruption))))
+                        (when (< marker-position prompt-position)
+                          (setq continued t))))))
+                (should continued))))
+         (omnigent-disconnect))))))
 
 (defun omnigent-integration--select-text (text)
   "Select TEXT in the current buffer with the keys a user would press."

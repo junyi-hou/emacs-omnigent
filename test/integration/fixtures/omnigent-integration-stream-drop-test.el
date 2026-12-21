@@ -38,8 +38,61 @@
              (ert-fail (list "Unexpected server item" type item))))))
       (alist-get 'data page)))))
 
-(ert-deftest omnigent-integration-stream-drop ()
-  "Reconnect visible idle drops, hidden ones on send, and turns in progress."
+(defun omnigent-integration--warm-up-stream (id prompt reply)
+  "Send PROMPT in session ID and wait for REPLY and an idle session."
+  (goto-char (point-max))
+  (insert prompt)
+  (omnigent-integration-press "C-c C-c")
+  (omnigent-integration--wait
+   (lambda ()
+     (and (omnigent-integration--message-position reply)
+          (not (omnigent-conversation--busy-p))
+          (eq
+           (omnigent-integration--session-row-face id)
+           'omnigent-session-idle)))))
+
+(ert-deftest omnigent-integration-stream-drop-visible-idle ()
+  "Reconnect a visible idle conversation without sending a prompt."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t)
+         (prompt "Visible idle recovery warmup")
+         (reply "Ready for an idle drop."))
+     (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let ((id
+                    (omnigent-integration--mock-session
+                     run "Visible idle recovery")))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (omnigent-integration--warm-up-stream
+                  id prompt reply)
+                 (let ((idle-stream omnigent-conversation--stream))
+                   (ert-info
+                    ("Reconnect a visible idle conversation after a drop")
+                    (let ((attempt
+                           (omnigent-stream-attempt idle-stream)))
+                      (delete-process
+                       (omnigent-stream-process idle-stream))
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (and
+                          (> (omnigent-stream-attempt idle-stream)
+                             attempt)
+                          (process-live-p
+                           (omnigent-stream-process idle-stream))
+                          (not
+                           omnigent-conversation--loading))))))))))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-stream-drop-hidden-and-streaming ()
+  "Reconnect on send after a hidden drop and recover the reply midstream."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -76,33 +129,10 @@
                      run "Stream drop journey")))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
-                 (goto-char (point-max))
-                 (insert first-prompt)
-                 (omnigent-integration-press "C-c C-c")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (and (omnigent-integration--message-position
-                          first-reply)
-                         (not (omnigent-conversation--busy-p))
-                         (eq
-                          (omnigent-integration--session-row-face id)
-                          'omnigent-session-idle))))
+                 (omnigent-integration--warm-up-stream
+                  id first-prompt first-reply)
                  (let ((idle-stream omnigent-conversation--stream)
                        (conversation (current-buffer)))
-                   (ert-info
-                    ("Reconnect a visible idle conversation after a drop")
-                    (let ((attempt
-                           (omnigent-stream-attempt idle-stream)))
-                      (delete-process
-                       (omnigent-stream-process idle-stream))
-                      (omnigent-integration--wait
-                       (lambda ()
-                         (and
-                          (> (omnigent-stream-attempt idle-stream)
-                             attempt)
-                          (process-live-p
-                           (omnigent-stream-process idle-stream))
-                          (not omnigent-conversation--loading))))))
                    (ert-info
                     ("Wait for a prompt after a hidden idle drop")
                     (dolist (window

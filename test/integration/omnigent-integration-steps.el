@@ -244,16 +244,16 @@ Return the conversation buffer."
     (omnigent-integration-press "C-c C-c")
     (current-buffer)))
 
-(defun omnigent-integration-mock-reply (run match responses)
+(defun omnigent-integration-mock-reply
+    (run match responses &optional required-tools)
   "Make RUN's mock model answer prompts that contain MATCH with RESPONSES.
 RESPONSES is a list of response alists for the mock's /mock/configure
-route, such as ((text . \"Done\") (stream . t)).  Answer only agent
-turns, which offer the exec_command tool, and not side requests such
-as title generation."
+route, such as ((text . \"Done\") (stream . t)).  Match calls offering REQUIRED-TOOLS,
+which defaults to [\"exec_command\"].  Use [] for a worker without tools."
   (omnigent-integration--post-json
    (concat (omnigent-integration-run-mock-url run) "/mock/configure")
    `((match . ,match)
-     (required_tools . ["exec_command"])
+     (required_tools . ,(or required-tools ["exec_command"]))
      (responses . ,(vconcat responses)))))
 
 (provide 'omnigent-integration-steps)
