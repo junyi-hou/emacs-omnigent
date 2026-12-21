@@ -1534,7 +1534,7 @@ Check that both conversations clear the requests and retain their drafts."
         objective))))))
 
 (ert-deftest omnigent-integration-messaging-child-file ()
-  "Follow a parent reply link into a child workspace and read the linked line."
+  "Follow a reply link into a nested agent workspace and read the linked line."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -1571,7 +1571,7 @@ Check that both conversations clear the requests and retain their drafts."
                   (setq created body))
                 `((agent_id . ,(alist-get 'agent_id source))
                   (host_id . ,(alist-get 'host_id source))
-                  (parent_session_id . ,id)
+                  (sibling_source_id . ,id)
                   (workspace . ,child)
                   (model_override . "mock-model")
                   (title . "Report child")))
@@ -1584,12 +1584,26 @@ Check that both conversations clear the requests and retain their drafts."
                  (equal
                   (alist-get 'host_id created)
                   (alist-get 'host_id source))))
-               ;; A workspace becomes readable when its runner starts.
-               (let ((child-id (alist-get 'id created)))
+               ;; Family reads require a nested agent, not an execution child.
+               (let*
+                   ((child-id (alist-get 'id created))
+                    (members
+                     (alist-get
+                      'data
+                      (omnigent-integration--get-json
+                       "/v1/sessions?visibility=all&limit=100&expand_families=true")))
+                    (member
+                     (seq-find
+                      (lambda (row)
+                        (equal child-id (alist-get 'id row)))
+                      members)))
                  (ert-info
-                  ("The file belongs to a child of the reporting session")
+                  ("The reporting session represents the nested agent's family")
                   (should
-                   (equal (alist-get 'parent_session_id created) id)))
+                   (equal
+                    (alist-get
+                     'representative_id (alist-get 'family member))
+                    id)))
                  (with-current-buffer (omnigent-conversation-open
                                        child-id)
                    (omnigent-integration--command-history

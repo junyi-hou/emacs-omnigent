@@ -38,7 +38,7 @@ and how to update this list.
 | Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
 | Find a workspace file, attach it to a conversation and reopen it | `omnigent-integration-conversation-directory-test.el` |
 | Open a linked file in an agent reply | none |
-| Open a child-session file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
+| Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
 | Rewind a Claude session | none |
 | Set a goal | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
 | Change the model, reasoning effort and permission mode, then check informational commands | `omnigent-integration-settings-test.el` |
