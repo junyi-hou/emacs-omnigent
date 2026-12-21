@@ -18,6 +18,12 @@ call starts the Omnigent server and mock model. The remaining tests in the
 file reuse them. The runner releases the resources after the group finishes.
 A single selected test releases them when its `with-run` form ends.
 
+After stopping the host, the runner sends `SIGTERM` to remaining Codex app
+servers and MCP bridges that use the fixture’s bridge directory. It waits
+for them and the other descendants to exit before deleting the directory.
+If the wait times out, the runner reports the remaining process IDs and
+leaves the fixture directory intact.
+
 Use the same server settings throughout a file. Create fresh sessions in
 each test and disconnect on exit. Use distinct mock prompts and workspace
 paths when tests write files. Keep dependent steps in the same test.
