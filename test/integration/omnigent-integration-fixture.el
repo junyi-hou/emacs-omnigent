@@ -24,6 +24,7 @@
  server-url
  mock-url
  mock-host-id
+ mock-host-process
  environment
  processes
  process-groups
@@ -255,14 +256,15 @@ The process group keeps ownership of children if COMMAND exits first."
       (ert-info
        ("The mock host comes online")
        (omnigent-integration--wait
-        (lambda ()
-          (seq-some
-           (lambda (host)
-             (when (equal (alist-get 'status host) "online")
-               (alist-get 'host_id host)))
-           (alist-get
-            'hosts
-            (omnigent-integration--get-json "/v1/hosts")))))))))
+        (lambda () (omnigent-integration--online-host)))))))
+
+(defun omnigent-integration--online-host ()
+  "Return the online fixture host ID, or nil after disconnect."
+  (seq-some
+   (lambda (host)
+     (when (equal (alist-get 'status host) "online")
+       (alist-get 'host_id host)))
+   (alist-get 'hosts (omnigent-integration--get-json "/v1/hosts"))))
 
 (defun omnigent-integration--group-members (group-id)
   "Return live operating system process IDs in GROUP-ID."
@@ -657,25 +659,33 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
           (overlay-get overlay 'display))))))
 
 (defun omnigent-integration--start-mock-host (run)
-  "Return the mock host ID for RUN, starting its host once."
-  (or
-   (omnigent-integration-run-mock-host-id run)
-   (setf
-    (omnigent-integration-run-mock-host-id run)
-    (let ((process-environment
-           (omnigent-integration-run-environment run)))
-      (with-temp-file (expand-file-name "config.yaml"
-                                        (getenv
-                                         "OMNIGENT_CONFIG_HOME"))
-        (insert
-         (format
-          (concat
-           "providers:\n  test-mock:\n    kind: key\n"
-           "    default: [openai]\n    openai:\n"
-           "      base_url: %s/v1\n      api_key: mock-key\n"
-           "      wire_api: responses\n      models: {default: mock-model}\n")
-          (omnigent-integration-run-mock-url run))))
-      (omnigent-integration--start-host run)))))
+  "Reuse the live mock host for RUN or replace it after disconnect."
+  (let ((process (omnigent-integration-run-mock-host-process run)))
+    (if (and process (process-live-p process))
+        (omnigent-integration-run-mock-host-id run)
+      (when process
+        (ert-info
+         ("The server marks the previous host offline before restart")
+         (omnigent-integration--wait
+          (lambda () (not (omnigent-integration--online-host))))))
+      (let ((process-environment
+             (omnigent-integration-run-environment run)))
+        (with-temp-file (expand-file-name "config.yaml"
+                                          (getenv
+                                           "OMNIGENT_CONFIG_HOME"))
+          (insert
+           (format
+            (concat
+             "providers:\n  test-mock:\n    kind: key\n"
+             "    default: [openai]\n    openai:\n"
+             "      base_url: %s/v1\n      api_key: mock-key\n"
+             "      wire_api: responses\n      models: {default: mock-model}\n")
+            (omnigent-integration-run-mock-url run))))
+        (let ((id (omnigent-integration--start-host run)))
+          (setf
+           (omnigent-integration-run-mock-host-id run) id
+           (omnigent-integration-run-mock-host-process run) (car (omnigent-integration-run-processes run)))
+          id)))))
 
 (defun omnigent-integration--bundle-session
     (run directory title model files)

@@ -22,15 +22,29 @@
          (starts 0))
     (unwind-protect
         (cl-letf (((symbol-function 'omnigent-integration--start-host)
-                   (lambda (_run)
-                     (number-to-string (cl-incf starts)))))
+                   (lambda (run)
+                     (push (make-pipe-process
+                            :name "test-host"
+                            :noquery t)
+                           (omnigent-integration-run-processes run))
+                     (number-to-string (cl-incf starts))))
+                  ((symbol-function
+                    'omnigent-integration--online-host)
+                   #'ignore))
           (should
            (equal (omnigent-integration--start-mock-host first) "1"))
           (should
            (equal (omnigent-integration--start-mock-host first) "1"))
+          (delete-process
+           (omnigent-integration-run-mock-host-process first))
+          (should
+           (equal (omnigent-integration--start-mock-host first) "2"))
           (should
            (equal
-            (omnigent-integration--start-mock-host second) "2")))
+            (omnigent-integration--start-mock-host second) "3")))
+      (dolist (run (list first second))
+        (mapc
+         #'delete-process (omnigent-integration-run-processes run)))
       (delete-directory directory t))))
 
 (ert-deftest omnigent-integration-runs-selected-tests-by-file ()

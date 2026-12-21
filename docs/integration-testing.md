@@ -26,7 +26,7 @@ and `id` bound to the session ID. The helper disconnects on success or
 failure. Use `omnigent-integration-with-run` directly when the test needs
 different connection or session setup.
 
-Mock sessions in one fixture reuse the same host. For a session that
+Mock sessions reuse the host until disconnect stops it. For a session that
 requires its own agent configuration, use
 `omnigent-integration--bundle-session`. It uploads the agent files
 with the session and leaves the server defaults intact.
