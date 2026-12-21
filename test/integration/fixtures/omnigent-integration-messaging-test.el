@@ -1689,6 +1689,138 @@ Check that both conversations clear the requests and retain their drafts."
         (alist-get 'workspace source) (alist-get 'workspace created)))
       (should (string-suffix-p "> " (buffer-string)))))))
 
+(ert-deftest omnigent-integration-messaging-rewind ()
+  "Cancel /rewind, restore the second Claude prompt, edit it and resend."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t)
+         (first "List the topics")
+         (second "Draft the original introduction")
+         (edited "Write a shorter introduction for the final report")
+         (reply "Here is the revised introduction."))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Claude rewind" "claude-native-ui"))
+                    (source
+                     (omnigent-integration--open-session-row id))
+                    (window (selected-window))
+                    replacement)
+               (with-current-buffer source
+                 (dolist (turn
+                          (list
+                           (cons first "These are the topics.")
+                           (cons
+                            second
+                            "Here is the original introduction.")))
+                   (omnigent-integration-mock-reply
+                    run
+                    (car turn)
+                    `(((text . ,(cdr turn)) (stream . t)))
+                    [])
+                   (omnigent-integration-send id (car turn))
+                   (ert-info
+                    ((format "Claude finishes the turn for %S"
+                             (car turn)))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and
+                        (equal omnigent-conversation--status "idle")
+                        (omnigent-integration--message-position
+                         (cdr turn)))))))
+                 (omnigent-integration-compose id "/rewind")
+                 (dolist (cancel '(t nil))
+                   (let (asked)
+                     (omnigent-integration-answering
+                      `(("^Rewind to prompt: " .
+                         ,(lambda (_prompt choices)
+                            (setq asked t)
+                            (ert-info
+                             ("The picker offers both user prompts newest first")
+                             (should
+                              (equal
+                               (mapcar #'car choices)
+                               (list
+                                (concat "1. " second)
+                                (concat "2. " first)))))
+                            (if cancel
+                                (signal 'quit nil)
+                              (caar choices)))))
+                      (omnigent-integration-press "C-c C-c")
+                      (ert-info
+                       ((if cancel
+                            "Cancel the rewind picker"
+                          "Choose the second prompt"))
+                       (omnigent-integration--wait
+                        (lambda () asked))))
+                     (when cancel
+                       (ert-info
+                        ("Cancellation keeps the original session, draft and history")
+                        (should (eq (window-buffer window) source))
+                        (should (omnigent-conversation-ready-p))
+                        (should
+                         (equal
+                          (omnigent-integration--composer-text)
+                          "/rewind"))
+                        (should
+                         (omnigent-integration--message-position
+                          second)))))))
+               (ert-info
+                ("Rewind replaces the original conversation and closes its buffer")
+                (omnigent-integration--wait
+                 (lambda ()
+                   (and (not (buffer-live-p source))
+                        (window-live-p window)
+                        (setq replacement (window-buffer window))))))
+               (with-current-buffer replacement
+                 (let ((target omnigent-conversation-session-id))
+                   (ert-info
+                    ("The replacement retains the first turn and restores only the second prompt as a draft")
+                    (should target)
+                    (should-not (equal target id))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and (omnigent-conversation-ready-p)
+                            (omnigent-integration--message-position
+                             "These are the topics."))))
+                    (should
+                     (equal
+                      (omnigent-integration--composer-text) second))
+                    (let ((items
+                           (json-encode
+                            (omnigent-integration--get-json
+                             (format "/v1/sessions/%s/items"
+                                     target)))))
+                      (should (string-search first items))
+                      (should-not (string-search second items))))
+                   (delete-region
+                    omnigent-conversation--prompt-start (point-max))
+                   (goto-char (point-max))
+                   (insert edited)
+                   (omnigent-integration-mock-reply
+                    run edited `(((text . ,reply) (stream . t))) [])
+                   (omnigent-integration-press "C-c C-c")
+                   (ert-info
+                    ("Claude answers the edited prompt in the replacement session")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (omnigent-integration--message-position
+                        reply)))
+                    (should
+                     (string-search
+                      edited
+                      (json-encode
+                       (omnigent-integration--get-json
+                        (format "/v1/sessions/%s/items"
+                                target))))))))))
+         (omnigent-disconnect))))))
+
 (ert-deftest omnigent-integration-messaging-compact ()
   "Compact a completed turn with /compact and wait for completion."
   (omnigent-integration-with-session
