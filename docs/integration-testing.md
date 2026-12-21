@@ -13,10 +13,18 @@ clean up its resources. These checks can run without either server.
 ## Fixture lifetime
 
 The runner groups the selected tests by fixture file and runs each group
-in sequence. Call `omnigent-integration-with-run` in each test. The first
-call starts the Omnigent server and mock model. The remaining tests in the
-file reuse them. The runner releases the resources after the group finishes.
+in sequence. The first call to `omnigent-integration-with-run` starts
+the Omnigent server and mock model. The remaining tests in the file reuse
+them. The runner releases the resources after the group finishes.
 A single selected test releases them when its `with-run` form ends.
+
+Use `(omnigent-integration-with-session (run id "Title") ...)` when a test
+starts in a fresh mock conversation. It calls `omnigent-integration-with-run`,
+connects to the fixture server, and opens the new session from the list.
+The body runs in the conversation buffer with `run` bound to the fixture
+and `id` bound to the session ID. The helper disconnects on success or
+failure. Use `omnigent-integration-with-run` directly when the test needs
+different connection or session setup.
 
 After stopping the host, the runner sends `SIGTERM` to remaining processes
 that run with the fixture’s `HOME`, such as Claude Code, and to Codex app

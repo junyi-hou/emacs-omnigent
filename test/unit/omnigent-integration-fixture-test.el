@@ -59,6 +59,80 @@
       (should-not
        (eq (alist-get first sessions) (alist-get other sessions))))))
 
+(ert-deftest omnigent-integration-fresh-sessions-share-only-the-run ()
+  "Open a fresh conversation per test in either order on one server."
+  (let* ((run
+          (omnigent-integration--make-run
+           :root "/fixture"
+           :server-url "http://localhost"))
+         (omnigent-integration--shared-run run)
+         (next-id 0)
+         active
+         buffers)
+    (unwind-protect
+        (cl-letf (((symbol-function 'omnigent-connect)
+                   (lambda (url)
+                     (should-not active)
+                     (should
+                      (equal
+                       url (omnigent-integration-run-server-url run)))
+                     (should omnigent-open-session-list-on-connect)
+                     (should-not omnigent-auth-token-function)
+                     (setq active t)))
+                  ((symbol-function
+                    'omnigent-integration--mock-session)
+                   (lambda (current title)
+                     (should active)
+                     (should (eq current run))
+                     (push (generate-new-buffer title) buffers)
+                     (cl-incf next-id)))
+                  ((symbol-function
+                    'omnigent-integration--open-session-row)
+                   (lambda (session)
+                     (should (equal session next-id))
+                     (car buffers)))
+                  ((symbol-function 'omnigent-disconnect)
+                   (lambda () (setq active nil))))
+          (dolist (title '("First" "Second" "Second" "First"))
+            (omnigent-integration-with-session
+             (current id title)
+             (should (eq current run))
+             (should (= id (length buffers)))
+             (should (eq (current-buffer) (car buffers)))
+             (should (zerop (buffer-size)))
+             (insert title))
+            (should-not active))
+          (should (= next-id 4)))
+      (mapc #'kill-buffer buffers))))
+
+(ert-deftest omnigent-integration-fresh-session-cleans-up-after-error
+    ()
+  "Disconnect before stopping a standalone fixture when a test fails."
+  (let ((omnigent-integration--shared-run nil)
+        (run
+         (omnigent-integration--make-run
+          :root "/fixture"
+          :server-url "http://localhost"))
+        events)
+    (cl-letf (((symbol-function 'omnigent-integration-start)
+               (lambda () run))
+              ((symbol-function 'omnigent-connect) #'ignore)
+              ((symbol-function 'omnigent-integration--mock-session)
+               (lambda (_run _title) "session"))
+              ((symbol-function
+                'omnigent-integration--open-session-row)
+               (lambda (_id) (current-buffer)))
+              ((symbol-function 'omnigent-disconnect)
+               (lambda () (push 'disconnect events)))
+              ((symbol-function 'omnigent-integration-stop)
+               (lambda (current) (push current events))))
+      (should-error
+       (omnigent-integration-with-session
+        (current id "Standalone")
+        (push id events)
+        (error "Abort the session")))
+      (should (equal events (list run 'disconnect "session"))))))
+
 (ert-deftest omnigent-integration-stops-shared-run-on-error ()
   "Release the shared run even if ERT exits the group early."
   (let ((run (omnigent-integration--make-run :root "/fixture"))

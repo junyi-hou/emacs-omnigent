@@ -830,6 +830,29 @@ Use the run's environment for CLI calls made by BODY."
        (unless omnigent-integration--shared-run
          (omnigent-integration-stop ,variable)))))
 
+(cl-defmacro
+ omnigent-integration-with-session ((run id title) &rest body)
+ "Run BODY in a fresh conversation named TITLE.
+Bind RUN to the fixture run and ID to the new session ID.  Open the
+conversation from the session list and disconnect even if BODY fails."
+ (declare (indent 1) (debug ((symbolp symbolp form) body)))
+ `(omnigent-integration-with-run ,run
+    (let ((omnigent-server-url
+           (omnigent-integration-run-server-url ,run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t))
+      (save-window-excursion
+        (unwind-protect
+            (progn
+              (omnigent-connect omnigent-server-url)
+              (let ((,id
+                     (omnigent-integration--mock-session
+                      ,run ,title)))
+                (with-current-buffer
+                    (omnigent-integration--open-session-row ,id)
+                  ,@body)))
+          (omnigent-disconnect))))))
+
 (defun omnigent-integration--pr-url (number)
   "Return the fixture URL for pull request NUMBER."
   (format "https://github.com/example/repo/pull/%s" number))
