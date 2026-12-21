@@ -109,7 +109,10 @@
       (goto-char anchor)
       (omnigent-integration-press "C-SPC")
       (goto-char reading)
-      (set-window-start window reading)
+      ;; NOFORCE: the waits below never redisplay, so a forced start
+      ;; would last until `delete-process' redisplays during C-c C-r.
+      ;; That redisplay would move point from the draft into view.
+      (set-window-start window reading t)
       (omnigent-integration--wait
        (lambda ()
          (omnigent-integration--message-position
