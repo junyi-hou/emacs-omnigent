@@ -1700,7 +1700,7 @@ Check that both conversations clear the requests and retain their drafts."
                     run
                     (car turn)
                     `(((text . ,(cdr turn)) (stream . t)))
-                    [])
+                    ["Bash"])
                    (omnigent-integration-send id (car turn))
                    (ert-info
                     ((format "Claude finishes the turn for %S"
@@ -1794,7 +1794,10 @@ Check that both conversations clear the requests and retain their drafts."
                    (goto-char (point-max))
                    (insert edited)
                    (omnigent-integration-mock-reply
-                    run edited `(((text . ,reply) (stream . t))) [])
+                    run
+                    edited
+                    `(((text . ,reply) (stream . t)))
+                    ["Bash"])
                    (omnigent-integration-press "C-c C-c")
                    (ert-info
                     ("Claude answers the edited prompt in the replacement session")
