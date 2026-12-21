@@ -17,9 +17,9 @@ and how to update this list.
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Answer approvals and forms without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
 | Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
-| Interrupt a turn | `omnigent-integration-interrupt-test.el` |
+| Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
 | Fork a session | `omnigent-integration-fork-test.el` |
-| Ask in a side chat | `omnigent-integration-side-chat-test.el` |
+| Ask in a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another host | `omnigent-integration-move-test.el` |
 | Link, unlink and diff pull requests | `omnigent-integration-pull-request-test.el` |
 | Search workspace contents | `omnigent-integration-workspace-search-test.el` |
