@@ -1392,7 +1392,7 @@ Check that both conversations clear the requests and retain their drafts."
                             (omnigent-integration--elicitation-field
                              "notes")))
                        (widget-apply
-                        (nth 2 (widget-get branch :buttons))
+                        (nth 1 (widget-get branch :buttons))
                         :action)
                        (widget-apply
                         (car (last (widget-get notes :buttons)))
