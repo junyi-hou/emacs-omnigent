@@ -15,7 +15,8 @@ and how to update this list.
 | Keep a selection while a reply streams | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
-| Answer an elicitation | `omnigent-integration-elicitation-test.el` |
+| Answer approvals and forms without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
+| Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
 | Interrupt a turn | `omnigent-integration-interrupt-test.el` |
 | Fork a session | `omnigent-integration-fork-test.el` |
 | Ask in a side chat | `omnigent-integration-side-chat-test.el` |
