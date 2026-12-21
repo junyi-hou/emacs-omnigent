@@ -1381,6 +1381,249 @@ Check that both conversations clear the requests and retain their drafts."
         (and (equal omnigent-conversation--status "idle")
              (omnigent-integration--message-position reply)))))))
 
+(ert-deftest omnigent-integration-messaging-upload ()
+  "Upload a local image, check the draft and send the attachment."
+  (omnigent-integration-with-session
+   (run id "Upload a file")
+   (let* ((name "draft-upload.png")
+          (file
+           (expand-file-name name
+                             (omnigent-integration-run-root run)))
+          (prompt "Review my uploaded diagram")
+          (reply "Diagram received.")
+          attachment)
+     (let ((coding-system-for-write 'no-conversion))
+       (write-region
+        omnigent-integration--workspace-image-png nil file
+        nil 'silent))
+     (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+     (omnigent-integration-compose id prompt)
+     (omnigent-integration-answering
+      `(("^Upload file: " . ,file))
+      (omnigent-integration-run-command
+       #'omnigent-conversation-upload-file))
+     (ert-info
+      ("Uploading preserves the draft and attaches the server image ID")
+      (setq attachment
+            (omnigent-integration--wait
+             (lambda ()
+               (when-let* ((pos
+                            (omnigent-integration--message-position
+                             name)))
+                 (get-text-property pos 'omnigent-attachment-path)))))
+      (should (equal (alist-get 'type attachment) "input_image"))
+      (should (stringp (alist-get 'file_id attachment)))
+      (should (omnigent-integration--message-position prompt)))
+     (omnigent-integration-press "C-c C-c")
+     (ert-info
+      ("The agent replies and the server records the uploaded image")
+      (omnigent-integration--wait
+       (lambda () (omnigent-integration--message-position reply)))
+      (should
+       (string-search
+        (alist-get 'file_id attachment)
+        (json-encode
+         (omnigent-integration--get-json
+          (format "/v1/sessions/%s/items" id)))))))))
+
+(ert-deftest omnigent-integration-messaging-mention ()
+  "Complete a session mention, send it and open the mentioned conversation."
+  (omnigent-integration-with-session
+   (run id "Mention source")
+   (let* ((title "MentionTargetUnique")
+          (target (omnigent-integration--mock-session run title))
+          (prompt "Review the related session")
+          (reply "Reference received.")
+          (marker
+           (format "[Session: \"%s\" id=%s subagent=no]"
+                   title
+                   target)))
+     (ert-info
+      ("The target is available for session completion")
+      (omnigent-integration--wait
+       (lambda () (omnigent-integration--session-row target))))
+     (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+     (omnigent-integration-compose
+      id (concat prompt " @MentionTarget"))
+     (omnigent-integration-run-command #'completion-at-point)
+     (ert-info
+      ("Completion inserts a button for the selected session")
+      (let ((pos (omnigent-integration--message-position marker)))
+        (should pos)
+        (should
+         (equal
+          (get-text-property
+           pos 'omnigent-session-mention)
+          (cons target title)))))
+     (omnigent-integration-press "C-c C-c")
+     (ert-info
+      ("The server stores the mention and the reply follows it")
+      (omnigent-integration--wait
+       (lambda () (omnigent-integration--message-position reply)))
+      (should
+       (string-search
+        (concat "id=" target " subagent=no")
+        (json-encode
+         (omnigent-integration--get-json
+          (format "/v1/sessions/%s/items" id)))))
+      (goto-char (point-min))
+      (should (search-forward marker nil t))
+      (goto-char (match-beginning 0))
+      (should (button-at (point))))
+     (omnigent-integration-run-command #'push-button)
+     (ert-info
+      ("Following the mention opens the target session")
+      (omnigent-integration--wait
+       (lambda ()
+         (when-let* ((buffer (omnigent-sessions-buffer target)))
+           (get-buffer-window buffer))))))))
+
+(ert-deftest omnigent-integration-messaging-goal ()
+  "Reject an empty objective, set a Codex goal and inspect the saved goal."
+  (omnigent-integration-with-session
+   (run id "Conversation goal")
+   (omnigent-integration--command-history run id "Ready for a goal.")
+   (let ((objective "Check the release notes"))
+     (omnigent-integration-compose id "/goal")
+     (omnigent-integration-answering
+      '(("^Goal: " . "Set objective") ("^Goal objective: " . " "))
+      (ert-info
+       ("An empty objective leaves the command available for correction")
+       (should-error
+        (omnigent-integration-press "C-c C-c")
+        :type 'user-error)
+       (should
+        (equal
+         (buffer-substring-no-properties
+          omnigent-conversation--prompt-start (point-max))
+         "/goal"))))
+     (omnigent-integration-answering
+      `(("^Goal: " . "Set objective")
+        ("^Goal objective: " . ,objective))
+      (omnigent-integration-press "C-c C-c"))
+     (ert-info
+      ("The server stores the objective and the header displays its status")
+      (omnigent-integration--wait
+       (lambda ()
+         (equal
+          (alist-get 'objective omnigent-conversation--goal)
+          objective)))
+      (let ((goal
+             (alist-get
+              'goal
+              (omnigent-integration--get-json
+               (format "/v1/sessions/%s/codex_goal" id)))))
+        (should (equal (alist-get 'objective goal) objective))
+        (should
+         (string-search
+          (concat "Goal: " (alist-get 'status goal))
+          (format-mode-line header-line-format))))
+      (should (= omnigent-conversation--prompt-start (point-max))))
+     (omnigent-integration-answering
+      '(("^Goal: " . "Inspect"))
+      (omnigent-integration-send id "/goal"))
+     (ert-info
+      ("Inspecting the goal clears the command and keeps the objective")
+      (omnigent-integration--wait
+       (lambda ()
+         (= omnigent-conversation--prompt-start (point-max))))
+      (should
+       (equal
+        (alist-get
+         'objective omnigent-conversation--goal)
+        objective))))))
+
+(ert-deftest omnigent-integration-messaging-child-file ()
+  "Follow a parent reply link into a child workspace and read the linked line."
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (root (omnigent-integration-run-root run))
+          (parent
+           (make-temp-file (expand-file-name "parent-" root) t))
+          (child (make-temp-file (expand-file-name "child-" root) t))
+          (file (expand-file-name "report.txt" child))
+          (prompt "Show the child report")
+          (reply (format "[Child report](%s:2)" file))
+          preview)
+     (with-temp-file file
+       (insert "Report\nChild workspace result\n"))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Report parent" nil parent))
+                    (source
+                     (omnigent-integration--get-json
+                      (format "/v1/sessions/%s" id)))
+                    created)
+               (omnigent-transport-request
+                "POST" "/v1/sessions"
+                (lambda (status body)
+                  (ert-info
+                   ("The server accepts the child workspace")
+                   (should (omnigent-transport-success-p status)))
+                  (setq created body))
+                `((agent_id . ,(alist-get 'agent_id source))
+                  (host_id . ,(alist-get 'host_id source))
+                  (parent_session_id . ,id)
+                  (workspace . ,child)
+                  (model_override . "mock-model")
+                  (title . "Report child")))
+               (ert-info
+                ("The child has its own workspace on the parent host")
+                (omnigent-integration--wait (lambda () created))
+                (should
+                 (file-equal-p (alist-get 'workspace created) child))
+                (should
+                 (equal
+                  (alist-get 'host_id created)
+                  (alist-get 'host_id source))))
+               (omnigent-integration-mock-reply
+                run prompt `(((text . ,reply))))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (omnigent-integration-send id prompt)
+                 (ert-info
+                  ("The parent reply contains a link to the child report")
+                  (goto-char
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (omnigent-integration--message-position
+                       "Child report"))))
+                  (should
+                   (equal (markdown-link-url) (concat file ":2"))))
+                 (omnigent-integration-run-command
+                  #'omnigent-conversation-follow-link)
+                 (ert-info
+                  ("The family file opens read-only at the linked line")
+                  (setq preview
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (seq-find
+                            (lambda (b)
+                              (equal
+                               (buffer-local-value
+                                'omnigent--workspace-file-source b)
+                               (list
+                                omnigent-transport--generation
+                                id
+                                file)))
+                            (buffer-list)))))
+                  (with-current-buffer preview
+                    (should buffer-read-only)
+                    (should (= (line-number-at-pos) 2))
+                    (should
+                     (looking-at "Child workspace result")))))))
+         (when (buffer-live-p preview)
+           (kill-buffer preview))
+         (omnigent-disconnect))))))
+
 (ert-deftest omnigent-integration-messaging-new ()
   "Start a new conversation in the same workspace with /new."
   (omnigent-integration-with-session
