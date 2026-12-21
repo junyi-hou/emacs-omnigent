@@ -1275,7 +1275,41 @@ Check that MIRROR also receives and clears the request, if supplied."
                         (widget-field-start
                          (omnigent-integration--elicitation-field
                           "branch")))
-                       (insert "release/2.4"))))))))
+                       (insert "release/2.4"))))
+                 (ert-info
+                  ("Pick from a dropdown and leave a dropdown unanswered")
+                  (omnigent-integration--answer-request
+                   id
+                   "elicit_integration_dropdown"
+                   "How should I ship it?"
+                   '((requestedSchema
+                      .
+                      ((type . "object")
+                       (properties
+                        .
+                        ((channel
+                          .
+                          ((type . "string")
+                           (title . "Channel")
+                           (enum . ["beta" "stable"])))
+                         (notify
+                          .
+                          ((type . "boolean")
+                           (title . "Notify users"))))))))
+                   "Submit"
+                   '((action . "accept")
+                     (content . ((channel . "stable"))))
+                   (lambda ()
+                     (let ((channel
+                            (omnigent-integration--elicitation-field
+                             "channel"))
+                           (notify
+                            (omnigent-integration--elicitation-field
+                             "notify")))
+                       (should (eq (widget-value channel) :unanswered))
+                       (should (eq (widget-value notify) :unanswered))
+                       (widget-value-set channel "stable")
+                       (widget-apply channel :notify channel))))))))
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-messaging-elicitation-mirrored ()
@@ -1391,6 +1425,8 @@ Check that both conversations clear the requests and retain their drafts."
                            (notes
                             (omnigent-integration--elicitation-field
                              "notes")))
+                       (should (= 2 (length (widget-get branch :buttons))))
+                       (should-not (widget-value branch))
                        (widget-apply
                         (nth 1 (widget-get branch :buttons))
                         :action)
