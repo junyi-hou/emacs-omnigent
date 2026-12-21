@@ -1584,6 +1584,16 @@ Check that both conversations clear the requests and retain their drafts."
                  (equal
                   (alist-get 'host_id created)
                   (alist-get 'host_id source))))
+               ;; A workspace becomes readable when its runner starts.
+               (let ((child-id (alist-get 'id created)))
+                 (ert-info
+                  ("The file belongs to a child of the reporting session")
+                  (should
+                   (equal (alist-get 'parent_session_id created) id)))
+                 (with-current-buffer (omnigent-conversation-open
+                                       child-id)
+                   (omnigent-integration--command-history
+                    run child-id "Report ready.")))
                (omnigent-integration-mock-reply
                 run prompt `(((text . ,reply))))
                (with-current-buffer
@@ -1595,7 +1605,7 @@ Check that both conversations clear the requests and retain their drafts."
                    (lambda ()
                      (and (equal omnigent-conversation--status "idle")
                           (omnigent-integration--message-position
-                           "Child report"))))
+                           reply))))
                   (goto-char (point-min))
                   (should (search-forward "Child report" nil t))
                   (backward-char)
