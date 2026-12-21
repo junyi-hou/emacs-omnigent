@@ -365,9 +365,11 @@ Use the HTTP status when available, and always kill the response buffer."
  'url-http-handle-authentication
  :around #'omnigent-transport--skip-url-auth)
 
-(defun omnigent-transport--server-connections ()
-  "Return the pooled `url-http' connections to the current server."
-  (let* ((url (url-generic-parse-url omnigent-server-url))
+(defun omnigent-transport--server-connections (&optional server-url)
+  "Prune dead HTTP connections and return live ones for SERVER-URL.
+SERVER-URL defaults to the current Omnigent server."
+  (let* ((url
+          (url-generic-parse-url (or server-url omnigent-server-url)))
          (host (url-host url))
          (port (url-port url))
          processes)
@@ -379,7 +381,12 @@ Use the HTTP status when available, and always kill the response buffer."
                        (cadr key)
                      (cdr key))
                    port))
-         (setq processes (append value processes))))
+         ;; Emacs bug#81780: finding a dead connection in the pool
+         ;; can make `url-http-idle-sentinel' call `string-trim' on nil.
+         (let ((live (cl-delete-if-not #'process-live-p value)))
+           (unless (eq live value)
+             (puthash key live url-http-open-connections))
+           (setq processes (append live processes)))))
      url-http-open-connections)
     processes))
 
