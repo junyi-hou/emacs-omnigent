@@ -155,12 +155,25 @@ pending messages. Keep the target session clear in each buffer. See
 [composer.md](composer.md) for the composer and
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
 
+Draw the header as an SVG image with these rows:
+
+1. `Project | model [effort] | context usage`
+2. `Workspace root [host name]`
+3. `N background tasks`, only while the count is greater than zero.
+
 Show the main worktree folder name as the project name. For a linked
 worktree, append its folder name in parentheses. Use the workspace folder
-name when worktree information is unavailable. Show the host name in
-brackets, followed by the model, reasoning effort, access mode, and context
-window usage. Use the session's host ID to find the host name in the
-server's host list. The buffer name shows the session name. Omit the
+name when worktree information is unavailable. Append the Codex goal status
+to the first row when the session has one. Show the full workspace root on
+the second row. Use the session's host ID to find the host name in the
+server's host list. Take the background task count from the server, as the
+web UI does: `background_task_count` in the session snapshot, a
+`session.status` event that carries the count, and the
+`session.background_tasks` event. A `session.status` event without a count
+keeps the count. A failed status clears it. Do not count background tasks in
+the client. Keep the rows as the header text, so searches find the
+values. Draw the image again only when a row, a header color, or the frame
+font changes. The buffer name shows the session name. Omit the
 harness and session name from the header. Show
 unknown values when they are unavailable.  Update the header from session
 snapshots and stream events.

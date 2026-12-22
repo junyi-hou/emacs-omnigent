@@ -6,6 +6,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'color)
 (require 'comint)
 (require 'diff-mode)
 (require 'image)
@@ -14,6 +15,7 @@
 (require 'wid-edit)
 (require 'markdown-mode)
 (require 'subr-x)
+(require 'svg)
 (require 'omnigent-options)
 (require 'omnigent-sessions)
 (require 'omnigent-workspace)
@@ -476,6 +478,19 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
       (pcase name
         ("session.status"
          (setq omnigent-conversation--status (alist-get 'status data))
+         ;; A status without a count leaves the count unchanged.  A failed
+         ;; session may never report again, so it clears the count.
+         (cond
+          ((natnump (alist-get 'background_task_count data))
+           (setf (alist-get
+                  'background_task_count
+                  omnigent-conversation-header-data)
+                 (alist-get 'background_task_count data)))
+          ((equal omnigent-conversation--status "failed")
+           (setf (alist-get
+                  'background_task_count
+                  omnigent-conversation-header-data)
+                 0)))
          (when (member
                 omnigent-conversation--status '("idle" "failed"))
            (setq
@@ -509,6 +524,12 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                     'permission_mode
                   'approval_mode)
                 data)))
+        ("session.background_tasks"
+         (when (natnump (alist-get 'background_task_count data))
+           (setf (alist-get
+                  'background_task_count
+                  omnigent-conversation-header-data)
+                 (alist-get 'background_task_count data))))
         ("session.usage"
          (dolist (field
                   '((context_tokens . last_total_tokens)
@@ -838,7 +859,9 @@ shown in a window of a visible frame."
                   'omnigent.codex_native.approval_mode
                   (alist-get 'labels body))))
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
-           (context_window . ,(alist-get 'context_window body))))
+           (context_window . ,(alist-get 'context_window body))
+           (background_task_count
+            . ,(alist-get 'background_task_count body))))
         (omnigent-conversation--header-worktree)
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
@@ -3833,8 +3856,16 @@ fetch the session once and return SENDER until the title arrives."
          (alist-get 'labels omnigent-conversation--workspace-context))
         "codex-native-ui")))
 
-(defun omnigent-conversation--header-line ()
-  "Update the header from the current session settings and context usage."
+(defvar-local omnigent-conversation--header-image-key nil
+  "Rows, colors, and font that produced the current header image.")
+(defvar-local omnigent-conversation--header-image nil
+  "SVG image that draws the current header rows.")
+
+(defun omnigent-conversation--header-rows ()
+  "Return the header rows from the current session settings and context usage.
+The first row shows the project, model, reasoning effort, and context
+usage.  The second row shows the workspace root and the host name.  A
+third row shows the number of background tasks while any are running."
   (let* ((data omnigent-conversation-header-data)
          (host
           (alist-get
@@ -3852,66 +3883,143 @@ fetch the session once and return SENDER until the title arrives."
               (and folder (not (string-empty-p folder)) folder)
               (if (equal workspace "/")
                   "/"
-                "unknown"))))
-    (setq header-line-format
-          (propertize (format " %s [%s] | %s | %s | %s | %s"
-                              (replace-regexp-in-string
-                               "%" "%%" label)
-                              (replace-regexp-in-string
-                               "%" "%%"
-                               (if (and (stringp host)
-                                        (not (string-empty-p host)))
-                                   host
-                                 "unknown"))
-                              (or (alist-get 'llm_model data)
-                                  "unknown")
-                              (or (alist-get 'reasoning_effort data)
-                                  "unknown")
-                              (or (alist-get 'access_mode data)
-                                  "unknown")
-                              (let ((used
-                                     (alist-get
-                                      'last_total_tokens data))
-                                    (window
-                                     (alist-get
-                                      'context_window data)))
-                                (cond
-                                 ((and (numberp used)
-                                       (numberp window)
-                                       (> window 0))
-                                  (format
-                                   "%s / %s (%.0f%%%%)"
-                                   (omnigent-conversation--token-count
-                                    used)
-                                   (omnigent-conversation--token-count
-                                    window)
-                                   (* 100.0 (/ (float used) window))))
-                                 ((numberp used)
-                                  (format
-                                   "%s / unknown"
-                                   (omnigent-conversation--token-count
-                                    used)))
-                                 ((and (numberp window) (> window 0))
-                                  (format
-                                   "unknown / %s"
-                                   (omnigent-conversation--token-count
-                                    window)))
-                                 (t
-                                  "unknown"))))
-                      'face 'diff-header 'line-spacing 3))
+                "unknown")))
+         (tasks (alist-get 'background_task_count data))
+         (used (alist-get 'last_total_tokens data))
+         (window (alist-get 'context_window data))
+         (usage
+          (cond
+           ((and (numberp used) (numberp window) (> window 0))
+            (format "%s / %s (%.0f%%)"
+                    (omnigent-conversation--token-count used)
+                    (omnigent-conversation--token-count window)
+                    (* 100.0 (/ (float used) window))))
+           ((numberp used)
+            (format "%s / unknown"
+                    (omnigent-conversation--token-count used)))
+           ((and (numberp window) (> window 0))
+            (format "unknown / %s"
+                    (omnigent-conversation--token-count window)))
+           (t
+            "unknown")))
+         (settings
+          (format "%s | %s [%s] | %s"
+                  label
+                  (or (alist-get 'llm_model data) "unknown")
+                  (or (alist-get 'reasoning_effort data) "unknown")
+                  usage)))
     (when (and (omnigent-conversation--goal-supported-p)
                omnigent-conversation--goal)
-      (setq header-line-format
-            (list
-             header-line-format
-             (propertize (format " | Goal: %s"
-                                 (replace-regexp-in-string
-                                  "%" "%%"
-                                  (alist-get
-                                   'status
-                                   omnigent-conversation--goal)))
-                         'face 'diff-header))))
+      (setq settings
+            (format "%s | Goal: %s"
+                    settings
+                    (alist-get 'status omnigent-conversation--goal))))
+    (append
+     (list
+      settings
+      (format "%s [%s]"
+              (if (and (stringp workspace)
+                       (not (string-empty-p workspace)))
+                  (directory-file-name workspace)
+                "unknown")
+              (if (and (stringp host) (not (string-empty-p host)))
+                  host
+                "unknown")))
+     (and (natnump tasks)
+          (> tasks 0)
+          (list
+           (format "%d background task%s"
+                   tasks
+                   (if (= tasks 1)
+                       ""
+                     "s")))))))
+
+(defun omnigent-conversation--header-color (color)
+  "Return COLOR as a hex string that SVG accepts, or nil."
+  (let ((rgb (and (stringp color) (color-name-to-rgb color))))
+    (and rgb (apply #'color-rgb-to-hex (append rgb '(2))))))
+
+(defun omnigent-conversation--header-image-for (rows)
+  "Return an SVG image that draws ROWS with the `diff-header' face.
+Reuse the previous image when the rows, colors, and font are unchanged,
+so that Emacs renders the image again only when its content changes."
+  (let* ((foreground
+          (or (omnigent-conversation--header-color
+               (face-foreground 'diff-header nil 'default))
+              "#000000"))
+         (background
+          (omnigent-conversation--header-color
+           (face-background 'diff-header nil 'default)))
+         (family (face-attribute 'default :family nil t))
+         (height (frame-char-height))
+         (char-width (frame-char-width))
+         (key
+          (list rows foreground background family height char-width)))
+    (unless (equal key omnigent-conversation--header-image-key)
+      (let* ((padding 4)
+             (size (max 1 (/ (* height 4) 5)))
+             (width
+              (+ (* 2 padding)
+                 (* char-width
+                    (apply #'max (mapcar #'string-width rows)))))
+             (svg
+              (svg-create width (+ (* (length rows) height) padding)))
+             (y size))
+        (when background
+          (svg-rectangle
+           svg
+           0
+           0
+           width
+           (+ (* (length rows) height) padding)
+           :fill background))
+        (dolist (row rows)
+          (svg-text
+           svg row
+           :x padding
+           :y (+ y (/ padding 2))
+           :font-family
+           (if (stringp family)
+               family
+             "monospace")
+           :font-size size
+           :fill foreground)
+          (setq y (+ y height)))
+        (setq
+         omnigent-conversation--header-image (svg-image svg :ascent 'center)
+         omnigent-conversation--header-image-key key)))
+    omnigent-conversation--header-image))
+
+(defun omnigent-conversation--header-line ()
+  "Update the header from the current session settings and context usage.
+Draw the header rows as one SVG image.  Keep the rows, joined by
+newlines, as the header text so that searches find the values."
+  (let* ((rows (omnigent-conversation--header-rows))
+         (text
+          (propertize (replace-regexp-in-string
+                       "%" "%%"
+                       (string-join rows "\n"))
+                      'face 'diff-header)))
+    ;; Batch Emacs, which runs the unit tests, cannot create images.
+    (when (display-images-p)
+      (put-text-property
+       0
+       (length text)
+       'display
+       (omnigent-conversation--header-image-for rows)
+       text))
+    (setq header-line-format text)
     (force-mode-line-update)))
+
+(defun omnigent-conversation--refresh-headers (&rest _)
+  "Redraw the header of every conversation buffer after a theme change."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'omnigent-conversation-mode)
+        (omnigent-conversation--header-line)))))
+
+(add-hook
+ 'enable-theme-functions #'omnigent-conversation--refresh-headers)
 
 (defvar-local omnigent-conversation--busy-overlay nil)
 (defvar-local omnigent-conversation--sandbox-overlay nil
