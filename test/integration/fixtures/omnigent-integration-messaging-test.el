@@ -1686,7 +1686,10 @@ Check that both conversations clear the requests and retain their drafts."
              (omnigent-connect omnigent-server-url)
              (let* ((id (omnigent-integration--rewind-session run))
                     (source
-                     (omnigent-integration--open-session-row id))
+                     (progn
+                       (omnigent-integration-run-command
+                        #'omnigent-session-refresh)
+                       (omnigent-integration--open-session-row id)))
                     (window (selected-window))
                     replacement)
                (with-current-buffer source
