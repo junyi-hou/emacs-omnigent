@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    name: Tests (Emacs ${{ matrix.emacs }} on ${{ matrix.os }})
+    name: Tests (Emacs ${{ matrix.emacs }} on ${{ matrix.os }}, shard ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -19,6 +19,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         emacs: ['31.1']
+        shard: [0, 1, 2]
 
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +34,7 @@ jobs:
         run: make test-deps
 
       - name: Run unit tests
+        if: matrix.shard == 0
         run: make unit-test
 
       - uses: actions/setup-node@v4
@@ -50,7 +52,7 @@ jobs:
             sudo apt-get install -y ripgrep xvfb
 
       - name: Install integration dependencies
-        # The unit test steps already ran test-deps on this runner.
+        # The Emacs dependency step already ran test-deps on this runner.
         run: make -o test-deps integration-deps
 
       # setup-emacs provides a terminal-only build.  The integration tests
@@ -68,6 +70,9 @@ jobs:
           echo "GRAPHICAL_EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs" >> "$GITHUB_ENV"
 
       - name: Run integration tests
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: 3
         run: |
           "$GRAPHICAL_EMACS" --version | head -1
           make integration-test EMACS="$GRAPHICAL_EMACS"

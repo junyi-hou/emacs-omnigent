@@ -856,12 +856,39 @@ Return the output buffer.  Its exit status is in
 (defvar omnigent-integration--shared-run nil
   "Current fixture run, `pending' before startup, or nil for a standalone test.")
 
+(defun omnigent-integration--fixture-shard (groups index count)
+  "Select shard INDEX of COUNT from fixture GROUPS, keeping files intact."
+  (unless (and (<= 0 index) (< index count))
+    (error "Invalid fixture shard %d of %d" index count))
+  (let ((loads (make-vector count 0))
+        selected)
+    ;; Break ties by file name so every runner makes the same assignments.
+    (dolist (group
+             (seq-sort
+              (lambda (a b)
+                (if (= (length a) (length b))
+                    (string< (car a) (car b))
+                  (> (length a) (length b))))
+              groups))
+      (let ((target (seq-position loads (seq-min loads))))
+        (cl-incf (aref loads target) (length (cdr group)))
+        (when (= index target)
+          (push group selected))))
+    (nreverse selected)))
+
 (defun omnigent-integration-run-fixtures (selector)
   "Run tests matching SELECTOR by file and return the unexpected result count."
-  (let ((unexpected 0))
-    (dolist (group
-             (seq-group-by
-              #'ert-test-file-name (ert-select-tests selector t)))
+  (let ((unexpected 0)
+        (groups
+         (seq-group-by
+          #'ert-test-file-name (ert-select-tests selector t))))
+    (when (or (getenv "SHARD_INDEX") (getenv "SHARD_COUNT"))
+      (setq groups
+            (omnigent-integration--fixture-shard
+             groups
+             (string-to-number (getenv "SHARD_INDEX"))
+             (string-to-number (getenv "SHARD_COUNT")))))
+    (dolist (group groups)
       ;; A single test can check teardown just after its with-run form.
       (let* ((tests (mapcar #'ert-test-name (cdr group)))
              (omnigent-integration--shared-run

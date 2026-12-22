@@ -10,6 +10,24 @@
 (require 'omnigent)
 (require 'omnigent-integration-fixture)
 
+(ert-deftest omnigent-integration-fixture-shards ()
+  "Assign every file once, independent of discovery order."
+  (let ((groups '(("d" g) ("b" d e) ("a" a b c) ("c" f))))
+    (should
+     (equal
+      (omnigent-integration--fixture-shard groups 0 3)
+      '(("a" a b c))))
+    (should
+     (equal
+      (omnigent-integration--fixture-shard
+       (reverse groups) 1 3)
+      '(("b" d e))))
+    (should
+     (equal
+      (omnigent-integration--fixture-shard groups 2 3)
+      '(("c" f) ("d" g))))
+    (should-error (omnigent-integration--fixture-shard groups 3 3))))
+
 (ert-deftest omnigent-integration-mock-host-per-run ()
   "Reuse the mock host only within its own fixture run."
   (let* ((directory (make-temp-file "mock-host-" t))
