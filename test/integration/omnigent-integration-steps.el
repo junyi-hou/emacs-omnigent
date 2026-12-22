@@ -285,12 +285,28 @@ Answer later prompts from ANSWERS, as `omnigent-integration-answering' does."
     (omnigent-integration-answering (cons (cons :menu label) answers)
       (omnigent-integration-press "x"))))
 
-(defun omnigent-integration-pr-action (id number label &optional answers)
+(defun omnigent-integration-pr-action
+    (id number label &optional answers)
   "Choose LABEL from the menu of pull request NUMBER under session ID.
 Answer later prompts from ANSWERS, as `omnigent-integration-answering' does."
-  (with-current-buffer (omnigent-integration-goto-pr-row id number)
-    (omnigent-integration-answering (cons (cons :menu label) answers)
-      (omnigent-integration-press "x"))))
+  (with-selected-window (get-buffer-window "*omnigent-sessions*")
+    (omnigent-integration-goto-pr-row id number)
+    (let (omnigent-integration--asked)
+      (omnigent-integration-answering (cons
+                                       (cons :menu label) answers)
+        (omnigent-integration-press "x")
+        ;; The server supplies the menu and merge methods asynchronously.
+        (dolist (matcher (cons "^Menu " (mapcar #'car answers)))
+          (ert-info
+           ((format "PR %s action %s prompts for %s"
+                    number
+                    label
+                    matcher))
+           (omnigent-integration--wait
+            (lambda ()
+              (seq-some
+               (lambda (prompt) (string-match-p matcher prompt))
+               omnigent-integration--asked)))))))))
 
 (defun omnigent-integration-open-pr-diff (id number)
   "Open the diff of pull request NUMBER under session ID and return it.

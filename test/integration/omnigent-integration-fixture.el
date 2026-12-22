@@ -944,11 +944,16 @@ A full PR diff names its base and head commits after TARGET."
      (buffer-list))))
 
 (defun omnigent-integration--stub-gh (run)
-  "Serve pull request 42 from a local gh executable for RUN's host."
+  "Serve fixture pull requests from a local gh executable for RUN's host."
   (let* ((root (omnigent-integration-run-root run))
          (cli (expand-file-name "gh" root))
          (process-environment
           (omnigent-integration-run-environment run)))
+    (copy-file (expand-file-name "test/integration/pr-actions.py"
+                                 (locate-dominating-file
+                                  default-directory "Makefile"))
+               (expand-file-name "pr-actions.py" root)
+               t)
     (with-temp-file cli
       (insert
        "#!/bin/sh\n"
@@ -966,7 +971,7 @@ A full PR diff names its base and head commits after TARGET."
        "    test \"$6\" = 'repos/example/repo/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' || exit 1\n"
        "    printf '%s\\n' 'diff --git a/demo.txt b/demo.txt' '--- a/demo.txt' \\\n"
        "      '+++ b/demo.txt' '@@ -1 +1 @@' '-before' '+commit';;\n"
-       "  *) exit 1;;\n"
+       "  *) exec python3 \"$(dirname \"$0\")/pr-actions.py\" \"$@\";;\n"
        "esac\n"))
     (set-file-modes cli #o700)
     (setenv "PATH" (concat root path-separator (getenv "PATH")))
@@ -1030,6 +1035,49 @@ A full PR diff names its base and head commits after TARGET."
    ((format "PR %s stays hidden until the branch expands" number))
    (should-not (omnigent-integration--pull-request-row id number)))
   (omnigent-session-toggle-tree))
+
+(cl-defmacro
+ omnigent-integration-with-pr
+ ((id number) &rest body)
+ "Run BODY with a fresh session ID linked to fixture PR NUMBER."
+ (declare (indent 1) (debug ((symbolp form) body)))
+ `(omnigent-integration-with-run run
+    (let* ((omnigent-server-url
+            (omnigent-integration-run-server-url run))
+           (omnigent-auth-token-function nil)
+           (omnigent-open-session-list-on-connect t)
+           (root (omnigent-integration-run-root run))
+           (workspace
+            (make-temp-file (expand-file-name "pr-workspace-" root)
+                            t))
+           (state (expand-file-name (format "pr-%s" ,number) root)))
+      (save-window-excursion
+        (unwind-protect
+            (progn
+              (omnigent-integration--stub-gh run)
+              (omnigent-connect omnigent-server-url)
+              (let ((,id
+                     (omnigent-integration--mock-session
+                      run (format "PR %s" ,number)
+                      nil workspace)))
+                (omnigent-integration--open-session-row ,id)
+                (omnigent-integration-row-action
+                 ,id "Link PR"
+                 (list
+                  (cons
+                   "\\`PR URL or branch: "
+                   (omnigent-integration--pr-url ,number))))
+                (ert-info
+                 ((format "The session links to PR %s" ,number))
+                 (omnigent-integration--wait
+                  (lambda ()
+                    (equal
+                     (omnigent-integration--pull-request-numbers ,id)
+                     (list ,number)))))
+                ,@body))
+          (omnigent-disconnect)
+          (when (file-exists-p state)
+            (delete-file state)))))))
 
 (provide 'omnigent-integration-fixture)
 
