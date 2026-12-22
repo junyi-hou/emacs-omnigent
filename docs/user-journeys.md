@@ -37,7 +37,7 @@ and how to update this list.
 | Mention a session in the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-mention`) |
 | Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
 | Find a workspace file, attach it to a conversation and reopen it | `omnigent-integration-conversation-directory-test.el` |
-| Open a linked file in an agent reply | none |
+| Open a linked file in an agent reply and see why a missing file does not open | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-linked-file`) |
 | Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
 | Cancel a Claude rewind, then restore, edit and resend a prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-rewind`) |
 | Set a goal | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |

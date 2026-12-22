@@ -1728,6 +1728,92 @@ Check that both conversations clear the requests and retain their drafts."
            (kill-buffer preview))
          (omnigent-disconnect))))))
 
+(defun omnigent-integration--follow-reply-link (label)
+  "Move point to the reply link LABEL and follow it with RET."
+  (goto-char (point-min))
+  (ert-info
+   ((format "The reply shows the link %s" label))
+   (should (search-forward label nil t)))
+  (backward-char)
+  (font-lock-ensure)
+  (ert-info
+   ("RET follows the link at point")
+   (should
+    (eq (key-binding (kbd "RET")) #'omnigent-conversation-follow-link)))
+  (omnigent-integration-press "RET"))
+
+(ert-deftest omnigent-integration-messaging-linked-file ()
+  "Open a workspace file from a reply link, then follow a link to a missing file."
+  (omnigent-integration-with-session
+   (run id "Linked file")
+   (let* ((root (file-truename (omnigent-integration-run-root run)))
+          (directory (make-temp-file (expand-file-name "notes-" root) t))
+          (relative
+           (file-relative-name
+            (expand-file-name "plan.md" directory) root))
+          (missing
+           (file-relative-name
+            (expand-file-name "absent.md" directory) root))
+          (prompt "Point me to the plan and the missing notes")
+          (reply
+           (format "See [the plan](%s:3) and [the notes](%s)."
+                   relative missing))
+          preview)
+     (with-temp-file (expand-file-name "plan.md" directory)
+       (insert "# Plan\n\nShip the linked file journey\n"))
+     (unwind-protect
+         (progn
+           (omnigent-integration-mock-reply
+            run prompt `(((text . ,reply))))
+           (omnigent-integration-send id prompt)
+           (ert-info
+            ("The reply with both links arrives")
+            (omnigent-integration--wait
+             (lambda ()
+               (and (equal omnigent-conversation--status "idle")
+                    (omnigent-integration--message-position reply)))))
+           (omnigent-integration--follow-reply-link "the plan")
+           (ert-info
+            ("The linked file opens read-only at the linked line")
+            (setq preview
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (seq-find
+                      (lambda (b)
+                        (equal
+                         (buffer-local-value
+                          'omnigent--workspace-file-source b)
+                         (list omnigent-transport--generation
+                               id relative)))
+                      (buffer-list)))))
+            (with-current-buffer preview
+              (should buffer-read-only)
+              (should (= (line-number-at-pos) 3))
+              (should (looking-at "Ship the linked file journey"))))
+           (let ((start
+                  (with-current-buffer (messages-buffer)
+                    (copy-marker (point-max)))))
+             (omnigent-integration--follow-reply-link "the notes")
+             (ert-info
+              ("A link to a missing file reports the failure")
+              (omnigent-integration--wait
+               (lambda ()
+                 (with-current-buffer (messages-buffer)
+                   (save-excursion
+                     (goto-char start)
+                     (search-forward "Open workspace file" nil t)))))
+              (should-not
+               (seq-find
+                (lambda (b)
+                  (equal
+                   (buffer-local-value
+                    'omnigent--workspace-file-source b)
+                   (list omnigent-transport--generation id missing)))
+                (buffer-list))))))
+       (when (buffer-live-p preview)
+         (kill-buffer preview))
+       (delete-directory directory t)))))
+
 (ert-deftest omnigent-integration-messaging-new ()
   "Start a new conversation in the same workspace with /new."
   (omnigent-integration-with-session
