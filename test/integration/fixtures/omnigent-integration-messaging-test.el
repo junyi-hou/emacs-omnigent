@@ -1729,11 +1729,12 @@ Check that both conversations clear the requests and retain their drafts."
          (omnigent-disconnect))))))
 
 (defun omnigent-integration--follow-reply-link (label)
-  "Move point to the reply link LABEL and follow it with RET."
+  "Move point to the reply link LABEL and follow it with RET.
+Search for the opening bracket so that LABEL in the prompt does not match."
   (goto-char (point-min))
   (ert-info
    ((format "The reply shows the link %s" label))
-   (should (search-forward label nil t)))
+   (should (search-forward (concat "[" label) nil t)))
   (backward-char)
   (font-lock-ensure)
   (ert-info
