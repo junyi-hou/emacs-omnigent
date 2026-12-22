@@ -379,7 +379,7 @@ session workspace.
 |---|---|---|
 | `omnigent-host-address-function` | Server hostname lookup. | Resolve a runner address from a session or host alist for file access. |
 
-See [workspace changes](docs/workspace-changes.md) for details on Git baselines
+See [workspace changes](docs/workspace.md#workspace-patches) for details on Git baselines
 and remote workspaces.
 
 ### Conversation buffer
@@ -515,7 +515,7 @@ server also closes existing conversation buffers.
 
 Header values can be strings or functions. A header function receives a session
 ID, or `nil` for a request without one. Authentication headers take precedence.
-See [authentication](docs/auth-flow.md) and [transport](docs/transport.md).
+See [authentication](docs/transport.md#authentication) and [transport](docs/transport.md).
 
 With `omnigent-auto-register-host` enabled, `omnigent-connect` starts or reuses
 a background host through the local CLI. If the CLI reports that the HTTPS

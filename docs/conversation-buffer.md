@@ -1,18 +1,11 @@
 # Conversation Buffer Design
 
 **Status:** Implemented in `omnigent-conversation.el` and `omnigent.el`. This document
-covers one conversation buffer: session lifecycle, transcript state, reconciliation, and
-sending. [frontend.md](frontend.md) owns presentation, [transport.md](transport.md) owns
-server connections, and [session-tree.md](session-tree.md) owns session management.
-
-## Scope and requirements
-
-Each send uses one of two delivery modes. A steered message goes to the server
-immediately: the server starts a turn or delivers the message to the running turn at
-its next checkpoint. A queued message stays in the buffer until the running turn ends;
-see [Queued messages](#queued-messages). Show steered and queued messages in the
-conversation buffer. Steered messages are read-only. Queued messages can be edited,
-steered, or deleted until they are sent.
+covers one conversation buffer: session lifecycle, transcript state, reconciliation,
+elicitations, and layout. [composer.md](composer.md) owns message input and sending,
+[transcript-rendering.md](transcript-rendering.md) owns transcript blocks, folds, and
+Markdown, [transport.md](transport.md) owns server connections, and
+[session-tree.md](session-tree.md) owns session management.
 
 ## What the server offers
 
@@ -101,7 +94,7 @@ layer reconciles that state with existing blocks by item ID. Keep unchanged
 blocks, replace changed blocks, and remove or reorder blocks as needed. Preserve
 fold state and point by item ID, composer text, and elicitation drafts.
 Reopening a killed buffer restores only server state, not unsent drafts or local
-fold state. See [frontend.md](frontend.md#transcript-updates) for rendering.
+fold state. See [transcript-rendering.md](transcript-rendering.md#transcript-updates) for rendering.
 
 ### Multiple buffers and stream lifecycle
 
@@ -140,12 +133,52 @@ server reset, close the conversation buffers; their unsent drafts are lost.
   provide the existing transport interface. Opening or reusing a conversation buffer
   needs a new public client operation; its name is not yet decided.
 
+## Presentation
+
+Use one buffer per session, named `*omnigent: TITLE [conv_XXXX]*`: the session
+title (or `Untitled`) and the first characters of the session ID. The name is
+for display only; identify buffers by their buffer-local session ID.
+
+Use a mode derived from `text-mode`. Show a read-only transcript and an editable
+composer headed by `>`. Start input on the same line after `> `.  Give the
+protected prompt a text field boundary so Evil line edits operate on input.
+Limit Evil change operations in the composer to the input bounds so line changes
+preserve adjacent input lines.  Align explicit continuation lines and visually
+wrapped lines with the first input character. This indentation is display-only
+and is not sent as part of the message. `RET` inserts a newline; `C-c C-c` sends
+the message. Distinguish user, agent, tool, reasoning, and error text with
+faces. Show tool calls and reasoning in foldable blocks. Show streamed output
+before the pending-message area and composer. Show steered and queued messages in
+send order immediately above the composer, with `[steering] >` and `[queued] >` labels. Place new
+pending messages below older ones. Insert incoming agent output above all
+pending messages. Keep the target session clear in each buffer. See
+[composer.md](composer.md) for the composer and
+[transcript-rendering.md](transcript-rendering.md) for transcript blocks.
+
+Show the main worktree folder name as the project name. For a linked
+worktree, append its folder name in parentheses. Use the workspace folder
+name when worktree information is unavailable. Show the host name in
+brackets, followed by the model, reasoning effort, access mode, and context
+window usage. Use the session's host ID to find the host name in the
+server's host list. The buffer name shows the session name. Omit the
+harness and session name from the header. Show
+unknown values when they are unavailable.  Update the header from session
+snapshots and stream events.
+
+The conversation implementation must keep separate boundaries for transcript,
+request blocks, pending messages, and composer. Place request blocks above
+pending messages. Stream insertion and transcript refresh must not overwrite
+request drafts or composer text. Incoming output must not move point from the
+composer or interrupt typing. Follow incoming output with normal Emacs scrolling
+when needed to keep point visible. Restore the window's reading position after
+transcript updates without forced recentering.
+
 ## Transcript state
 
 Merge function calls and outputs by `call_id`. Group consecutive reasoning and
 calls when their response IDs match or when all lack a response ID.  Keep each
 group at its position in the transcript. Each call keeps its own fold inside the
-group. See [frontend.md](frontend.md) for display and output size limits.
+group. See [transcript-rendering.md](transcript-rendering.md) for display and output size limits.
 
 Unknown stream events are ignored. Ignore is better than error: the server adds event
 types faster than any client tracks them.
@@ -156,115 +189,7 @@ Keep fold state in a buffer-local hash table. Key an item fold by its item ID.
 When a group starts with reasoning, use the first reasoning item's fold key. If
 a group starts with a call, use a separate key based on the first call
 ID. Preserve fold state across snapshot refreshes. See
-[frontend.md](frontend.md) for fold presentation.
-
-## Composer and sending
-
-The composer stays editable while the session loads and after a stream
-disconnect, a snapshot failure, or session removal. Session permissions and
-sandbox state restrict server writes. Sending starts recovery for a
-disconnected or recoverable session. Interrupt and elicitation submission
-require a live stream and a valid snapshot.
-Session status alone does not block typing. Send and interrupt requests follow
-the [API callback design](api-callbacks.md). Transport delivers outcomes; conversation
-callbacks own draft updates and outcome handling. Keep the draft until a successful
-POST. On failure or uncertain timeout, preserve it and report the outcome. Do not resend
-a potentially accepted message automatically.
-
-Type `@` in the composer and invoke completion to see workspace files, cached sessions,
-and the current session's subagents. Session choices show their title, type, and
-ID. Select a session to insert an inline `@title` button. Activate the button in the
-composer or transcript to open the session. Press Backspace immediately after a mention
-in the composer to delete it. On send, the agent receives the session ID and a tool
-hint. The transcript hides the hint. Server access rules still apply.
-
-- **Send** steers or queues the composer text; see [Queued messages](#queued-messages).
-  A steer posts `{"type":"message",...}` through
-  `omnigent-transport-post-session-event` without checking session status. The server
-  accepts or rejects the request. Report a rejection and keep the draft.
-- **Accepted messages** remain visible after the server confirms acceptance. Trust the
-  server response and its identifiers: render a committed item as history, or show a
-  pending input with a `[steering]` label. A `queued: true` response can also include an
-  already-persisted `item_id`, so the flag alone does not distinguish these states. A
-  successful HTTP response can report denial; do not treat that as acceptance. Do not
-  infer message state from session status.
-- **Pending messages** are separate from committed history and retain server queue
-  order. [frontend.md](frontend.md) owns their presentation.
-- **Consumption**: dispatch `session.input.consumed` from the existing session SSE
-  stream. Store the server-provided pending ID with each pending item. Match the event's
-  `cleared_pending_id` to that ID when possible. An explicit but unmatched pending ID
-  must not trigger FIFO removal. If the committed item is already in the snapshot or
-  transcript, remove only an exactly matched pending entry. For a new committed item
-  without a pending ID, use the web frontend's FIFO fallback for eligible user messages;
-  do not remove a pending message for a system marker or an unsent draft. Render the
-  event's committed item in read-only history, deduplicated by `item_id`, and remove the
-  `[steering]` label. Do not poll or POST to check consumption. Keep submission order in
-  the buffer-local pending state; no separate temporary ID is required. The POST
-  callback retains a stable item reference and must not recreate an item already
-  consumed before the response arrived. Do not infer consumption from an interrupt or a
-  status change. If the send outcome is unknown, show an explicit unconfirmed label
-  rather than claiming acceptance.
-- **Refresh and recovery**: the server is the single source of truth. On a
-  successful snapshot refresh, replace committed history and pending-input data
-  with server state, then reconcile buffered live events. Update displayed
-  transcript blocks by item ID; replacing data state does not require
-  replacing unchanged text. Render snapshot pending inputs with `[steering]`
-  labels in server order. A refresh does not change queued messages. Do not merge unmatched local submission records back
-  into the recovered queue. A previously queued message can appear as
-  committed history or be absent from the recovered state. Full recovery of
-  earlier client state is not required. Preserve composer text across
-  refreshes in an open buffer. Keep the composer editable during automatic
-  snapshot retries. If recovery invalidates the buffer, stop applying live events
-  and report the error. Keep the draft available for another send attempt.
-- **Uncertain sends**: keep the composer draft and show a persistent warning that the
-  server may have accepted it. Do not automatically resend it. A failed or uncertain
-  send must not appear as confirmed queued input.
-- **Interrupt** posts `{"type":"interrupt","data":{}}`. After `session.interrupted`, the
-  buffer marks the turn as interrupted and refreshes pending input state. An interrupt
-  does not itself confirm that pending inputs were cancelled or consumed. The refreshed
-  snapshot determines which messages remain visible. No dedicated copy or correction
-  command is required.
-
-The installed Omnigent 0.21.0 server publishes consumption events on the session SSE
-stream and includes pending inputs in snapshots. The stream has no history replay, so
-refresh the snapshot after reconnect and after interrupt; buffer live events during the
-snapshot as described above. Check the exact identifiers and interrupt behavior for each
-supported harness before implementation.
-
-### Queued messages
-
-`omnigent-conversation-default-delivery` selects `steer` (the default) or `queue` for
-`C-c C-c`. `C-u C-c C-c` uses the other mode for one message. When the session has no
-running turn, both modes send immediately. A session has a running turn while its
-status is `running` or `waiting`, while it has an active response, or while a steered
-message is still pending on the server.
-
-The queue lives in the buffer, in send order. It is not sent to the server, so other
-clients do not see it and it is lost with the buffer. Killing the buffer asks with
-`y-or-n-p` when the composer or the queue is not empty. A queued entry keeps the
-composer text, attachment paths, and attachment-free prompt; sending it later uses the
-same dispatch as the composer, including slash commands.
-
-When the turn ends, send the first queued message as a steer. Send the next one only
-after that turn ends. Each queued message shows a `[queued]` label and these keys,
-active only while point is on the message:
-
-- `e` opens the message in an edit buffer, displayed with `pop-to-buffer`. `C-c C-c` saves the edit and
-  `C-c C-k` discards it. The message keeps its place in the queue. Attachments are kept;
-  only the prompt text is edited.
-- `d` deletes the message.
-- `s` steers the message immediately.
-- `r` resumes a paused queue.
-
-While a message is open for editing, it shows `[editing]` and every message after it
-shows `[held]`. Messages before it are still sent as turns end. Saving or discarding
-the edit releases the hold. `C-u C-c C-c` with an empty composer steers every message
-before the hold. An interrupt, a failed response, or a failed session pauses the queue
-and shows `[paused]`. `r` on a queued message or any new send resumes it.
-
-The server acknowledges a queued message only when the client posts it. The label shows
-the mode: `[queued]` while the buffer holds the message, then `[steering]` from the
-server's response, then committed history.
+[transcript-rendering.md](transcript-rendering.md) for fold presentation.
 
 ## Side chat
 
@@ -272,7 +197,7 @@ server's response, then committed history.
 server forks the source history for the agent. The buffer loads session
 metadata and displays items from the live stream. Use `/side` or `/btw` in
 the composer. Add a question to send it in the new chat once its buffer
-becomes writable. See [slash commands](slash-commands.md) for draft behavior.
+becomes writable. See [slash commands](composer.md#slash-commands) for draft behavior.
 
 `omnigent-sessions-side-chat` creates the private fork with `side_chat:
 true` and attaches it to the source runner. The source runner must be
@@ -311,8 +236,96 @@ snapshot can disappear on refresh or reconnect. Use the error face for error ite
 
 ## Elicitations
 
-See [elicitation.md](elicitation.md) for request state and resolution.
-[frontend.md](frontend.md) owns inline forms.
+An elicitation is a temporary server request, not a conversation item.
+
+### Elicitation APIs
+
+- `GET /v1/sessions/{id}` returns `pending_elicitations` alongside committed
+  items. Re-fetch it on open and reconnect.
+- The session SSE stream sends `response.elicitation_request` and
+  `response.elicitation_resolved` events.
+- `POST /v1/sessions/{id}/elicitations/{elicitation_id}/resolve` accepts an
+  `action` of `accept`, `decline`, or `cancel`. An approval option can
+  include `content` or `_meta`, according to the fields advertised by the
+  server. A form answer uses `content`.
+
+One-shot resolve requests follow the [one-shot callback contract](transport.md#one-shot-request-callbacks) for
+result delivery, exception handling, and notification ordering. This document
+owns elicitation validation, drafts, and pending-state changes, not a separate
+callback contract. SSE event handling remains outside the one-shot contract.
+
+### Elicitation state and response
+
+Keep requests and unsent drafts in their conversation buffer, keyed by
+elicitation ID. Add or update requests on request events and remove them on
+resolved events. Reconcile the snapshot with events as described in
+[Buffer and mode](#buffer-and-mode). A request resolved by
+another client disappears on its resolved event or the next snapshot.
+
+Build form content with schema property names or question IDs as keys. Use the
+question text as the key when the request omits the question ID. Initialize
+drafts from schema defaults, but require an explicit submission. Omit unanswered
+optional fields. Send `null` only when the schema permits it and the user chooses
+it. Validate against `requestedSchema`; reject constraints the client cannot
+validate. Preserve drafts across re-rendering.
+
+Disable submission while a resolve request is pending. A successful response
+confirms resolution: remove the request and clear its draft. On failure, retain
+the request and draft. A resolved event may arrive before the response; removal
+by ID must be harmless when repeated.
+
+During submission, report change-hook errors as client warnings. These errors must not
+prevent request dispatch, pending-state cleanup, or completion callback delivery. A
+synchronous request failure clears pending state and retains the request and draft. On
+an uncertain timeout, report failure and retain the request and draft. Do not
+automatically retry or reconcile the submission in v1. Retry handling is deferred.
+Completion callback errors remain client errors; do not deliver a second result.
+
+Closing a buffer needs no confirmation. A still-pending server request can be
+loaded again when the buffer opens. Unsubmitted draft answers are lost. Pending
+requests are held in server memory and can be lost on server restart; a request
+can also resolve while the buffer is closed. Do not promise recovery in those
+cases.
+
+Show a child request in the child conversation and in each ancestor conversation
+where the server mirrors it. Use `params.target_session_id` to send the answer
+to the child from an ancestor buffer. The server sends a resolution event to
+each conversation so each buffer can clear the request. The session tree shows
+pending requests as attention markers. See [the session list
+design](session-tree.md#session-list).
+
+### Elicitation presentation
+
+Give each request an action-specific heading, such as `Approval
+required` or `Question`.  Show each pending request only in a separate
+inline block between the transcript and the composer, in arrival order
+with the oldest first. Remove the whole block when resolution is
+confirmed; retain it if submission fails. Elicitations are temporary
+requests, not transcript items. Do not move point when a new request
+arrives. Use the same display indentation as transcript
+messages. Format the heading and reason as Markdown. Show the command
+in a fenced code block and the working directory as inline code in a
+block quote when the request includes them. Use the request message as
+the prompt for questions and for approvals without a reason or
+command. Show `Approve` and `Decline` for approvals and `Submit` and
+`Decline` for questions. Treat an internal `/approve/...` URL as an
+approval page. Show an external URL as a browser link without
+in-buffer response actions.
+
+Use normal Emacs widget navigation, including `TAB` between fields and actions.
+Show editable form fields, including boolean and selectable options. Show an
+editable field for an `isOther` option. Mask secret input: keep its clear value
+in request state, not buffer text, undo history, or the transcript. Indicate all
+invalid fields and their errors, and move point to the first invalid field.
+During submission, keep the request visible, disable its response actions, and show
+`Submitting...`. Remove it only after server confirmation or a resolved event. Request and draft state, validation,
+and server interactions are described above.
+
+### Elicitation checks
+
+Check request and resolve events around snapshot loading, duplicate resolution,
+failed submission, and reopening a buffer with a pending request. Check that
+unsent drafts are not sent or restored on reopening.
 
 ## Non-goals
 
@@ -331,7 +344,8 @@ See [elicitation.md](elicitation.md) for request state and resolution.
   API](https://github.com/omnigent-ai/omnigent/blob/main/omnigent/server/API.md)
   - session events, stream events, interrupt semantics
 - [Transport design](transport.md)
-- [Frontend design](frontend.md)
+- [Composer design](composer.md)
+- [Transcript rendering design](transcript-rendering.md)
 - [Session tree design](session-tree.md)
 
 ## Checks
@@ -339,9 +353,4 @@ See [elicitation.md](elicitation.md) for request state and resolution.
 Check mode activation with and without a session ID, reuse without restarting the
 stream, reopening from a snapshot, send failure draft preservation, and event/snapshot
 overlap. Check that closing a buffer stops its stream without stopping the session.
-Check queued ordering, output insertion above the queue, SSE consumption by ID and FIFO
-fallback, system markers, consumption before the POST response, snapshot and stream
-overlap, identical messages, interrupt refresh, uncertain sends, and draft preservation.
-Replay consumption of A after installing a snapshot with committed A and pending B; B
-must remain pending. Check that recovery renders snapshot pending inputs and drops
-unmatched local submission records.
+See [composer checks](composer.md#checks) for sending and queues.

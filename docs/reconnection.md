@@ -9,7 +9,7 @@ that stops.
 [session-tree.md](session-tree.md) owns the session list and watch set.
 [conversation-buffer.md](conversation-buffer.md) owns transcript reconciliation and drafts.
 
-REST reads and writes follow the [API callback design](api-callbacks.md) for
+REST reads and writes follow the [API callback design](transport.md#one-shot-request-callbacks) for
 result delivery and invalidation. Composite snapshot reads have a bounded deadline.
 Temporary snapshot failures retry automatically with capped backoff. SSE and WebSocket callbacks have separate
 subscription contracts.
@@ -26,8 +26,8 @@ agent, although an unanswered elicitation can pause its work.
 
 No SSH connection is required if Emacs can reach an authorized HTTP(S) endpoint.
 Use a private network or authenticated HTTPS, not an unauthenticated public port.
-Remote-server authentication remains a separate prerequisite; it is not implemented
-in this client. See [transport authentication](transport.md#authentication).
+Remote-server authentication uses a token function or password login. See
+[transport authentication](transport.md#authentication).
 
 ## Existing behavior and gaps
 
