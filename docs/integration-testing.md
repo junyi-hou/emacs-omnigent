@@ -70,6 +70,14 @@ Set `INTEGRATION_SELECTOR` to an ERT selector to run some of the tests:
 make integration-test INTEGRATION_SELECTOR='"pull-request"'
 ```
 
+CI runs three groups of fixture files in parallel on each OS. Each file
+stays on one runner so its tests can share a server. The runner assigns
+files with the most tests first to the group with the fewest tests.
+
+To reproduce the first group locally, run
+`SHARD_INDEX=0 SHARD_COUNT=3 make integration-test`. The index starts at
+zero. Omit both variables to run all selected tests.
+
 ## Journey steps
 
 `test/integration/omnigent-integration-steps.el` holds the user actions
