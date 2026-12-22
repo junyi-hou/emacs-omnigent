@@ -1,10 +1,10 @@
 # Workspace Design
 
 **Status:** Implemented in `omnigent-workspace.el`, `omnigent-diff.el`, and
-`omnigent.el`. This document covers how the client reaches files, paths,
-changes, and commits in a session's workspace on the execution host. The
-session list and conversation buffers only offer entry points to these
-features.
+`omnigent.el`. This document covers how the client finds, searches, and
+reaches files, paths, changes, and commits in a session's workspace on the
+execution host. The session list and conversation buffers only offer entry
+points to these features.
 
 ## Remote file access
 
@@ -68,6 +68,44 @@ copy, it uses the original session and server path. For a remote file buffer,
 it checks whether the file path starts with a session's mapped workspace
 directory, including its TRAMP prefix. It compares the path text without
 resolving remote symlinks.
+
+## Finding files
+
+`omnigent-workspace-find-file` opens a read-only copy of a workspace file.
+Run it from a conversation, a session row, or a workspace preview; a preview
+uses its own session. A preview from an earlier server connection is
+rejected.
+
+The picker calls `SearchFiles` through the Workspace API relay. It sends the
+first request with an empty query and shows the paths in host order. As the
+user types, it sends the minibuffer input as a fuzzy query and updates the
+candidates. A directory prefix in the input becomes the search root. Wait
+`omnigent-workspace-search-delay` seconds after the last input change before
+sending a request, and use only the response for the latest input. Reject
+response paths that are absolute or contain `..`. On a request error, report
+it and keep the previous candidates.
+
+A host that does not implement `SearchFiles` answers with 501, or with 404
+or 400 and an "unimplemented" body. Remember that answer per execution host
+for the current connection and browse that host one directory at a time
+through the host filesystem listing instead. Selecting a directory lists its
+contents.
+
+## Searching contents
+
+`omnigent-workspace-search-content` searches file contents on the server and
+requires Consult. Run it from a conversation or a session row. The runner needs
+workspace access and ripgrep.
+
+Send the input as a literal, case-insensitive query to the session's
+`content-search` environment endpoint, 0.25 seconds after the last change.
+Skip blank input and reject input over 4,096 characters. Discard responses for
+earlier input. Show each match as `PATH:LINE: TEXT`; select one to open a
+read-only copy at that line. Report a server warning, a truncated result as
+partial, or the absence of matches in the echo area.
+
+Both commands abort when the server connection changes while the minibuffer is
+open.
 
 ## Workspace patches
 

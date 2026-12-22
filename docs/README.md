@@ -24,7 +24,7 @@ Follow Emacs key binding conventions across all views.
 | [composer.md](composer.md) | Sending, steering and queuing, mentions, quotes, attachments, and slash commands |
 | [transcript-rendering.md](transcript-rendering.md) | Transcript blocks, folds, incremental updates, and Markdown |
 | [pull-requests.md](pull-requests.md) | Linked pull requests, PR patches, and review comments |
-| [workspace.md](workspace.md) | Remote workspace file access, paths, patches, and commits |
+| [workspace.md](workspace.md) | Remote workspace file access, paths, finding and searching files, patches, and commits |
 | [integration-testing.md](integration-testing.md) | How integration tests run |
 | [user-journeys.md](user-journeys.md) | Critical user journeys and their integration tests |
 
