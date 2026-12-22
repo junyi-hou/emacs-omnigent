@@ -35,6 +35,8 @@ def queue(body):
 
 def main(args):
     """Apply only the commands expected for each fixture PR."""
+    if args == ["auth", "token", "-h", "github.com"]:
+        return print("fixture-only")
     if args[:4] == ["repo", "view", REPO, "--json"]:
         return reply(squashMergeAllowed=True)
     if args[:7] == ["api", "--hostname", "github.com", "-X", "POST", "graphql", "--input"]:
