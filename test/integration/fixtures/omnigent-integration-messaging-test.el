@@ -887,27 +887,26 @@ Check that internal notifications and skill context stay hidden."
                          (omnigent-integration--session-row child))))
                      (with-current-buffer parent-buffer
                        (ert-info
-                        ("Expand the sends after the worker dispatch succeeds")
+                        ("Find the message group in the parent transcript")
                         (omnigent-integration--wait
                          (lambda ()
                            (goto-char (point-min))
-                           (and (search-forward "messaged 1 session"
-                                                nil
-                                                t)
-                                (save-excursion
-                                  (search-forward
-                                   "▶ \uf14a sys_session_send"
-                                   nil t)))))
-                        (beginning-of-line)
-                        (omnigent-integration-press "C-c @ C-e"))
+                           (search-forward "messaged 1 session"
+                                           nil
+                                           t)))
+                        (beginning-of-line))
+                       (omnigent-integration-press "C-c @ C-e")
                        (ert-info
                         ("The worker dispatch shows a check mark")
-                        (goto-char (point-min))
-                        (should
-                         (search-forward "▶ \uf14a sys_session_send"
-                                         nil t))
-                        (should-not
-                         (invisible-p (match-beginning 0))))
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (goto-char (point-min))
+                           (and (search-forward
+                                 "▶ \uf14a sys_session_send"
+                                 nil t)
+                                (not
+                                 (invisible-p
+                                  (match-beginning 0)))))))
                        (ert-info
                         ("The missing session shows only a cross and hides the error")
                         (goto-char (point-min))
@@ -926,11 +925,12 @@ Check that internal notifications and skill context stay hidden."
                        (omnigent-integration-press "C-c @ C-e")
                        (ert-info
                         ("Expanding the failed send reveals the error")
-                        (goto-char (point-min))
-                        (should
-                         (search-forward
-                          "▼ \uf2d3 Message @conv_missing"
-                          nil t))
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (goto-char (point-min))
+                           (search-forward
+                            "▼ \uf2d3 Message @conv_missing"
+                            nil t)))
                         (save-excursion
                           (should
                            (search-forward "session_not_found" nil t))
@@ -940,7 +940,12 @@ Check that internal notifications and skill context stay hidden."
                        (omnigent-integration-press "C-c @ C-c")
                        (ert-info
                         ("Closing the failed send hides the error again")
-                        (goto-char (point-min))
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (goto-char (point-min))
+                           (search-forward
+                            "▶ \uf2d3 Message @conv_missing"
+                            nil t)))
                         (should
                          (search-forward "session_not_found" nil t))
                         (should (invisible-p (match-beginning 0))))
