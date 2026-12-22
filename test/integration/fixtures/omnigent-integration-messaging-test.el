@@ -720,7 +720,8 @@ Upload the bundle with the session so other tests retain their default agents."
          (should (invisible-p (match-beginning 0))))))))
 
 (ert-deftest omnigent-integration-messaging-agent-delegation ()
-  "Follow delegated work in the session list and open the worker conversation.
+  "Follow delegated work in the session list and inspect both send results.
+Expand and collapse the failed send, then open the worker conversation.
 Read the parent's answer, run a skill, and reopen the conversation.
 Check that internal notifications and skill context stay hidden."
   (let
@@ -747,7 +748,14 @@ Check that internal notifications and skill context stay hidden."
            (gate . "dispatch")
            (tool_calls
             .
-            [((call_id . "delegation-dispatch")
+            [((call_id . "delegation-missing")
+              (name . "sys_session_send")
+              (arguments
+               .
+               ,(json-encode
+                 '((session_id . "conv_missing")
+                   (args . "Report progress")))))
+             ((call_id . "delegation-dispatch")
               (name . "sys_session_send")
               (arguments
                .
@@ -878,6 +886,64 @@ Check that internal notifications and skill context stay hidden."
                         (should
                          (omnigent-integration--session-row child))))
                      (with-current-buffer parent-buffer
+                       (ert-info
+                        ("Expand the sends after the worker dispatch succeeds")
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (goto-char (point-min))
+                           (and (search-forward
+                                 "▶ Called 1 tool, messaged 1 session"
+                                 nil t)
+                                (save-excursion
+                                  (search-forward
+                                   "▶ \uf14a sys_session_send"
+                                   nil t)))))
+                        (beginning-of-line)
+                        (omnigent-integration-press "C-c @ C-e"))
+                       (ert-info
+                        ("The worker dispatch shows a check mark")
+                        (goto-char (point-min))
+                        (should
+                         (search-forward "▶ \uf14a sys_session_send"
+                                         nil t))
+                        (should-not
+                         (invisible-p (match-beginning 0))))
+                       (ert-info
+                        ("The missing session shows only a cross and hides the error")
+                        (goto-char (point-min))
+                        (should
+                         (search-forward "Message @conv_missing"
+                                         nil t))
+                        (beginning-of-line)
+                        (should-not (invisible-p (point)))
+                        (should
+                         (looking-at
+                          "▶ \uf2d3 Message @conv_missing$"))
+                        (save-excursion
+                          (should
+                           (search-forward "session_not_found" nil t))
+                          (should (invisible-p (match-beginning 0)))))
+                       (omnigent-integration-press "C-c @ C-e")
+                       (ert-info
+                        ("Expanding the failed send reveals the error")
+                        (goto-char (point-min))
+                        (should
+                         (search-forward
+                          "▼ \uf2d3 Message @conv_missing"
+                          nil t))
+                        (save-excursion
+                          (should
+                           (search-forward "session_not_found" nil t))
+                          (should-not
+                           (invisible-p (match-beginning 0))))
+                        (beginning-of-line))
+                       (omnigent-integration-press "C-c @ C-c")
+                       (ert-info
+                        ("Closing the failed send hides the error again")
+                        (goto-char (point-min))
+                        (should
+                         (search-forward "session_not_found" nil t))
+                        (should (invisible-p (match-beginning 0))))
                        (ert-info
                         ("The parent's spinner advances while the child is running")
                         (let
