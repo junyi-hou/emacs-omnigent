@@ -1685,11 +1685,7 @@ Check that both conversations clear the requests and retain their drafts."
            (progn
              (omnigent-connect omnigent-server-url)
              (let* ((id (omnigent-integration--rewind-session run))
-                    (source
-                     (progn
-                       (omnigent-integration-run-command
-                        #'omnigent-session-refresh)
-                       (omnigent-integration--open-session-row id)))
+                    (source (omnigent-conversation-open id))
                     (window (selected-window))
                     replacement)
                (with-current-buffer source
@@ -1699,11 +1695,12 @@ Check that both conversations clear the requests and retain their drafts."
                            (cons
                             second
                             "Here is the original introduction.")))
+                   ;; Claude can also send the prompt in background requests.
                    (omnigent-integration-mock-reply
                     run
                     (car turn)
-                    `(((text . ,(cdr turn)) (stream . t)))
-                    ["Bash"])
+                    (make-list 5 `((text . ,(cdr turn)) (stream . t)))
+                    [])
                    (omnigent-integration-send id (car turn))
                    (ert-info
                     ((format "Claude finishes the turn for %S"
@@ -1799,8 +1796,8 @@ Check that both conversations clear the requests and retain their drafts."
                    (omnigent-integration-mock-reply
                     run
                     edited
-                    `(((text . ,reply) (stream . t)))
-                    ["Bash"])
+                    (make-list 5 `((text . ,reply) (stream . t)))
+                    [])
                    (omnigent-integration-press "C-c C-c")
                    (ert-info
                     ("Claude answers the edited prompt in the replacement session")
