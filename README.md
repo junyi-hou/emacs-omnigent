@@ -423,7 +423,11 @@ reverse these bindings.
 
 Select part of an agent reply and run
 `omnigent-conversation-quote-response` to quote it in the composer. Use a
-prefix argument to collect quotes in an edit buffer.
+prefix argument to collect quotes in an edit buffer. In the edit buffer,
+`C-c C-c` sends the quotes from the composer with any draft there, and
+`C-c C-s` sends them in a new side chat. During a running turn, they steer
+or queue as `omnigent-conversation-default-delivery` says. Use a prefix
+argument to choose the other mode.
 
 Use these bindings in the queue and quote editors.
 

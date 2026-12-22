@@ -2315,9 +2315,9 @@ Journeys, in order:
 1. Ask the agent, select text in its reply, and quote it in the composer.
 2. Fail to quote text that is not from an agent reply.
 3. Check focus and point after each quote in the Markdown editor, then
-   put both quotes in the composer.
+   send both quotes from the composer.
 4. Collect a quote in the edit buffer and discard it.
-5. Collect a quote in the edit buffer and put it in a new side chat."
+5. Collect a quote in the edit buffer and send it in a new side chat."
   (omnigent-integration-with-session
    (run id "Quote journey")
    (let ((buffer (current-buffer))
@@ -2327,6 +2327,10 @@ Journeys, in order:
       run
       "Quote fixture"
       `(((text . ,(concat first "\n\n" second)) (stream . t))))
+     (omnigent-integration-mock-reply
+      run "Please fix both." '(((text . "Fixing both now."))))
+     (omnigent-integration-mock-reply
+      run "Side quote check." '(((text . "Side chat answered."))))
      (goto-char (point-max))
      (insert "Quote fixture: review the parser")
      (omnigent-integration-press "C-c C-c")
@@ -2381,18 +2385,17 @@ Journeys, in order:
           (insert "\nPlease fix both.")
           (omnigent-integration-press "C-c C-c"))
         (should-not (buffer-live-p edit)))
-      (should
-       (equal
-        (omnigent-integration--composer-text)
-        (concat
-         "> "
-         first
-         "\n\n> "
-         first
-         "\n\n> "
-         second
-         "\nPlease fix both.")))
-      (should (eq (window-buffer (selected-window)) buffer)))
+      (should (equal (omnigent-integration--composer-text) ""))
+      (should (eq (window-buffer (selected-window)) buffer))
+      (ert-info
+       ("The agent answers the sent quotes")
+       (omnigent-integration--wait
+        (lambda ()
+          (and (omnigent-integration--message-position
+                "Please fix both.")
+               (omnigent-integration--message-position
+                "Fixing both now.")
+               (equal omnigent-conversation--status "idle"))))))
      (ert-info
       ("Collect a quote and discard it")
       (let ((before (omnigent-integration--composer-text)))
@@ -2412,6 +2415,8 @@ Journeys, in order:
        #'omnigent-conversation-quote-response '(4))
       (let ((edit (omnigent-integration--quote-edit-buffer)))
         (with-current-buffer edit
+          (goto-char (point-max))
+          (insert "\nSide quote check.")
           (omnigent-integration-press "C-c C-s"))
         (let ((side
                (condition-case err
@@ -2424,9 +2429,11 @@ Journeys, in order:
                                 (derived-mode-p
                                  'omnigent-conversation-mode))
                               (with-current-buffer candidate
-                                (string-suffix-p
-                                 (concat "> " second)
-                                 (buffer-string)))))
+                                (and
+                                 (omnigent-integration--message-position
+                                  "Side quote check.")
+                                 (omnigent-integration--message-position
+                                  "Side chat answered.")))))
                        (buffer-list))))
                  (ert-test-failed
                   ;; Show where the quote went.
