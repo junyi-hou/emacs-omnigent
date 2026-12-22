@@ -1,7 +1,10 @@
 # User journeys
 
 This list maps each critical user journey to the integration test that
-drives it. A journey marked `none` has no test yet. See
+drives it. A journey marked `none` has no test yet.
+
+When you add an interactive command or change its user-visible behavior,
+update the row for the affected goal. Add a row for a new goal. See
 [the integration test instructions](../test/integration/AGENTS.md) for when
 and how to update this list.
 

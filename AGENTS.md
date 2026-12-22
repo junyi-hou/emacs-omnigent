@@ -42,10 +42,10 @@ implementation or the decision.
 
 - Put unit tests in `test/unit/` in files named `*-test.el`. Use unit tests for
   behavior you can check without starting the Omnigent server or the local mock.
-- When a change adds or changes a user journey, add or update its
-  integration test in the same change. Follow
-  [the integration test instructions](test/integration/AGENTS.md) for what
-  to test, how to test it, and which records to update.
+- When you add an interactive command or change its user-visible behavior,
+  add or update the affected user journey and its integration test in the
+  same change. This rule also applies when a journey changes outside a
+  command. Follow the [integration test instructions](test/integration/AGENTS.md).
 - Run `make test-deps` to install the unit test dependencies in `.tools/test-elpa`.
   Then run `make unit-test` to check unit test changes.
 
