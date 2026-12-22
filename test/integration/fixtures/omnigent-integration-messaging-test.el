@@ -2364,7 +2364,7 @@ Journeys, in order:
        (equal
         (omnigent-integration--composer-text) (concat "> " first))))
      (ert-info
-      ("Collect two quotes and put them in the composer")
+      ("Collect two quotes and send them from the composer")
       (omnigent-integration--select-text first)
       (omnigent-integration-run-command
        #'omnigent-conversation-quote-response '(4))
@@ -2385,13 +2385,13 @@ Journeys, in order:
           (insert "\nPlease fix both.")
           (omnigent-integration-press "C-c C-c"))
         (should-not (buffer-live-p edit)))
-      (should (equal (omnigent-integration--composer-text) ""))
       (should (eq (window-buffer (selected-window)) buffer))
       (ert-info
        ("The agent answers the sent quotes")
        (omnigent-integration--wait
         (lambda ()
-          (and (omnigent-integration--message-position
+          (and (equal (omnigent-integration--composer-text) "")
+               (omnigent-integration--message-position
                 "Please fix both.")
                (omnigent-integration--message-position
                 "Fixing both now.")
