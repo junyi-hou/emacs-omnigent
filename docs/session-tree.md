@@ -5,12 +5,12 @@ are implemented in `omnigent-sessions.el`. Conversation integration and frontend
 presentation remain incomplete. This document owns session-list data, actions, and
 update-frame handling. It calls the APIs in [transport.md](transport.md) for all server
 input and output. Transport parses and forwards frames; this component interprets them
-and updates list state. [frontend.md](frontend.md) owns presentation.
+and updates list state. It also defines the session list presentation.
 
 ## Public APIs
 
 The v1 client needs these server APIs. One-shot requests follow the [API
-callback design](api-callbacks.md) for result delivery, response validation, and
+callback design](transport.md#one-shot-request-callbacks) for result delivery, response validation, and
 callback lifetimes. This document specifies session payloads and state changes;
 the WebSocket subscription has its own transport contract.
 
@@ -132,7 +132,7 @@ You can also enter repository URLs with optional `#branch` fragments.
 The server provisions the sandbox after creating
 the session. Open the conversation as soon as the server returns its ID.
 Apply the same provisioning status rules to creation and forks. See
-[frontend.md](frontend.md#managed-sandbox-provisioning).
+[Managed sandbox provisioning](#managed-sandbox-provisioning).
 
 Set `omnigent-session-default-sandbox` to an alist of sandbox defaults.
 Omit entries to use the server defaults or the profile picker. This
@@ -157,7 +157,46 @@ submission if the server changes during selection.
 Add the confirmed session to the list and refresh its project if the client has
 loaded that project page. Pass the create response to
 `omnigent-sessions-open-hook`. See
-[frontend.md](frontend.md#session-creation) for menu and error behavior.
+[Creation menu](#creation-menu) for menu and error behavior.
+
+#### Creation menu
+
+Run `omnigent-sessions-create` for quick creation. With a prefix argument,
+open a Transient that displays the draft values. Use `RET` to submit.
+The Transient edits only this draft and does not save user options.
+Cancel a picker with `C-g` to return to the menu with the same draft.
+Cancel at the menu to leave the creation flow. In quick creation,
+canceling a required picker ends the command.
+
+Press `t` to toggle between external and managed execution. The menu shows
+both sets of controls and dims the inactive column. Both host types show
+agent, model ID, reasoning effort, title, and native launch arguments.
+
+Fetch host, workspace, checkout, agent, provider, and profile choices
+asynchronously and use `completing-read`. For managed repository selection,
+use the GitHub catalog when available and accept repository URLs. Use a fixed completion list for reasoning
+effort. Read the model ID, title, and native launch arguments as text.
+When a create request reports failure, return to the draft if it still
+belongs to the active server. Do not resubmit automatically. See
+[Session creation](#session-creation) for defaults and
+request behavior.
+
+#### Managed sandbox provisioning
+
+Open a managed session or fork when the server returns its ID. Show an
+animated status block before the composer while the agent starts. Keep
+the status outside the saved transcript and preserve any composer text.
+Users can edit the composer while the conversation loads and during
+provisioning. A send waits for the initial snapshot and stream. During
+provisioning, the server queues the message until the agent can receive it.
+If provisioning fails or requires user action, keep the composer editable
+and block sending.
+
+Use the snapshot's `sandbox_status` on open and after reconnect. Update
+the block from `session.sandbox_status` events. On `ready`, remove the
+block and refresh session metadata. Show server instructions if the
+provider needs user action. On failure, stop the spinner and show the
+error in the session buffer.
 
 ## List and updates
 
@@ -262,6 +301,100 @@ write can trigger a one-time refresh of the retained list. Opening the
 parent again starts a fresh request alongside its snapshot. Tree
 folding only changes which rows are visible.
 
+## Session list
+
+Use `*omnigent-sessions*`, with a mode derived from `special-mode`.
+Group root sessions by server project. Show sessions without a project
+under Unassigned. Press `A` to search archived titles and messages.
+Confirm a match to restore and open it. Sort each group by most recent update first. Create
+sessions with a keyboard command. Show each session's title and an
+attention marker for pending elicitations. Keep point on the same row
+after a refresh. If that row disappears, use the first surviving row
+after it in the previous display order. If none survives, use the
+nearest surviving row before it. Indent each child session one level
+below its parent. Apply the same rule to descendants at every level.
+Follow the [child session freshness rules](#child-session-freshness).
+
+Show each session on one line. Show the conversation spinner before the
+title of each running or waiting session. Show `!` in the left fringe
+when an elicitation is pending. If the fringe is unavailable, show `!`
+next to the age. Use the child's WebSocket `pending_elicitations_count`
+for its marker. If a fold hides a child with a pending request, show
+the marker on the visible folded ancestor. Stop using a child's cached
+count for that ancestor when its watch ends. Keep
+using updates for a child that remains watched because its own conversation is
+open. Truncate long titles rather than wrap lines, and keep the attention marker visible
+in narrow windows. Do not show a legend in the buffer. Use `g` for manual refresh.
+Use a 60-second timer to refresh the list, even if the side window is hidden.
+Reset the timer on each refresh and stop it on disconnect.
+If refresh fails, report the failure and keep the existing rows, which may be
+stale. If a project fetch reports more sessions, show `...` below that
+project’s session rows. `RET` opens the selected session's conversation buffer in the main
+window and keeps the session side window visible. Move point to the
+conversation buffer. Bind `TAB` to one tree toggle command. On a project
+heading, the command folds or unfolds the project. On a session row with
+children or linked PRs, it folds or unfolds the session's branch. Keep point
+on the row that the user toggles. Show session branches collapsed by
+default. Preserve the user's fold choice across refreshes and as more rows
+appear. Keep fold state independent of whether a conversation buffer is
+open. Press `x` to choose an action for the row at point. On a session row,
+select Move to project to choose a destination
+with completion. Select `[Unassigned]` to remove the
+project assignment. Moving a session changes its server project
+membership. Its workspace stays the same. Select Move to host to open the
+session and choose another machine or sandbox, as `C-c C-h` does in the
+conversation buffer. Follow Treemacs or Neotree
+conventions for other bindings where applicable. Select Toggle archive or
+Delete from the action menu. Archiving preserves history. Ask for
+confirmation before permanent deletion with `y-or-n-p`. The conversation
+commands use `C-c C-a` to toggle archive and `C-c C-d` for Delete.
+
+In the session list, press `u` to undo the last completed move or archive
+change. A move undo restores the previous project assignment.  An archive
+undo restores the prior archive states of affected sessions.  Press `u`
+again to undo an earlier change. Press `C-r` to redo an undone change. A new
+move or archive change clears the redo history. The undo and redo history
+lasts until the session list buffer closes or the server changes.
+
+On connection, fetch the configured global session limit. The default
+is 20 sessions total. Use the current project catalog for project
+names. Press `/` to find a project, show its heading, and fetch its
+sessions. Search and move also use the catalog. See the [project
+refresh rules](#project-freshness). Press `+` or `-` on
+a project heading or session row to change only that group's
+limit. The commands start from the number of sessions shown in that
+group. A numeric prefix changes the limit by that amount. A limit of
+zero hides the group's session rows. Project fetches use the current
+session view.
+
+Use `c` or `C-c C-n` to create a session. On a project heading, the new session belongs
+to that project. Use `C` to create a project. On a project heading, select Delete and confirm.
+First, archive and unassign all of its sessions. If a session update
+fails, keep the project. The server has no project archive action.
+
+Use the `warning` face for a session row with `!` and its marker. Show a
+dot in the left fringe of an idle session when its server update time
+is later than the end of its last visit. If the fringe is unavailable,
+show the dot before the age. Use the `success` face for the row and its
+dot. The attention marker takes priority. A visit lasts while the
+conversation is selected in a visible window. Clear the dot when a
+visit starts. For rows without a marker, use the idle, failed, or
+archived face. Use the archived face for these rows regardless of the
+reported status of the archived session. Omit the spinner for archived
+sessions.
+Show failed actions with the action, session title, and available status and
+diagnostics. Follow the [API callback
+design](transport.md#validation-and-error-presentation) for one-shot
+request-error presentation. Do not mark sessions that lack live updates. Do not add
+stale-state visual indicators in v1. Keep the composer editable after a stream
+disconnect or a snapshot failure when session permissions allow. Report a failed
+snapshot and let the user recover by sending the draft. See
+[reconnection.md](reconnection.md) for the recovery lifecycle. Keep open sessions
+visible by merging the fetched list with watched sessions.
+
+
+See [pull-requests.md](pull-requests.md) for linked PR rows.
+
 ## Checks
 
 Use fixture list responses and update frames to check root updates, unknown IDs,
@@ -319,7 +452,7 @@ to the server.
 
 ## References
 
-- [Frontend design](frontend.md)
+- [Conversation buffer design](conversation-buffer.md)
 - [Transport design](transport.md)
 - Omnigent 0.19.1: `server/routes/sessions/routes_core.py` and
   `server/routes/sessions/routes_events.py`.

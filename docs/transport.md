@@ -16,10 +16,10 @@ without managing session-list state, reconciling conversation items, or renderin
 UI. Those components process the data they receive.
 
 [session-tree.md](session-tree.md) owns session management and list state;
-[conversation-buffer.md](conversation-buffer.md) owns conversation state;
-[elicitation.md](elicitation.md) owns request state and response validation;
-[Workspace paths](workspace-changes.md) describes workspace path mapping;
-[frontend.md](frontend.md) owns presentation.
+[conversation-buffer.md](conversation-buffer.md) owns conversation state and
+elicitations; [composer.md](composer.md) owns message input and sending;
+[workspace.md](workspace.md) describes workspace file access. The [design
+index](README.md) lists every document.
 
 ## Connection entry points
 
@@ -56,7 +56,7 @@ Use the built-in `url-retrieve` for one-shot requests. `omnigent-transport-reque
 handles JSON encoding and response parsing. The endpoint helpers cover session
 snapshots, top-level lists, child lists, and posted events.
 
-Follow the [one-shot API callback design](api-callbacks.md) for result
+Follow the [one-shot API callback design](transport.md#one-shot-request-callbacks) for result
 arguments, success detection, validation, error presentation, notification
 ordering, and callback lifetimes. That document owns the common request-result
 contract; this document owns its transport implementation.
@@ -187,9 +187,52 @@ session-updates WebSocket and loads the session list.
 
 ## Authentication
 
-Authentication is not implemented. The client cannot connect directly to a server that
-requires authentication. A centralized authentication mechanism needs a design before
-implementation.
+Authentication has two paths. The client selects a path based on whether
+`omnigent-auth-token-function` is set. This design removes
+`omnigent-auth-method`.
+
+When `omnigent-auth-token-function` is set, the client calls it before
+each REST request, SSE connection, or WebSocket handshake. The function
+takes no arguments and returns a bearer token. The client reports an empty
+token or an HTTP 401 as an authentication error. The function owns token
+renewal.
+
+When the function is unset, the client uses the login token cached for the
+server. If there is no cached token, the client starts without
+credentials. Both paths send a bearer token in the same header:
+
+```text
+Authorization: Bearer <token>
+```
+
+The `omnigent-extra-headers` option applies to all three transports. Each
+value is a string or a function. The function receives the session ID, or
+nil when the request has no single session. A nil return omits that
+header.
+
+### Password login
+
+When the token function is unset, a confirmed HTTP 401 starts password
+login. This applies to a REST response, an SSE connection response, and a
+WebSocket handshake response. Each transport must make the HTTP status
+available to the authentication code. A generic curl failure or connection
+error does not start login.
+
+For a remote server, use HTTPS for password login. Prompt for the username
+and password, then send them as JSON to `POST /auth/login`. Read the
+`token` field from the successful response. Cache the token in memory by
+server scheme, host, and port. Keep the password out of the cache and keep
+both credentials out of logs.
+
+For each server, share one login attempt across requests and connections
+that receive a 401. Discard the token only if the 401 rejected the token
+currently in the cache. If another request already obtained a replacement,
+use it without another prompt.
+
+After login succeeds, retry each rejected request or connection once with
+the new token. If login fails, the user cancels, or the retry receives
+another 401, stop the attempt and report the result. A 401 from the login
+endpoint is a login failure.
 
 ## Event dispatch
 
@@ -197,6 +240,154 @@ implementation.
 name and parsed JSON payload. The caller dispatches on the payload's `type` field. The
 WebSocket callback likewise receives parsed frames; its caller interprets frame types
 and updates session-list state.
+
+## One-shot request callbacks
+
+This section defines the client contract for one-shot HTTP requests and
+composite data operations. It does not define SSE or WebSocket subscription
+callbacks. Transport owns protocol implementation; feature modules own response
+processing and state; frontends own presentation.
+
+Use this flow for one-shot operations:
+
+```text
+Collect local input
+  -> dispatch an asynchronous request
+  -> receive (STATUS BODY) in a callback
+  -> process data, update state, report failure, or present the next prompt
+```
+
+- Transport owns request encoding, response decoding, response-buffer cleanup, and
+  invalidation after a server change. It does not update feature state or display
+  request errors.
+- Endpoint helpers construct requests and forward results. Composite operations
+  can make several requests and produce one derived result.
+- Processing callbacks interpret endpoint data and apply state changes. Keep this
+  processing separate from request dispatch. A named handler or a local callback
+  is sufficient; no generic dispatcher is required.
+- Commands collect user input and choose how to present results. When a prompt
+  requires remote choices, fetch them asynchronously before presenting the prompt.
+  Show an echo-area message during the fetch. Completion tables must not wait for
+  network output; they can use cached results and refresh when a listing arrives.
+- Local UI continuations can receive selected values instead of `(STATUS BODY)`.
+  A selection continuation is not a request-result callback.
+
+### Result contract
+
+Request-result callbacks receive exactly two arguments: `(STATUS BODY)`.
+
+| STATUS | Meaning | BODY |
+|---|---|---|
+| HTTP integer | An HTTP response is available. | The decoded response, or the operation's documented success value. |
+| Transport status plist | No HTTP status is available; transport forwards the `url-retrieve` status plist. | Response content, if any. |
+| `nil` | Client-side response processing failed. | An error description string. |
+
+Use `omnigent-transport-success-p` for HTTP success detection. Only integer
+codes from 200 through 299 are successful. Acceptance of a request does not
+prove that an agent turn, interruption, or other background server action has
+finished.
+
+Raw requests return parsed JSON when possible, raw response text otherwise, and
+nil for an empty body. JSON objects become alists with symbol keys; arrays
+become vectors. JSON null becomes nil, and JSON false becomes `:json-false`.
+
+Each composite operation documents its derived success value.
+On an HTTP or transport failure, forward the original status and body unchanged.
+Do not invent an HTTP code for a local failure or turn a failed request into an
+empty success.
+
+The callback is the result interface. Function return values are not documented
+result or cancellation handles. Callers must not depend on incidental retrieval
+buffers or the return value of a composite operation.
+
+### Validation and error presentation
+
+The server owns domain decisions and remote filesystem validation. Processing
+code checks the response fields needed for safe use before changing state or
+presenting choices. Check required arrays and identifiers, not a second copy of
+the complete server schema. Keep these checks in the feature module, not in the
+shared transport request function.
+
+A missing array is not an empty array. A malformed list response must preserve
+existing state, including its truncation indicator. Report a client processing
+failure instead. An explicit empty array is a valid empty result.
+
+Keep the status and body until the command or frontend presents the outcome. Use
+`omnigent-transport-error-message` for common error text. It includes the status
+and prefers server `detail` or `error` fields, with the response body as
+fallback. It formats text only. Callers choose an error hook, an echo-area
+message, or another presentation method.
+
+### Exceptions and notifications
+
+Input validation and synchronous request setup can signal errors instead of
+invoking a result callback. If an owner sets pending state before dispatch, it
+must clear that state when setup fails. Preserve unsent drafts and the original
+setup error.
+
+Catch expected processing failures around the processing code only. Do not
+convert an exception from a consumer callback into an operation failure or call
+the consumer again with that exception. Consumer exceptions remain client
+errors.
+
+Complete required state changes before notifying observers. Notification errors
+must not prevent pending-state cleanup or completion callback delivery.
+Elicitation submission reports change-hook errors as client warnings so dispatch
+and result handling can continue. It does not suppress external callback errors.
+
+A mutation callback can schedule a list refresh. The mutation result does not
+wait for that refresh to finish. A refresh failure must not hide the original
+mutation result. Observers use the list's change hook to learn when refreshed
+state is available.
+
+### Lifetime and callback context
+
+Deliver at most one result per operation. This is not a guarantee that every
+call eventually invokes its callback. Setup can fail synchronously, and lifetime
+checks can discard a result.
+
+- Transport discards callbacks from an earlier server generation.
+- State owners reject obsolete results, such as an older list refresh.
+- Buffer-owned handlers check that their target buffer is live. They can discard
+  results after that buffer dies, including any external callback they own.
+- Prompt-owned completion handlers discard results after the prompt closes.
+- Recheck server identity after user prompts, because prompts allow other events
+  to run before the workflow continues.
+
+These checks have different owners and purposes. Do not replace them with a
+shared token solely for uniformity. Discarding a result does not cancel or undo
+a server mutation.
+
+Callbacks must not depend on the current buffer. Raw transport callbacks run in
+a temporary response buffer. Buffer-owned handlers capture their target and
+restore its context explicitly. Transport removes its response buffer even if a
+callback changes buffers or signals an error.
+
+### Retries and deadlines
+
+One-shot requests do not automatically retry mutations. A lost response or
+uncertain timeout does not prove that the server rejected a write. Preserve
+unconfirmed drafts and report the uncertain outcome instead of resending.
+
+There is no common application-level request deadline today. If deadlines are
+added, implement them in transport rather than introducing synchronous wait
+loops or separate timeout policies in each feature. Persistent connection
+recovery is outside this contract; see [reconnection.md](reconnection.md).
+
+### Checks and feature contracts
+
+Regression checks must cover malformed responses without state loss, retained
+server diagnostics, notification failures, callback exceptions, stale results,
+and asynchronous selection with mocked user input. Check HTTP success range
+endpoints and non-integer failure statuses through the shared predicate.
+
+Feature documents specify payloads, state changes, and owner lifetimes without
+redefining this common contract:
+
+- [Session management](session-tree.md)
+- [Conversation buffers](conversation-buffer.md)
+- [Composer](composer.md)
+- [Workspace](workspace.md)
 
 ## Non-goals
 
@@ -213,8 +404,7 @@ reconnect behavior.
 
 ## Open decisions
 
-1. Token storage: plain user option, auth-source, or a file path.
-2. Whether the SSE parser needs an `Accept: text/event-stream` header workaround for any
+1. Whether the SSE parser needs an `Accept: text/event-stream` header workaround for any
    Emacs-side proxy in front of the server.
 
 ## References

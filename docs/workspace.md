@@ -1,4 +1,32 @@
-# Workspace paths
+# Workspace Design
+
+**Status:** Implemented in `omnigent-workspace.el`, `omnigent-diff.el`, and
+`omnigent.el`. This document covers how the client reaches files, paths,
+changes, and commits in a session's workspace on the execution host. The
+session list and conversation buffers only offer entry points to these
+features.
+
+## Remote file access
+
+Assume the workspace is on another machine. Reach its contents through the
+Omnigent server, not through the local filesystem or TRAMP.
+
+- Read files, changes, and patches through the session's Workspace API relay
+  or the session REST endpoints. Routine buffer updates, such as rendering a
+  transcript, refreshing the session list, or showing a patch, make no TRAMP
+  calls.
+- Open a workspace file as a read-only local copy. The copy keeps the session
+  and the original server path, so the user can attach the file or selected
+  lines to a session.
+- Use the local home directory for the session list, conversations, and diff
+  buffers. Skip directory-local settings. Workspace links still use the
+  runner's filesystem mapping.
+- Keep TRAMP buffers that the user opened working. See [Attaching
+  files](#attaching-files).
+- A command that the user runs in the workspace directory can start an SSH
+  connection. See [Workspace paths](#workspace-paths).
+
+## Workspace paths
 
 Transcript links and attachment buttons open local read-only copies of
 workspace files. The client uses the session's authenticated Workspace API
@@ -32,7 +60,22 @@ To run a command in the current conversation's workspace, bind the directory:
 You can also pass a session row explicitly. The helper constructs the path
 in Emacs. Commands that access a remote path can start an SSH connection.
 
+## Attaching files
+
+`omnigent-attach-file-to-session` adds a reference to the visited file or the
+active region to a matching session's composer. For a downloaded workspace
+copy, it uses the original session and server path. For a remote file buffer,
+it checks whether the file path starts with a session's mapped workspace
+directory, including its TRAMP prefix. It compares the path text without
+resolving remote symlinks.
+
 ## Workspace patches
+
+Offer workspace changes in the session row action menu. Bind `C-c C-g`
+in the conversation to show workspace changes for the session. Do not
+bind session operations directly in the session list. Expose them only
+through `x`. Fetch the workspace changes on demand and display the patch in
+`diff-mode`.
 
 The client requests the changed paths from `GET /v1/sessions/{id}/resources/environments/default/changes`.
 It fetches each path's before and after contents from the corresponding
