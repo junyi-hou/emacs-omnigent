@@ -591,8 +591,9 @@
              #'ignore))
     (omnigent-conversation-test--buffer
       (should
-       (string-prefix-p
-        " unknown [unknown] | unknown" header-line-format))
+       (equal
+        header-line-format
+        "unknown | unknown [unknown] | unknown\nunknown [unknown]"))
       (should
        (eq
         (get-text-property 0 'face header-line-format) 'diff-header))
@@ -626,7 +627,9 @@
         (should
          (equal
           header-line-format
-          " project [Build runner] | model-a | high | read-only | 100 / 1k (10%%)"))
+          (concat
+           "project | model-a [high] | 100 / 1k (10%%)\n"
+           "/srv/project [Build runner]")))
         (omnigent-conversation--event
          "session.model" '((model . "model-b")))
         (omnigent-conversation--event
@@ -639,7 +642,9 @@
         (should
          (equal
           header-line-format
-          " project [Build runner] | model-b | low | full-access | 250 / 1k (25%%)")))
+          (concat
+           "project | model-b [low] | 250 / 1k (25%%)\n"
+           "/srv/project [Build runner]"))))
       (omnigent-conversation--event
        "response.completed"
        '((response
@@ -671,6 +676,77 @@
        '((response . ((usage . ((total_tokens . 512)))))))
       (should
        (string-match-p "512 / 4.1k (12%%)" header-line-format)))))
+
+(ert-deftest omnigent-conversation-header-shows-background-tasks ()
+  "Show a third header row while the server reports background tasks."
+  (cl-letf (((symbol-function 'omnigent-transport--send-request)
+             #'ignore))
+    (omnigent-conversation-test--buffer
+      (omnigent-conversation--snapshot
+       200
+       '((workspace . "/srv/project")
+         (background_task_count . 2)
+         (items . [])
+         (pending_inputs . [])
+         (pending_elicitations . [])))
+      (should
+       (string-suffix-p
+        "/srv/project [unknown]\n2 background tasks" header-line-format))
+      (omnigent-conversation--event
+       "session.status" '((status . "running")))
+      (should
+       (string-suffix-p "\n2 background tasks" header-line-format))
+      (omnigent-conversation--event
+       "session.background_tasks" '((background_task_count . 1)))
+      (should
+       (string-suffix-p "\n1 background task" header-line-format))
+      (omnigent-conversation--event
+       "session.status"
+       '((status . "idle") (background_task_count . 0)))
+      (should
+       (string-suffix-p "/srv/project [unknown]" header-line-format))
+      (omnigent-conversation--event
+       "session.background_tasks" '((background_task_count . 3)))
+      (should
+       (string-suffix-p "\n3 background tasks" header-line-format))
+      (omnigent-conversation--event
+       "session.status" '((status . "failed")))
+      (should
+       (string-suffix-p "/srv/project [unknown]" header-line-format)))))
+
+(ert-deftest omnigent-conversation-header-reuses-unchanged-image ()
+  "Draw the header rows once and reuse the image until a row changes."
+  (let (drawn)
+    (cl-letf (((symbol-function 'display-images-p)
+               (lambda (&rest _) t))
+              ((symbol-function 'svg-image)
+               (lambda (svg &rest _)
+                 (push svg drawn)
+                 (list 'image :drawn (length drawn)))))
+      (omnigent-conversation-test--buffer
+        (should (= (length drawn) 1))
+        (should
+         (equal
+          (get-text-property 0 'display
+                             header-line-format)
+          '(image :drawn 1)))
+        (should
+         (equal
+          (mapcar
+           (lambda (node) (car (last node)))
+           (dom-by-tag (car drawn) 'text))
+          '("unknown | unknown [unknown] | unknown"
+            "unknown [unknown]")))
+        (omnigent-conversation--header-line)
+        (should (= (length drawn) 1))
+        (omnigent-conversation--event
+         "session.model" '((model . "model-b")))
+        (should (= (length drawn) 2))
+        (should
+         (equal
+          (get-text-property 0 'display
+                             header-line-format)
+          '(image :drawn 2)))))))
 
 (ert-deftest
     omnigent-conversation-header-shows-main-and-linked-worktrees
@@ -709,13 +785,13 @@
            (equal
             header-line-format
             (format
-             " %s [Build runner] | unknown | unknown | unknown | unknown"
-             (cdr example))))
+             "%s | unknown [unknown] | unknown\n%s [Build runner]"
+             (cdr example) (directory-file-name (car example)))))
           (omnigent-conversation--event
            "session.model" '((model . "model")))
           (should
            (string-prefix-p
-            (format " %s [Build runner] | model |"
+            (format "%s | model ["
                     (cdr example))
             header-line-format)))
         (should
@@ -1189,7 +1265,7 @@
        (pending_elicitations . [])))
     (should-not buffer-read-only)
     (should
-     (string-prefix-p " unknown [unknown] |" header-line-format))
+     (string-prefix-p "unknown | unknown [unknown] |" header-line-format))
     (insert " more")
     (should-error (omnigent-conversation-send) :type 'user-error)
     (should-error (omnigent-conversation-interrupt) :type 'user-error)
@@ -1203,7 +1279,7 @@
        (pending_elicitations . [])))
     (should-not buffer-read-only)
     (should
-     (string-prefix-p " unknown [unknown] |" header-line-format))
+     (string-prefix-p "unknown | unknown [unknown] |" header-line-format))
     (should
      (equal
       (buffer-substring-no-properties
@@ -1216,7 +1292,8 @@
        (pending_inputs . [])
        (pending_elicitations . [])))
     (should
-     (string-prefix-p " unknown [unknown] |" header-line-format))))
+     (string-prefix-p
+      "unknown | unknown [unknown] |" header-line-format))))
 
 (ert-deftest
     omnigent-conversation-transcript-stream-preserves-composer-and-fold

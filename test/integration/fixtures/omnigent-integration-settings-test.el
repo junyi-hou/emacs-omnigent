@@ -65,6 +65,12 @@ Check /context, /mcp, /permissions and /help in the composer."
                    (lambda ()
                      (and header-line-format
                           (not buffer-read-only)))))
+                 (ert-info
+                  ("The header draws its rows as an image")
+                  (should
+                   (imagep
+                    (get-text-property 0 'display
+                                       header-line-format))))
                  (let* ((hosts
                          (alist-get
                           'hosts
@@ -79,13 +85,12 @@ Check /context, /mcp, /permissions and /help in the composer."
                           hosts))
                         (name (alist-get 'name host)))
                    (ert-info
-                    ("The header displays the session name")
+                    ("The header displays the host name")
                     (should (stringp name))
                     (omnigent-integration--wait
                      (lambda ()
                        (string-search
-                        (format " [%s] | " name)
-                        header-line-format)))))
+                        (format " [%s]" name) header-line-format)))))
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")
@@ -124,19 +129,19 @@ Check /context, /mcp, /permissions and /help in the composer."
                    (ert-info
                     ("The model picker returns a selection")
                     (omnigent-integration--wait (lambda () model)))
-                   (format " | %s | " model))
+                   (format " | %s [" model))
                   (omnigent-integration-press "C-c C-e")
                   (omnigent-integration--wait-for-setting
                    id
                    'reasoning_effort
                    "high"
-                   (format " | %s | high | " model)))
+                   (format " | %s [high] | " model)))
                  (omnigent-integration--send-slash "/effort low")
                  (omnigent-integration--wait-for-setting
                   id
                   'reasoning_effort
                   "low"
-                  (format " | %s | low | " model))
+                  (format " | %s [low] | " model))
                  (ert-info
                   ("An alternate model is available for /model")
                   (should alternate-model))
@@ -146,7 +151,7 @@ Check /context, /mcp, /permissions and /help in the composer."
                   id
                   'model_override
                   alternate-model
-                  (format " | %s | " alternate-model))
+                  (format " | %s [" alternate-model))
                  (ert-info
                   ("/model clears the composer")
                   (should (string-suffix-p "> " (buffer-string))))
@@ -160,20 +165,17 @@ Check /context, /mcp, /permissions and /help in the composer."
                           "ask-for-approval")))
                    (omnigent-conversation-set-permission mode)
                    (ert-info
-                    ("The header and server show the selected permission mode")
+                    ("The server reports the selected permission mode")
                     (omnigent-integration--wait
                      (lambda ()
-                       (and
-                        (string-search
-                         (format " | %s | " mode) header-line-format)
-                        (equal
+                       (equal
+                        (alist-get
+                         'omnigent.codex_native.approval_mode
                          (alist-get
-                          'omnigent.codex_native.approval_mode
-                          (alist-get
-                           'labels
-                           (omnigent-integration--get-json
-                            (omnigent-transport--session-path id))))
-                         mode))))))
+                          'labels
+                          (omnigent-integration--get-json
+                           (omnigent-transport--session-path id))))
+                        mode)))))
                  (omnigent-integration--check-informational-commands))))
          (omnigent-disconnect))))))
 
