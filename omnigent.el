@@ -4316,14 +4316,14 @@ Refresh the session list and preserve conversation drafts."
 (define-derived-mode
  omnigent-quote-edit-mode markdown-mode "Omnigent Quote"
  "Major mode for editing quoted agent replies before sending them.
-\\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] puts the text in
-the composer, \\[omnigent-quote-edit-side-chat] puts it in a new side
+\\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] sends the text from
+the composer, \\[omnigent-quote-edit-side-chat] sends it in a new side
 chat, and \\[omnigent-quote-edit-discard] discards it."
  (setq-local header-line-format
              (substitute-command-keys
               (concat
-               "  \\[omnigent-quote-edit-commit] Composer"
-               "  \\[omnigent-quote-edit-side-chat] Side chat"
+               "  \\[omnigent-quote-edit-commit] Send"
+               "  \\[omnigent-quote-edit-side-chat] Send in side chat"
                "  \\[omnigent-quote-edit-discard] Discard"))))
 
 (defun omnigent--quote-edit-append (source quote)
@@ -4411,9 +4411,12 @@ and select it.  Later quotes also select that buffer while it exists."
     (when (buffer-live-p edit)
       (kill-buffer edit))))
 
-(defun omnigent-quote-edit-commit ()
-  "Put the edit buffer text in the composer of its conversation."
-  (interactive)
+(defun omnigent-quote-edit-commit (&optional invert)
+  "Send the edit buffer text from the composer of its conversation.
+Append the text to any composer draft and send them together.  During a
+running turn, steer or queue it as `omnigent-conversation-default-delivery'
+says.  With a prefix argument INVERT, use the other mode."
+  (interactive "P")
   (let ((source (omnigent--quote-edit-source))
         (text (string-trim-right (buffer-string))))
     (with-current-buffer source
@@ -4422,11 +4425,14 @@ and select it.  Later quotes also select that buffer while it exists."
       (let ((inhibit-read-only t))
         (omnigent--composer-insert-block text)))
     (omnigent--quote-edit-finish)
-    (pop-to-buffer source)))
+    (pop-to-buffer source)
+    (with-current-buffer source
+      (omnigent-conversation-send invert))))
 
-(defun omnigent-quote-edit-side-chat ()
-  "Put the edit buffer text in a new side chat draft."
-  (interactive)
+(defun omnigent-quote-edit-side-chat (&optional invert)
+  "Send the edit buffer text in a new side chat.
+Pass the prefix argument INVERT to `omnigent-conversation-send'."
+  (interactive "P")
   (let ((source (omnigent--quote-edit-source))
         (edit (current-buffer))
         (text (string-trim-right (buffer-string))))
@@ -4441,7 +4447,9 @@ and select it.  Later quotes also select that buffer while it exists."
                    (insert text)))
                (when (buffer-live-p edit)
                  (with-current-buffer edit
-                   (omnigent--quote-edit-finish))))
+                   (omnigent--quote-edit-finish)))
+               (with-current-buffer body
+                 (omnigent-conversation-send invert)))
            (message "%s"
                     (omnigent-transport-error-message
                      "Open side chat" status body))))))))

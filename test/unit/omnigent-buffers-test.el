@@ -2666,32 +2666,41 @@ ls -la
          omnigent-conversation--prompt-start (point-max))
         "Keep this draft\n\n> Selected text")))))
 
-(ert-deftest omnigent-quote-edit-commit-inserts-into-composer ()
-  "Send the edited text to the composer and drop the edit buffer."
+(ert-deftest omnigent-quote-edit-commit-sends-from-composer ()
+  "Send the edited text from the composer and drop the edit buffer.
+Pass the prefix argument through to choose steering or queueing."
   (omnigent-conversation-test--buffer
     (omnigent-conversation-test--quote-snapshot)
     (omnigent-conversation-test--quote '(4))
     (let ((source (current-buffer))
-          (edit omnigent-conversation--quote-edit-buffer))
+          (edit omnigent-conversation--quote-edit-buffer)
+          sent)
       (with-current-buffer edit
         (goto-char (point-max))
         (insert "\n\nWhy?\n")
         (cl-letf (((symbol-function 'quit-window) #'ignore)
-                  ((symbol-function 'pop-to-buffer) #'ignore))
-          (omnigent-quote-edit-commit)))
+                  ((symbol-function 'pop-to-buffer) #'ignore)
+                  ((symbol-function 'omnigent-conversation-send)
+                   (lambda (&optional invert)
+                     (push (list (current-buffer)
+                                 (buffer-substring-no-properties
+                                  omnigent-conversation--prompt-start
+                                  (point-max))
+                                 invert)
+                           sent))))
+          (let ((current-prefix-arg '(4)))
+            (call-interactively #'omnigent-quote-edit-commit))))
       (should-not (buffer-live-p edit))
       (should
-       (equal
-        (buffer-substring-no-properties
-         omnigent-conversation--prompt-start (point-max))
-        "> Selected text\n\nWhy?"))
+       (equal sent `((,source "> Selected text\n\nWhy?" (4)))))
       (should (eq source (current-buffer))))))
 
-(ert-deftest omnigent-quote-edit-side-chat-drafts-in-side-chat ()
-  "Put the edited text in a new side chat without sending it."
+(ert-deftest omnigent-quote-edit-side-chat-sends-in-side-chat ()
+  "Send the edited text in a new side chat with the prefix argument."
   (omnigent-conversation-test--buffer
     (let ((side (current-buffer))
           callback
+          sent
           quit-windows)
       (omnigent-conversation-test--buffer
         (omnigent-conversation-test--quote-snapshot)
@@ -2703,21 +2712,24 @@ ls -la
                     ((symbol-function 'quit-window)
                      (lambda (&optional _kill window)
                        (push window quit-windows)))
-                    ((symbol-function 'omnigent--conversation-message)
-                     (lambda (&rest _)
-                       (ert-fail "The quote was sent"))))
+                    ((symbol-function 'omnigent-conversation-send)
+                     (lambda (&optional invert)
+                       (push (list (current-buffer)
+                                   (buffer-substring-no-properties
+                                    omnigent-conversation--prompt-start
+                                    (point-max))
+                                   invert)
+                             sent))))
             (with-current-buffer edit
-              (omnigent-quote-edit-side-chat))
+              (let ((current-prefix-arg '(4)))
+                (call-interactively #'omnigent-quote-edit-side-chat)))
             (should callback)
+            (should-not sent)
             (funcall callback 200 side))
           (should-not (buffer-live-p edit))
           ;; The side chat may hold the selected window: never quit it.
           (should-not (memq nil quit-windows))))
-      (should
-       (equal
-        (buffer-substring-no-properties
-         omnigent-conversation--prompt-start (point-max))
-        "> Selected text")))))
+      (should (equal sent `((,side "> Selected text" (4))))))))
 
 (ert-deftest
     omnigent-conversation-composer-continuation-indentation-is-display-only
