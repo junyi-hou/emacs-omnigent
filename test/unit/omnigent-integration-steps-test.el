@@ -9,6 +9,30 @@
 (require 'ert)
 (require 'omnigent-integration-steps)
 
+(ert-deftest omnigent-integration-pr-action-waits-for-confirmation ()
+  "Keep the menu answers active through a delayed PR confirmation."
+  (let ((confirmed 'pending))
+    (cl-labels
+     ((confirm
+       () (interactive)
+       (run-at-time
+        0 nil
+        (lambda () (setq confirmed (y-or-n-p "Close PR? ")))))
+      (show-menu
+       ()
+       (transient-setup
+        'row-menu nil nil
+        :scope (list nil (list "c" "Close" #'confirm)))))
+     (cl-letf (((symbol-function 'omnigent-integration-goto-pr-row)
+                #'ignore)
+               ((symbol-function 'get-buffer-window)
+                (lambda (&rest _) (selected-window)))
+               ((symbol-function 'omnigent-integration-press)
+                (lambda (_) (run-at-time 0 nil #'show-menu))))
+       (omnigent-integration-pr-action
+        "session" 44 "Close" '(("^Close " . nil)))
+       (should-not confirmed)))))
+
 (ert-deftest omnigent-integration-answering-file ()
   "Answer the upload prompt and reject an unexpected file prompt."
   (omnigent-integration-answering

@@ -76,7 +76,11 @@ make integration-test INTEGRATION_SELECTOR='"pull-request"'
 that integration tests take. `omnigent-integration-press` runs the command
 bound to a key. `omnigent-integration-row-action` and
 `omnigent-integration-pr-action` choose an item from a row menu by its
-label. `omnigent-integration-answering` answers prompts, including file prompts,
+label. The PR step waits for the menu and each specified prompt.
+Use `omnigent-integration-with-pr` to link a fresh session to a PR in
+a separate workspace. The local `gh` stub handles each PR change.
+
+`omnigent-integration-answering` answers prompts, including file prompts,
 by matching their text and fails the test on a prompt it cannot answer. It also presses keys
 in Transient menus such as the session creation and move menus: list the
 keys under the menu's symbol, for example

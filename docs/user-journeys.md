@@ -44,4 +44,8 @@ and how to update this list.
 | Change the model, reasoning effort and permission mode, then check informational commands | `omnigent-integration-settings-test.el` |
 | Mute a session or toggle unread | none |
 | Create a session with Smart Routing | none |
-| Change a pull request state or merge it | none |
+| Close and reopen a PR, convert it to draft and mark it ready | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-state`) |
+| Cancel a squash merge and then merge the selected PR head | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-merge`) |
+| Add a PR to the merge queue and remove it | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-queue`) |
+| See why a merge failed after the branch changed | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-stale-head`) |
+| See why GitHub denied a merge | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-permission`) |

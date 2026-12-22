@@ -1,4 +1,4 @@
-;;; omnigent-integration-pull-request-test.el --- Link and unlink session pull requests -*- lexical-binding: t; -*-
+;;; omnigent-integration-pull-request-test.el --- Manage and review session pull requests -*- lexical-binding: t; -*-
 
 ;;; Code:
 
@@ -416,5 +416,176 @@ Journeys, in order:
                              id))))))
                    (kill-buffer diff)))))
          (omnigent-disconnect))))))
+
+(defun omnigent-integration--pr-payload (id number method)
+  "Read METHOD for PR NUMBER from the workspace of session ID."
+  (let (response)
+    (omnigent-transport--request
+     id
+     "POST"
+     (omnigent-workspace--rpc-path id method)
+     (lambda (status body) (setq response (cons status body)))
+     `((prUrl . ,(omnigent-integration--pr-url number))))
+    (ert-info
+     ((format "%s returns PR %s" method number))
+     (omnigent-integration--wait (lambda () response))
+     (should (omnigent-transport-success-p (car response))))
+    (alist-get 'payload (cdr response))))
+
+(defun omnigent-integration--check-pr-state (id number expected)
+  "Check PR NUMBER in session ID against EXPECTED in the API and sidebar."
+  (ert-info
+   ((format "The API reports PR %s as %s" number expected))
+   (omnigent-integration--wait
+    (lambda ()
+      (let ((pr
+             (alist-get
+              'pr
+              (omnigent-integration--pr-payload
+               id number "GetPullRequest"))))
+        (and (equal
+              (alist-get 'state pr)
+              (if (equal expected "draft")
+                  "OPEN"
+                (upcase expected)))
+             (eq
+              (alist-get 'is_draft pr)
+              (if (equal expected "draft")
+                  t
+                :json-false)))))))
+  (ert-info
+   ((format "The sidebar shows PR #%s [%s]" number expected))
+   (with-current-buffer "*omnigent-sessions*"
+     (omnigent-integration--wait
+      (lambda ()
+        (save-excursion
+          (when-let* ((pos
+                       (omnigent-integration--pull-request-row
+                        id number)))
+            (goto-char pos)
+            (search-forward (format "PR #%s [%s" number expected)
+                            (line-end-position)
+                            t))))))))
+
+(ert-deftest omnigent-integration-pull-request-state ()
+  "Decline closing a PR, close and reopen it, then convert to draft and mark ready."
+  (omnigent-integration-with-pr
+   (id 44)
+   (dolist (step
+            '(("Close" nil "open")
+              ("Close" t "closed")
+              ("Reopen" t "open")
+              ("Convert to draft" t "draft")
+              ("Mark ready for review" t "open")))
+     (pcase-let ((`(,label ,confirm ,expected) step))
+       (ert-info
+        ((format "%s with confirmation %s" label confirm))
+        (omnigent-integration-pr-action
+         id 44 label (list (cons (concat "^" label " ") confirm)))
+        (omnigent-integration--check-pr-state id 44 expected))))))
+
+(defun omnigent-integration--squash-pr (id number confirm)
+  "Select squash for PR NUMBER in ID and answer CONFIRM for the original head."
+  (omnigent-integration-pr-action
+   id number "Merge"
+   `(("^Merge method: " . "squash")
+     (,(regexp-quote
+        (format
+         "Merge %s at %s with squash? "
+         (omnigent-integration--pr-url number) (make-string 40 ?b)))
+      . ,confirm))))
+
+(ert-deftest omnigent-integration-pull-request-merge ()
+  "Select squash, cancel the merge, then confirm it at the displayed head."
+  (omnigent-integration-with-pr
+   (id 45)
+   (omnigent-integration--squash-pr id 45 nil)
+   (omnigent-integration--check-pr-state id 45 "open")
+   (omnigent-integration--squash-pr id 45 t)
+   (omnigent-integration--check-pr-state id 45 "merged")))
+
+(defun omnigent-integration--expect-pr-message (start text)
+  "Wait for TEXT in a new client message after marker START."
+  (ert-info
+   ((format "The client reports %s" text))
+   (omnigent-integration--wait
+    (lambda ()
+      (with-current-buffer (messages-buffer)
+        (save-excursion
+          (goto-char start)
+          (search-forward text nil t)))))))
+
+(ert-deftest omnigent-integration-pull-request-queue ()
+  "Add a PR to the merge queue and then remove it."
+  (omnigent-integration-with-pr
+   (id 46)
+   (dolist (add '(t nil))
+     (let ((start
+            (with-current-buffer (messages-buffer)
+              (copy-marker (point-max))))
+           (label
+            (if add
+                "Add to merge queue"
+              "Remove from merge queue")))
+       (ert-info
+        (label)
+        (omnigent-integration-pr-action
+         id 46 label
+         (list
+          (cons
+           (if add
+               "^Add "
+             "^Remove ")
+           t)))
+        (omnigent-integration--expect-pr-message
+         start
+         (format "Merge queue for %s: %s"
+                 (omnigent-integration--pr-url 46)
+                 (if add
+                     "queued"
+                   "not queued")))
+        (should
+         (eq
+          (alist-get
+           'queued
+           (omnigent-integration--pr-payload id 46 "GetMergeQueue"))
+          (if add
+              t
+            :json-false)))
+        (omnigent-integration--check-pr-state id 46 "open"))))))
+
+(ert-deftest omnigent-integration-pull-request-stale-head ()
+  "Confirm a squash merge and see the rejection after the branch moves."
+  (omnigent-integration-with-pr
+   (id 47)
+   (let ((start
+          (with-current-buffer (messages-buffer)
+            (copy-marker (point-max)))))
+     (omnigent-integration--squash-pr id 47 t)
+     (omnigent-integration--expect-pr-message
+      start "Review the new commits")
+     (omnigent-integration--check-pr-state id 47 "open")
+     (ert-info
+      ("The open PR now points to a different commit")
+      (should
+       (equal
+        (alist-get
+         'head_sha
+         (alist-get
+          'pr
+          (omnigent-integration--pr-payload id 47 "GetPullRequest")))
+        (make-string 40 ?c)))))))
+
+(ert-deftest omnigent-integration-pull-request-permission ()
+  "Confirm a squash merge and see GitHub deny the account permission."
+  (omnigent-integration-with-pr
+   (id 48)
+   (let ((start
+          (with-current-buffer (messages-buffer)
+            (copy-marker (point-max)))))
+     (omnigent-integration--squash-pr id 48 t)
+     (omnigent-integration--expect-pr-message
+      start "cannot merge this pull request")
+     (omnigent-integration--check-pr-state id 48 "open"))))
 
 ;;; omnigent-integration-pull-request-test.el ends here
