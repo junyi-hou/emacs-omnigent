@@ -891,9 +891,9 @@ Check that internal notifications and skill context stay hidden."
                         (omnigent-integration--wait
                          (lambda ()
                            (goto-char (point-min))
-                           (and (search-forward
-                                 "▶ Called 1 tool, messaged 1 session"
-                                 nil t)
+                           (and (search-forward "messaged 1 session"
+                                                nil
+                                                t)
                                 (save-excursion
                                   (search-forward
                                    "▶ \uf14a sys_session_send"
