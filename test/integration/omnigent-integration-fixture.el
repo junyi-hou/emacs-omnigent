@@ -23,6 +23,8 @@
  root
  server-url
  mock-url
+ mock-host-id
+ mock-host-process
  environment
  processes
  process-groups
@@ -254,14 +256,15 @@ The process group keeps ownership of children if COMMAND exits first."
       (ert-info
        ("The mock host comes online")
        (omnigent-integration--wait
-        (lambda ()
-          (seq-some
-           (lambda (host)
-             (when (equal (alist-get 'status host) "online")
-               (alist-get 'host_id host)))
-           (alist-get
-            'hosts
-            (omnigent-integration--get-json "/v1/hosts")))))))))
+        (lambda () (omnigent-integration--online-host)))))))
+
+(defun omnigent-integration--online-host ()
+  "Return the online fixture host ID, or nil after disconnect."
+  (seq-some
+   (lambda (host)
+     (when (equal (alist-get 'status host) "online")
+       (alist-get 'host_id host)))
+   (alist-get 'hosts (omnigent-integration--get-json "/v1/hosts"))))
 
 (defun omnigent-integration--group-members (group-id)
   "Return live operating system process IDs in GROUP-ID."
@@ -656,20 +659,92 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
           (overlay-get overlay 'display))))))
 
 (defun omnigent-integration--start-mock-host (run)
-  "Configure the mock provider for RUN and return the new host ID."
-  (let ((process-environment
-         (omnigent-integration-run-environment run)))
-    (with-temp-file (expand-file-name "config.yaml"
-                                      (getenv "OMNIGENT_CONFIG_HOME"))
-      (insert
-       (format
-        (concat
-         "providers:\n  test-mock:\n    kind: key\n"
-         "    default: [openai]\n    openai:\n"
-         "      base_url: %s/v1\n      api_key: mock-key\n"
-         "      wire_api: responses\n      models: {default: mock-model}\n")
-        (omnigent-integration-run-mock-url run))))
-    (omnigent-integration--start-host run)))
+  "Reuse the live mock host for RUN or replace it after disconnect."
+  (let ((process (omnigent-integration-run-mock-host-process run)))
+    (if (and process (process-live-p process))
+        (omnigent-integration-run-mock-host-id run)
+      (when process
+        (ert-info
+         ("The server marks the previous host offline before restart")
+         (omnigent-integration--wait
+          (lambda () (not (omnigent-integration--online-host))))))
+      (let ((process-environment
+             (omnigent-integration-run-environment run)))
+        (with-temp-file (expand-file-name "config.yaml"
+                                          (getenv
+                                           "OMNIGENT_CONFIG_HOME"))
+          (insert
+           (format
+            (concat
+             "providers:\n  test-mock:\n    kind: key\n"
+             "    default: [openai]\n    openai:\n"
+             "      base_url: %s/v1\n      api_key: mock-key\n"
+             "      wire_api: responses\n      models: {default: mock-model}\n"
+             "  test-claude:\n    kind: key\n    default: [anthropic]\n"
+             "    anthropic:\n      base_url: %s\n      api_key: mock-key\n"
+             "      models: {default: claude-sonnet-4-20250514}\n")
+            (omnigent-integration-run-mock-url run)
+            (omnigent-integration-run-mock-url run))))
+        (let ((id (omnigent-integration--start-host run)))
+          (setf
+           (omnigent-integration-run-mock-host-id run) id
+           (omnigent-integration-run-mock-host-process run) (car (omnigent-integration-run-processes run)))
+          id)))))
+
+(defun omnigent-integration--bundle-session
+    (run directory title model files)
+  "Upload FILES from DIRECTORY and start a session on RUN with TITLE and MODEL."
+  (let* ((root (omnigent-integration-run-root run))
+         (default-directory (file-name-as-directory directory))
+         (host (omnigent-integration--start-mock-host run))
+         (metadata
+          (json-encode
+           `((host_id . ,host)
+             (workspace . ,root)
+             (model_override . ,model)
+             (title . ,title)))))
+    (with-temp-buffer
+      (ert-info
+       ("The agent bundle can be archived")
+       (should
+        (zerop
+         (apply #'call-process
+                "tar"
+                nil
+                t
+                nil
+                "-czf"
+                "agent.tar.gz"
+                files))))
+      (let ((status
+             (call-process
+              "curl"
+              nil
+              t
+              nil
+              "--silent"
+              "--show-error"
+              "--fail-with-body"
+              "--max-time"
+              (number-to-string omnigent-integration--timeout)
+              "--form-string"
+              (concat "metadata=" metadata)
+              "--form"
+              "bundle=@agent.tar.gz;type=application/gzip"
+              (concat omnigent-server-url "/v1/sessions"))))
+        (ert-info
+         ((format "Agent bundle upload for %s: %s"
+                  title
+                  (buffer-string)))
+         (should (zerop status))))
+      (goto-char (point-min))
+      (let ((id
+             (alist-get
+              'session_id (json-parse-buffer :object-type 'alist))))
+        (ert-info
+         ("The uploaded agent session has an ID")
+         (should (stringp id)))
+        id))))
 
 (defun omnigent-integration--mock-session
     (run title &optional agent-name workspace)
