@@ -9,11 +9,15 @@ A user journey is the sequence of steps a user takes to reach a goal.
 For example, a user opens a PR diff, comments on a line, and attaches the
 comment to the chat draft.
 
-Whenever a change adds or affects a user journey, add or update its
-integration test and journey record in the same change. Compare the
-journey before and after the change. At each step, consider what the user
-can do, what they must do, and what they see. A difference at any
-step counts, even when the command and the final result stay the same.
+When you add an interactive command or change its user-visible behavior,
+add or update the journey record and integration test in the same change.
+Update an existing journey if the command helps the user reach the same
+goal. Add a journey if the command supports a new goal.
+
+Apply the same rule if a step changes without a command change. For
+example, a streaming reply can affect the user's text selection. Compare
+what the user can do, must do, and sees at each step. Skip the update if
+only the implementation changes.
 
 For each journey, the test must:
 
