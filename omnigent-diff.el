@@ -1050,7 +1050,7 @@ Show each commit's message body as a completion annotation."
   "Return the number of hunk headers in the current buffer."
   (save-excursion
     (goto-char (point-min))
-    (let ((count 1))
+    (let ((count 0))
       (while (re-search-forward "^@@ .* @@" nil t)
         (setq count (1+ count)))
       count)))
