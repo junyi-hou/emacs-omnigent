@@ -1001,6 +1001,22 @@ A full PR diff names its base and head commits after TARGET."
                 (last_seen_at . ,now)))
             numbers))))))))
 
+(defun omnigent-integration--report-background-processes (id tasks)
+  "Report TASKS as the running background processes of session ID.
+TASKS is a list of alists with `id', `status', `description', and
+`command'.  An empty list reports that no process runs.  Post the
+harness event because the mock model cannot start a harness background
+terminal, and the harness reports these processes outside a model turn."
+  (omnigent-integration--post-json
+   (concat
+    omnigent-server-url
+    (omnigent-transport--session-path id "/events"))
+   `((type . "external_background_work")
+     (data
+      (running . ,(if tasks t :json-false))
+      (background_task_count . ,(length tasks))
+      (background_tasks . ,(vconcat tasks))))))
+
 (defun omnigent-integration--pull-request-numbers (id)
   "Return the linked pull request numbers for session ID."
   (mapcar

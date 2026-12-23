@@ -677,8 +677,22 @@
       (should
        (string-match-p "512 / 4.1k (12%%)" header-line-format)))))
 
-(ert-deftest omnigent-conversation-header-shows-background-tasks ()
-  "Show a third header row while the server reports background tasks."
+(defun omnigent-conversation-test--background-text ()
+  "Return the visible text between the pending start and the composer."
+  (let ((start (marker-position omnigent-conversation--pending-start))
+        (end (marker-position omnigent-conversation--composer-label))
+        (text ""))
+    (while (< start end)
+      (let ((next
+             (next-single-char-property-change start 'invisible nil end)))
+        (unless (invisible-p start)
+          (setq text (concat text (buffer-substring-no-properties
+                                   start next))))
+        (setq start next)))
+    text))
+
+(ert-deftest omnigent-conversation-background-block-tracks-server-count ()
+  "Show background processes above the composer and not in the header."
   (cl-letf (((symbol-function 'omnigent-transport--send-request)
              #'ignore))
     (omnigent-conversation-test--buffer
@@ -686,33 +700,104 @@
        200
        '((workspace . "/srv/project")
          (background_task_count . 2)
+         (background_tasks
+          .
+          [((id . "a")
+            (status . "running")
+            (description . "Wait for CI")
+            (command . "sleep 120"))
+           ((id . "b") (status . "running") (command . "make test"))])
          (items . [])
          (pending_inputs . [])
          (pending_elicitations . [])))
       (should
-       (string-suffix-p
-        "/srv/project [unknown]\n2 background tasks" header-line-format))
+       (string-suffix-p "/srv/project [unknown]" header-line-format))
+      (should
+       (equal
+        (omnigent-conversation-test--background-text)
+        "▶ 2 background processes\n\n"))
+      (should
+       (overlay-get
+        omnigent-conversation--background-overlay 'before-string))
+      (should (string-suffix-p "> " (buffer-string)))
       (omnigent-conversation--event
        "session.status" '((status . "running")))
       (should
-       (string-suffix-p "\n2 background tasks" header-line-format))
+       (string-prefix-p
+        "▶ 2 background processes"
+        (omnigent-conversation-test--background-text)))
       (omnigent-conversation--event
        "session.background_tasks" '((background_task_count . 1)))
       (should
-       (string-suffix-p "\n1 background task" header-line-format))
+       (equal
+        (omnigent-conversation-test--background-text)
+        "▶ 1 background process\n\n"))
       (omnigent-conversation--event
        "session.status"
        '((status . "idle") (background_task_count . 0)))
-      (should
-       (string-suffix-p "/srv/project [unknown]" header-line-format))
+      (should (equal (omnigent-conversation-test--background-text) ""))
+      (should-not omnigent-conversation--background-overlay)
       (omnigent-conversation--event
        "session.background_tasks" '((background_task_count . 3)))
       (should
-       (string-suffix-p "\n3 background tasks" header-line-format))
+       (string-prefix-p
+        "▶ 3 background processes"
+        (omnigent-conversation-test--background-text)))
       (omnigent-conversation--event
        "session.status" '((status . "failed")))
       (should
-       (string-suffix-p "/srv/project [unknown]" header-line-format)))))
+       (equal (omnigent-conversation-test--background-text) "")))))
+
+(ert-deftest omnigent-conversation-background-block-folds ()
+  "Open the background block to list processes, then a process for its command."
+  (cl-letf (((symbol-function 'omnigent-transport--send-request)
+             #'ignore))
+    (omnigent-conversation-test--buffer
+      (omnigent-conversation--event
+       "session.background_tasks"
+       '((background_task_count . 2)
+         (background_tasks
+          .
+          [((id . "a")
+            (status . "running")
+            (description . "Wait for CI")
+            (command . "sleep 120"))
+           ((id . "b") (status . "failed") (command . "make test"))])))
+      (goto-char omnigent-conversation--pending-start)
+      (push-button)
+      (should (= (point) omnigent-conversation--pending-start))
+      (should
+       (equal
+        (omnigent-conversation-test--background-text)
+        (concat
+         "▼ 2 background processes\n"
+         "▶ \uf252 Wait for CI\n"
+         "\uf2d3 make test\n\n")))
+      (goto-char omnigent-conversation--pending-start)
+      (search-forward "Wait")
+      (should
+       (equal
+        (get-text-property (line-beginning-position) 'line-prefix)
+        "     "))
+      (let ((offset (- (point) omnigent-conversation--pending-start)))
+        (omnigent-conversation-fold-at-point t)
+        (should
+         (= (point) (+ omnigent-conversation--pending-start offset))))
+      (should
+       (equal
+        (omnigent-conversation-test--background-text)
+        (concat
+         "▼ 2 background processes\n"
+         "▼ \uf252 Wait for CI\n"
+         "sleep 120\n"
+         "\uf2d3 make test\n\n")))
+      (goto-char omnigent-conversation--pending-start)
+      (search-forward "sleep")
+      (should
+       (equal
+        (get-text-property (point) 'line-prefix)
+        "         "))
+      (should (string-suffix-p "> " (buffer-string))))))
 
 (ert-deftest omnigent-conversation-header-font-reads-font-metrics ()
   "Read the pixel size, ascent, and line height from `font-info'.
