@@ -1047,7 +1047,7 @@ Show each commit's message body as a completion annotation."
                            patch)))))))))))))))))
 
 (defun omnigent-diff--hunk-header-count ()
-  "Return the number of hunk headers in the current buffer."
+  "Return how many hunk headers the current buffer has."
   (save-excursion
     (goto-char (point-min))
     (let ((count 0))
