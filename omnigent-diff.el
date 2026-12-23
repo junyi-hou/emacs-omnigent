@@ -1052,10 +1052,13 @@ Show each commit's message body as a completion annotation."
   :group 'omnigent)
 
 (defun omnigent-diff--hunk-headers ()
+  "Return the hunk headers of the current buffer, in buffer order."
   (save-excursion
     (goto-char (point-min))
-    (cl-loop while (re-search-forward "^@@ .* @@" nil t)
-             collect (match-string 0))))
+    (let (headers)
+      (while (re-search-forward "^@@ .* @@" nil t)
+        (push (match-string 0) headers))
+      headers)))
 
 (defun omnigent-diff-summarize-hunks ()
   "Show the first hunk headers of the current diff buffer in the echo area."
@@ -1064,7 +1067,7 @@ Show each commit's message body as a completion annotation."
          (shown (seq-take headers omnigent-diff-hunk-summary-limit)))
     (message "%d hunks, last shown: %s"
              (length headers)
-             (nth (length shown) shown))))
+             (car (last shown)))))
 
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here
