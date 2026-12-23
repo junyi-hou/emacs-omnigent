@@ -733,6 +733,13 @@
           (get-text-property (match-beginning 0) 'face)
           'omnigent-session-archived)))
       (should (string-suffix-p "> " (buffer-string)))
+      (ert-info ("The closed block leaves no hidden text before the composer")
+        (should-not (string-search "Wait for CI" (buffer-string)))
+        (should-not
+         (invisible-p (1- omnigent-conversation--composer-label)))
+        (should-not
+         (get-text-property
+          omnigent-conversation--composer-label 'line-prefix)))
       (omnigent-conversation--event
        "session.status" '((status . "running")))
       (should
