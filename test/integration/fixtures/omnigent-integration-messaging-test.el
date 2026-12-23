@@ -1651,7 +1651,7 @@ Check that both conversations clear the requests and retain their drafts."
         (should
          (string-search
           (concat "Goal: " (alist-get 'status goal))
-          (format-mode-line header-line-format))))
+          omnigent-conversation-header-text)))
       (should (= omnigent-conversation--prompt-start (point-max))))
      (omnigent-integration-answering
       '(("^Goal: " . "Inspect"))

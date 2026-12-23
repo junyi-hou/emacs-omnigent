@@ -727,9 +727,20 @@
         (should (= (length drawn) 1))
         (should
          (equal
-          (get-text-property 0 'display
-                             header-line-format)
+          (get-text-property 0 'display (cadr header-line-format))
           '(image :drawn 1)))
+        (should
+         (equal
+          (get-text-property 0 'display (car header-line-format))
+          '(space :align-to 0)))
+        (should-not
+         (string-search "%" (format-mode-line header-line-format)))
+        (should
+         (equal
+          omnigent-conversation-header-text
+          (concat
+           "unknown | unknown [unknown] | unknown\n"
+           "unknown [unknown]")))
         (should
          (equal
           (mapcar
@@ -744,8 +755,7 @@
         (should (= (length drawn) 2))
         (should
          (equal
-          (get-text-property 0 'display
-                             header-line-format)
+          (get-text-property 0 'display (cadr header-line-format))
           '(image :drawn 2)))))))
 
 (ert-deftest
