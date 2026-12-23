@@ -34,10 +34,11 @@ jobs:
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
           # The plugin looks for CLAUDE.md files. This repository keeps its
-          # rules in AGENTS.md. The text after --comment reaches the command
-          # as part of its arguments.
+          # rules in AGENTS.md. The text after the command reaches it as part
+          # of its arguments: the pull request to review, then the rules.
           prompt: >-
             /code-review --comment
+            ${{ github.event.pull_request.html_url }}
             This repository has no CLAUDE.md files. Its rules are in AGENTS.md
             files. In every step, treat each AGENTS.md file as a CLAUDE.md file
             at the same path, and pass this to every agent you launch.
