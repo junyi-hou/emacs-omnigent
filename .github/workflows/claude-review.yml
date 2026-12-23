@@ -37,10 +37,14 @@ jobs:
           # rules in AGENTS.md. The text after the command reaches it as part
           # of its arguments: the pull request to review, then the rules.
           prompt: >-
-            /code-review --comment
+            /code-review:code-review --comment
             ${{ github.event.pull_request.html_url }}
             This repository has no CLAUDE.md files. Its rules are in AGENTS.md
             files. In every step, treat each AGENTS.md file as a CLAUDE.md file
             at the same path, and pass this to every agent you launch.
+          # The plugin launches its review agents. The action ends the session
+          # at the first result, so an agent left running in the background
+          # never reports, and the run ends green with nothing posted.
+          settings: '{"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}}'
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --allowedTools "Skill,Agent,mcp__github_inline_comment__create_inline_comment,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
