@@ -171,8 +171,10 @@ web UI does: `background_task_count` in the session snapshot, a
 `session.status` event that carries the count, and the
 `session.background_tasks` event. A `session.status` event without a count
 keeps the count. A failed status clears it. Do not count background tasks in
-the client. Keep the rows as the header text, so searches find the
-values. Draw the image again only when a row, a header color, or the frame
+the client. Draw the rows with the pixel size of the default font, and
+start the image at the left edge of the text area, so the header lines up
+with the transcript. Keep the rows as plain text in
+`omnigent-conversation-header-text`, so searches find the values. Draw the image again only when a row, a header color, or the frame
 font changes. The buffer name shows the session name. Omit the
 harness and session name from the header. Show
 unknown values when they are unavailable.  Update the header from session

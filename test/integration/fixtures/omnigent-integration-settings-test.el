@@ -14,7 +14,7 @@
      ((format "The header and server agree on %s" field))
      (omnigent-integration--wait
       (lambda ()
-        (and (string-search header header-line-format)
+        (and (string-search header omnigent-conversation-header-text)
              (equal
               (alist-get field (omnigent-integration--get-json path))
               value)))))))
@@ -70,7 +70,7 @@ Check /context, /mcp, /permissions and /help in the composer."
                   (should
                    (imagep
                     (get-text-property 0 'display
-                                       header-line-format))))
+                                       (cadr header-line-format)))))
                  (let* ((hosts
                          (alist-get
                           'hosts
@@ -90,7 +90,8 @@ Check /context, /mcp, /permissions and /help in the composer."
                     (omnigent-integration--wait
                      (lambda ()
                        (string-search
-                        (format " [%s]" name) header-line-format)))))
+                        (format " [%s]" name)
+                        omnigent-conversation-header-text)))))
                  ;; Codex reports its model catalog after the runner starts.
                  (goto-char (point-max))
                  (insert "Load the model catalog")

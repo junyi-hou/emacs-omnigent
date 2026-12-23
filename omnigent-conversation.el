@@ -3939,10 +3939,31 @@ third row shows the number of background tasks while any are running."
   (let ((rgb (and (stringp color) (color-name-to-rgb color))))
     (and rgb (apply #'color-rgb-to-hex (append rgb '(2))))))
 
+(defvar-local omnigent-conversation-header-text nil
+  "Header rows joined by newlines, as plain text.
+The graphical header shows only an image, so searches use this text.")
+
+(declare-function font-info "font.c" (name &optional frame))
+
+(defun omnigent-conversation--header-font ()
+  "Return the pixel size, ascent, and line height of the default font."
+  (let* ((info
+          (ignore-errors
+            (font-info (face-font 'default))))
+         (height (frame-char-height)))
+    (if info
+        (list
+         (aref info 2)
+         (aref info 4)
+         (max height (+ (aref info 4) (aref info 5))))
+      (list height (round (* height 0.8)) height))))
+
 (defun omnigent-conversation--header-image-for (rows)
   "Return an SVG image that draws ROWS with the `diff-header' face.
-Reuse the previous image when the rows, colors, and font are unchanged,
-so that Emacs renders the image again only when its content changes."
+Draw the text with the pixel size of the default font, so it matches
+the buffer text.  Reuse the previous image when the rows, colors, and
+font are unchanged, so that Emacs renders the image again only when its
+content changes."
   (let* ((foreground
           (or (omnigent-conversation--header-color
                (face-foreground 'diff-header nil 'default))
@@ -3951,33 +3972,25 @@ so that Emacs renders the image again only when its content changes."
           (omnigent-conversation--header-color
            (face-background 'diff-header nil 'default)))
          (family (face-attribute 'default :family nil t))
-         (height (frame-char-height))
+         (font (omnigent-conversation--header-font))
          (char-width (frame-char-width))
-         (key
-          (list rows foreground background family height char-width)))
+         (key (list rows foreground background family font char-width)))
     (unless (equal key omnigent-conversation--header-image-key)
-      (let* ((padding 4)
-             (size (max 1 (/ (* height 4) 5)))
-             (width
-              (+ (* 2 padding)
-                 (* char-width
-                    (apply #'max (mapcar #'string-width rows)))))
-             (svg
-              (svg-create width (+ (* (length rows) height) padding)))
-             (y size))
+      (pcase-let* ((`(,size ,ascent ,height) font)
+                   (padding 2)
+                   (width
+                    (* char-width
+                       (apply #'max (mapcar #'string-width rows))))
+                   (total (+ (* (length rows) height) (* 2 padding)))
+                   (svg (svg-create width total))
+                   (y (+ padding ascent)))
         (when background
-          (svg-rectangle
-           svg
-           0
-           0
-           width
-           (+ (* (length rows) height) padding)
-           :fill background))
+          (svg-rectangle svg 0 0 width total :fill background))
         (dolist (row rows)
           (svg-text
            svg row
-           :x padding
-           :y (+ y (/ padding 2))
+           :x 0
+           :y y
            :font-family
            (if (stringp family)
                family
@@ -3986,29 +3999,34 @@ so that Emacs renders the image again only when its content changes."
            :fill foreground)
           (setq y (+ y height)))
         (setq
-         omnigent-conversation--header-image (svg-image svg :ascent 'center)
+         omnigent-conversation--header-image
+         (svg-image svg :ascent 'center :scale 1.0)
          omnigent-conversation--header-image-key key)))
     omnigent-conversation--header-image))
 
 (defun omnigent-conversation--header-line ()
   "Update the header from the current session settings and context usage.
-Draw the header rows as one SVG image.  Keep the rows, joined by
-newlines, as the header text so that searches find the values."
-  (let* ((rows (omnigent-conversation--header-rows))
-         (text
-          (propertize (replace-regexp-in-string
-                       "%" "%%"
-                       (string-join rows "\n"))
-                      'face 'diff-header)))
-    ;; Batch Emacs, which runs the unit tests, cannot create images.
-    (when (display-images-p)
-      (put-text-property
-       0
-       (length text)
-       'display
-       (omnigent-conversation--header-image-for rows)
-       text))
-    (setq header-line-format text)
+Draw the header rows as one SVG image that starts at the left edge of
+the text area.  Keep the rows, joined by newlines, in
+`omnigent-conversation-header-text' so that searches find the values."
+  (let ((rows (omnigent-conversation--header-rows)))
+    (setq omnigent-conversation-header-text (string-join rows "\n"))
+    (setq header-line-format
+          ;; Batch Emacs, which runs the unit tests, cannot create images.
+          (if (display-images-p)
+              ;; The image string contains no `%', so the mode line
+              ;; does not split it.  Escaped `%' signs would lose the
+              ;; display property and show as text beside the image.
+              (list
+               (propertize " " 'display '(space :align-to 0))
+               (propertize " "
+                           'display
+                           (omnigent-conversation--header-image-for rows)
+                           'help-echo
+                           omnigent-conversation-header-text))
+            (propertize (replace-regexp-in-string
+                         "%" "%%" omnigent-conversation-header-text)
+                        'face 'diff-header)))
     (force-mode-line-update)))
 
 (defun omnigent-conversation--refresh-headers (&rest _)
