@@ -33,6 +33,13 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
-          prompt: "/code-review --comment"
+          # The plugin looks for CLAUDE.md files. This repository keeps its
+          # rules in AGENTS.md. The text after --comment reaches the command
+          # as part of its arguments.
+          prompt: >-
+            /code-review --comment
+            This repository has no CLAUDE.md files. Its rules are in AGENTS.md
+            files. In every step, treat each AGENTS.md file as a CLAUDE.md file
+            at the same path, and pass this to every agent you launch.
           claude_args: |
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
