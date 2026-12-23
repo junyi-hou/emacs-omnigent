@@ -716,15 +716,17 @@
        (equal
         (omnigent-conversation-test--background-text)
         "▶ 2 background processes\n\n"))
-      (should
-       (overlay-get
-        omnigent-conversation--background-overlay 'line-prefix))
+      (let ((prefix
+             (overlay-get
+              omnigent-conversation--background-overlay 'line-prefix)))
+        (should (eq (get-text-property 0 'face prefix)
+                    'omnigent-session-archived)))
       (should
        (eq
         (get-text-property
          (marker-position omnigent-conversation--pending-start)
          'face)
-        'omnigent-conversation-fold-marker))
+        'omnigent-session-archived))
       (save-excursion
         (goto-char omnigent-conversation--pending-start)
         (search-forward "2 background")
@@ -797,6 +799,9 @@
          "▶ \uf2d3 make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "Wait")
+      (should
+       (eq (get-text-property (line-beginning-position) 'face)
+           'omnigent-conversation-fold-marker))
       (should
        (equal
         (get-text-property (line-beginning-position) 'line-prefix)
