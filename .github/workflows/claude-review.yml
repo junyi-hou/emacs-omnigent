@@ -1,19 +1,29 @@
 name: Claude Review
 
 on:
+  # A pull request gets a full review when it opens, reopens or leaves draft.
   pull_request:
-    # The code-review plugin skips a pull request that Claude has already
-    # commented on, so later pushes would only start a run that stops.
     types: [opened, reopened, ready_for_review]
+  # A comment that starts with /claude-review asks for a follow-up review,
+  # for example after pushing fixes.
+  issue_comment:
+    types: [created]
 
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}
+  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
   review:
-    # Skip draft pull requests. Marking a draft ready starts a review.
-    if: github.event.pull_request.draft == false
+    # The action also refuses commenters without write access to the
+    # repository, so other people cannot start paid runs.
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.draft == false) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.issue.state == 'open' &&
+       startsWith(github.event.comment.body, '/claude-review'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -24,6 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # A comment event checks out the default branch unless told
+          # otherwise. Review the pull request's latest commit instead.
+          ref: >-
+            ${{ github.event_name == 'issue_comment'
+                && format('refs/pull/{0}/head', github.event.issue.number)
+                || '' }}
           # The history agent reads git blame and log.
           fetch-depth: 0
           persist-credentials: false
@@ -36,15 +52,29 @@ jobs:
           # The plugin looks for CLAUDE.md files. This repository keeps its
           # rules in AGENTS.md. The text after the command reaches it as part
           # of its arguments: the pull request to review, then the rules.
+          #
+          # The plugin also stops when Claude has already commented on the
+          # pull request. A requested follow-up review tells it to go on,
+          # and to post only what its earlier comments do not report.
           prompt: >-
             /code-review:code-review --comment
-            ${{ github.event.pull_request.html_url }}
+            ${{ github.event.pull_request.html_url || github.event.issue.html_url }}
             This repository has no CLAUDE.md files. Its rules are in AGENTS.md
             files. In every step, treat each AGENTS.md file as a CLAUDE.md file
             at the same path, and pass this to every agent you launch.
+            ${{ github.event_name == 'issue_comment' && format('This is a
+            follow-up review that a contributor asked for. In step 1, do not
+            stop because Claude has already commented on the pull request.
+            Before posting, read Claude''s earlier comments: the conversation
+            with gh pr view --comments, and the inline comments with gh api
+            repos/{0}/pulls/{1}/comments. Do not post a finding that an earlier
+            Claude comment already reports. Post a short summary comment that
+            lists the earlier findings the latest commit fixes, and says
+            whether any new issues were found.', github.repository,
+            github.event.issue.number) || '' }}
           # The plugin launches its review agents. The action ends the session
           # at the first result, so an agent left running in the background
           # never reports, and the run ends green with nothing posted.
           settings: '{"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}}'
           claude_args: |
-            --allowedTools "Skill,Agent,mcp__github_inline_comment__create_inline_comment,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --allowedTools "Skill,Agent,mcp__github_inline_comment__create_inline_comment,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments)"
