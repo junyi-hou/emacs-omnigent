@@ -1614,7 +1614,11 @@ Signal an error if point is not in a foldable block."
   "Insert a fold for ID with HEADING, BODY, and optional FACE.
 BODY-MODE selects Markdown or Diff mode fontification for the open body.
 A nil BODY indicates a group header whose children render separately."
-  (let ((open (gethash id omnigent-conversation--folds))
+  (let ((marker-face
+         (if (equal id "background:")
+             'omnigent-session-archived
+           'omnigent-conversation-fold-marker))
+        (open (gethash id omnigent-conversation--folds))
         (start (point)))
     (insert-text-button (if open
                             "▼"
@@ -1622,11 +1626,11 @@ A nil BODY indicates a group header whose children render separately."
                         'type
                         'omnigent-conversation-fold
                         'face
-                        'omnigent-conversation-fold-marker
+                        marker-face
                         'font-lock-face
-                        'omnigent-conversation-fold-marker
+                        marker-face
                         'mouse-face
-                        'omnigent-conversation-fold-marker
+                        marker-face
                         'omnigent-conversation-fold-id
                         id
                         'action
@@ -4226,7 +4230,8 @@ the block lines up with tool groups."
     (overlay-put
      omnigent-conversation--background-overlay 'line-prefix
      (and (omnigent-conversation--background-running-p)
-          (concat frame " ")))))
+          (concat (propertize frame 'face 'omnigent-session-archived)
+                  " ")))))
 
 (defun omnigent-conversation--busy-p ()
   "Return non-nil while the conversation has a response or is running."

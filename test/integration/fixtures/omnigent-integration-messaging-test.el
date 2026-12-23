@@ -2754,7 +2754,7 @@ Journeys, in order:
          (omnigent-integration--message-position first)))))))
 
 (ert-deftest omnigent-integration-messaging-background-processes ()
-  "See running background processes above the composer.
+  "See the muted spinner and fold marker for background processes.
 Open the block to list the processes, open a process to read its
 command, and see the block disappear when the processes finish."
   (omnigent-integration-with-session
@@ -2775,9 +2775,13 @@ command, and see the block disappear when the processes finish."
        (search-forward "▶ 2 background processes" nil t)))
     (beginning-of-line)
     (should (< (point) omnigent-conversation--prompt-start))
-    (should
-     (overlay-get
-      omnigent-conversation--background-overlay 'line-prefix))
+    (should (eq (get-text-property (point) 'face)
+                'omnigent-session-archived))
+    (let ((prefix
+           (overlay-get
+            omnigent-conversation--background-overlay 'line-prefix)))
+      (should (eq (get-text-property 0 'face prefix)
+                  'omnigent-session-archived)))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
     (ert-info
