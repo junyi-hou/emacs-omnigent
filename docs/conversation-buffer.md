@@ -156,18 +156,21 @@ pending messages. Keep the target session clear in each buffer. See
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
 
 While background processes run, show a block between the pending messages
-and the composer. Format it like a tool group:
+and the composer. Format it like a tool group, with the same indentation,
+blank lines, and heading face:
 
 ```
 [spinner] ▶ N background processes
+
     ▶ [status] description
-        command
+
 ```
 
-The block is closed by default. Opening it lists one line per process with a
-status icon and the description, or the command when there is no
-description. A process with both opens to show its command. Animate the
-spinner while the block shows. Keep point on the block when a fold in it
+The block is closed by default. Opening it lists a fold for each process
+with a status icon and the description, or the command when there is no
+description. A process fold opens to show its command. Show the spinner in
+the two columns before the count line's fold marker, and animate it while
+the block shows. Keep point on the block when a fold in it
 opens or closes. Hide the block when no process runs. Take the processes
 from the server, as the web UI does: `background_task_count` and
 `background_tasks` in the session snapshot, a `session.status` event that
