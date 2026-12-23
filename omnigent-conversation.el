@@ -1588,7 +1588,7 @@ Report hook errors as client warnings, not request failures."
      id
      (not (gethash id omnigent-conversation--folds))
      omnigent-conversation--folds)
-    (if (omnigent-conversation--background-fold-p id)
+    (if (omnigent-conversation--pending-fold-p id)
         (omnigent-conversation--render-pending-inputs)
       (omnigent-conversation--transcript))))
 
@@ -1603,7 +1603,7 @@ Signal an error if point is not in a foldable block."
              (and (gethash fold-id omnigent-conversation--folds) t)
              open)
       (puthash fold-id open omnigent-conversation--folds)
-      (if (omnigent-conversation--background-fold-p fold-id)
+      (if (omnigent-conversation--pending-fold-p fold-id)
           (omnigent-conversation--render-pending-inputs)
         (omnigent-conversation--transcript)))))
 
@@ -3634,12 +3634,13 @@ fetch the session once and return SENDER until the title arrives."
                  (or (previous-single-property-change
                       (1+ (point)) 'omnigent-conversation-queue-entry)
                      (point-min)))))
-           (background
-            (when (get-text-property
-                   (point) 'omnigent-conversation-background)
+           (block
+            (get-text-property (point) 'omnigent-conversation-block))
+           (block-offset
+            (when block
               (- (point)
                  (or (previous-single-property-change
-                      (1+ (point)) 'omnigent-conversation-background)
+                      (1+ (point)) 'omnigent-conversation-block)
                      (point-min)))))
            (position (copy-marker (point) t))
            (request-start
@@ -3707,11 +3708,23 @@ fetch the session once and return SENDER until the title arrives."
              ,entry
              help-echo
              "e: edit, d: delete, s: steer now, r: resume"))))
+      (when (and omnigent-conversation--goal
+                 (omnigent-conversation--goal-supported-p))
+        (let ((begin (point)))
+          (omnigent-conversation--status-fold
+           "goal:"
+           (concat
+            "Goal: " (alist-get 'status omnigent-conversation--goal))
+           (alist-get 'objective omnigent-conversation--goal))
+          (when (equal block "goal:")
+            (set-marker
+             position (min (+ begin block-offset) (1- (point)))))))
       (let ((begin (point)))
         (omnigent-conversation--background-render)
         ;; Keep point on the block when a fold in it opens or closes.
-        (when (and background (< begin (point)))
-          (set-marker position (min (+ begin background) (1- (point))))))
+        (when (and (equal block "background:") (< begin (point)))
+          (set-marker
+           position (min (+ begin block-offset) (1- (point))))))
       (set-marker omnigent-conversation--pending-start start)
       (set-marker omnigent-conversation--request-start request-start)
       (goto-char position)
@@ -3847,12 +3860,6 @@ usage.  The second row shows the workspace root and the host name."
                   (or (alist-get 'reasoning_effort data) "unknown")
                   (or (alist-get 'access_mode data) "unknown")
                   usage)))
-    (when (and (omnigent-conversation--goal-supported-p)
-               omnigent-conversation--goal)
-      (setq settings
-            (format "%s | Goal: %s"
-                    settings
-                    (alist-get 'status omnigent-conversation--goal))))
     (list
      settings
      (format "%s [%s]"
@@ -4070,9 +4077,30 @@ the detail."
   (and (not omnigent-conversation--invalid)
        (> omnigent-conversation--background-count 0)))
 
-(defun omnigent-conversation--background-fold-p (id)
-  "Return non-nil when fold ID belongs to the background process block."
-  (and (stringp id) (string-prefix-p "background:" id)))
+(defun omnigent-conversation--pending-fold-p (id)
+  "Return non-nil when fold ID belongs to the goal or background processes."
+  (or (equal id "goal:")
+      (and (stringp id) (string-prefix-p "background:" id))))
+
+(defun omnigent-conversation--status-fold (id heading body)
+  "Insert a read-only fold with ID, HEADING and BODY above the composer."
+  (let ((start (point)))
+    (omnigent-conversation--fold
+     id
+     (propertize heading 'face 'omnigent-session-archived) body)
+    (add-text-properties
+     start (point)
+     `(line-prefix
+       "   "
+       wrap-prefix
+       "   "
+       read-only
+       t
+       rear-nonsticky
+       t
+       omnigent-conversation-block
+       ,id))
+    (put-text-property start (1+ start) 'line-prefix "  ")))
 
 (defun omnigent-conversation--background-render ()
   "Insert the background process block at point.
@@ -4089,18 +4117,14 @@ its command.  The spinner takes the place of the count line's prefix."
            (open (gethash "background:" omnigent-conversation--folds))
            (start (point))
            (index 0))
-      (omnigent-conversation--fold
+      (omnigent-conversation--status-fold
        "background:"
-       (propertize (format "%d background process%s"
-                           count
-                           (if (= count 1)
-                               ""
-                             "es"))
-                   'face 'omnigent-session-archived)
+       (format "%d background process%s"
+               count
+               (if (= count 1)
+                   ""
+                 "es"))
        nil)
-      (add-text-properties
-       start (point) '(line-prefix "   " wrap-prefix "   "))
-      (put-text-property start (1+ start) 'line-prefix "  ")
       ;; Insert the processes only while the block is open.  Hidden
       ;; processes would end the block with invisible text, and the
       ;; composer line would take the line prefix of that text.
@@ -4140,7 +4164,12 @@ its command.  The spinner takes the place of the count line's prefix."
           (setq index (1+ index))))
       (add-text-properties
        start (point)
-       '(read-only t rear-nonsticky t omnigent-conversation-background t))
+       '(read-only
+         t
+         rear-nonsticky
+         t
+         omnigent-conversation-block
+         "background:"))
       (unless (overlayp omnigent-conversation--background-overlay)
         (setq omnigent-conversation--background-overlay
               (make-overlay start (1+ start))))

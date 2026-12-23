@@ -44,7 +44,7 @@ and how to update this list.
 | Open a linked file in an agent reply and see why a missing file does not open | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-linked-file`) |
 | Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
 | Cancel a Claude rewind, then restore, edit and resend a prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-rewind`) |
-| Set a goal | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
+| Set a goal and expand its objective above the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
 | Change the model, reasoning effort and permission mode, check the first header row, then check informational commands | `omnigent-integration-settings-test.el` |
 | Mute a session or toggle unread | none |
 | Create a session with Smart Routing | none |
