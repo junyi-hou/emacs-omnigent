@@ -482,15 +482,9 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
          ;; session may never report again, so it clears the count.
          (cond
           ((natnump (alist-get 'background_task_count data))
-           (setf (alist-get
-                  'background_task_count
-                  omnigent-conversation-header-data)
-                 (alist-get 'background_task_count data)))
+           (omnigent-conversation--background-set data))
           ((equal omnigent-conversation--status "failed")
-           (setf (alist-get
-                  'background_task_count
-                  omnigent-conversation-header-data)
-                 0)))
+           (omnigent-conversation--background-set nil)))
          (when (member
                 omnigent-conversation--status '("idle" "failed"))
            (setq
@@ -526,10 +520,7 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                 data)))
         ("session.background_tasks"
          (when (natnump (alist-get 'background_task_count data))
-           (setf (alist-get
-                  'background_task_count
-                  omnigent-conversation-header-data)
-                 (alist-get 'background_task_count data))))
+           (omnigent-conversation--background-set data)))
         ("session.usage"
          (dolist (field
                   '((context_tokens . last_total_tokens)
@@ -859,9 +850,8 @@ shown in a window of a visible frame."
                   'omnigent.codex_native.approval_mode
                   (alist-get 'labels body))))
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
-           (context_window . ,(alist-get 'context_window body))
-           (background_task_count
-            . ,(alist-get 'background_task_count body))))
+           (context_window . ,(alist-get 'context_window body))))
+        (omnigent-conversation--background-set body)
         (omnigent-conversation--header-worktree)
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
@@ -1600,7 +1590,9 @@ Report hook errors as client warnings, not request failures."
      id
      (not (gethash id omnigent-conversation--folds))
      omnigent-conversation--folds)
-    (omnigent-conversation--transcript)))
+    (if (omnigent-conversation--background-fold-p id)
+        (omnigent-conversation--render-pending-inputs)
+      (omnigent-conversation--transcript))))
 
 (defun omnigent-conversation-fold-at-point (open)
   "Set the fold for the current transcript block to OPEN.
@@ -1613,7 +1605,9 @@ Signal an error if point is not in a foldable block."
              (and (gethash fold-id omnigent-conversation--folds) t)
              open)
       (puthash fold-id open omnigent-conversation--folds)
-      (omnigent-conversation--transcript))))
+      (if (omnigent-conversation--background-fold-p fold-id)
+          (omnigent-conversation--render-pending-inputs)
+        (omnigent-conversation--transcript)))))
 
 (defun omnigent-conversation--fold
     (id heading body &optional face body-mode)
@@ -3642,6 +3636,13 @@ fetch the session once and return SENDER until the title arrives."
                  (or (previous-single-property-change
                       (1+ (point)) 'omnigent-conversation-queue-entry)
                      (point-min)))))
+           (background
+            (when (get-text-property
+                   (point) 'omnigent-conversation-background)
+              (- (point)
+                 (or (previous-single-property-change
+                      (1+ (point)) 'omnigent-conversation-background)
+                     (point-min)))))
            (position (copy-marker (point) t))
            (request-start
             (marker-position omnigent-conversation--request-start))
@@ -3708,6 +3709,11 @@ fetch the session once and return SENDER until the title arrives."
              ,entry
              help-echo
              "e: edit, d: delete, s: steer now, r: resume"))))
+      (let ((begin (point)))
+        (omnigent-conversation--background-render)
+        ;; Keep point on the block when a fold in it opens or closes.
+        (when (and background (< begin (point)))
+          (set-marker position (min (+ begin background) (1- (point))))))
       (set-marker omnigent-conversation--pending-start start)
       (set-marker omnigent-conversation--request-start request-start)
       (goto-char position)
@@ -3864,8 +3870,7 @@ fetch the session once and return SENDER until the title arrives."
 (defun omnigent-conversation--header-rows ()
   "Return the header rows from the current session settings and context usage.
 The first row shows the project, model, reasoning effort, and context
-usage.  The second row shows the workspace root and the host name.  A
-third row shows the number of background tasks while any are running."
+usage.  The second row shows the workspace root and the host name."
   (let* ((data omnigent-conversation-header-data)
          (host
           (alist-get
@@ -3884,7 +3889,6 @@ third row shows the number of background tasks while any are running."
               (if (equal workspace "/")
                   "/"
                 "unknown")))
-         (tasks (alist-get 'background_task_count data))
          (used (alist-get 'last_total_tokens data))
          (window (alist-get 'context_window data))
          (usage
@@ -3914,25 +3918,16 @@ third row shows the number of background tasks while any are running."
             (format "%s | Goal: %s"
                     settings
                     (alist-get 'status omnigent-conversation--goal))))
-    (append
-     (list
-      settings
-      (format "%s [%s]"
-              (if (and (stringp workspace)
-                       (not (string-empty-p workspace)))
-                  (directory-file-name workspace)
-                "unknown")
-              (if (and (stringp host) (not (string-empty-p host)))
-                  host
-                "unknown")))
-     (and (natnump tasks)
-          (> tasks 0)
-          (list
-           (format "%d background task%s"
-                   tasks
-                   (if (= tasks 1)
-                       ""
-                     "s")))))))
+    (list
+     settings
+     (format "%s [%s]"
+             (if (and (stringp workspace)
+                      (not (string-empty-p workspace)))
+                 (directory-file-name workspace)
+               "unknown")
+             (if (and (stringp host) (not (string-empty-p host)))
+                 host
+               "unknown")))))
 
 (defun omnigent-conversation--header-color (color)
   "Return COLOR as a hex string that SVG accepts, or nil."
@@ -4110,6 +4105,139 @@ the text area.  Keep the rows, joined by newlines, in
               'omnigent-conversation-error
             'shadow)))))))
 
+(defvar-local omnigent-conversation--background-count 0
+  "Number of background processes that the server reports as running.")
+(defvar-local omnigent-conversation--background-tasks nil
+  "Background process details that the server reports, as alists.")
+(defvar-local omnigent-conversation--background-overlay nil
+  "Overlay that shows the spinner before the background process block.")
+
+(defun omnigent-conversation--background-set (data)
+  "Set the background processes from DATA, as the web UI does.
+DATA is a snapshot or an event with `background_task_count' and
+optional `background_tasks'.  A missing count clears the processes.
+The detail list goes with the count, so a count without detail clears
+the detail."
+  (let ((count (alist-get 'background_task_count data))
+        (tasks (alist-get 'background_tasks data)))
+    (setq
+     omnigent-conversation--background-count
+     (if (natnump count)
+         count
+       0)
+     omnigent-conversation--background-tasks
+     (and (natnump count)
+          (> count 0)
+          (seq-filter #'consp (append tasks nil))))))
+
+(defun omnigent-conversation--background-running-p ()
+  "Return non-nil while the server reports running background processes."
+  (and (not omnigent-conversation--invalid)
+       (> omnigent-conversation--background-count 0)))
+
+(defun omnigent-conversation--background-fold-p (id)
+  "Return non-nil when fold ID belongs to the background process block."
+  (and (stringp id) (string-prefix-p "background:" id)))
+
+(defun omnigent-conversation--background-render ()
+  "Insert the background process block at point.
+Show nothing when no background process runs.  The block has a fold for
+the count, and a nested fold for each process with its status and
+description.  A process fold opens to show its command."
+  (when (and (overlayp omnigent-conversation--background-overlay)
+             (not (omnigent-conversation--background-running-p)))
+    (delete-overlay omnigent-conversation--background-overlay)
+    (setq omnigent-conversation--background-overlay nil))
+  (when (omnigent-conversation--background-running-p)
+    (let* ((count omnigent-conversation--background-count)
+           (open (gethash "background:" omnigent-conversation--folds))
+           (start (point)))
+      (omnigent-conversation--fold
+       "background:"
+       (format "%d background process%s"
+               count
+               (if (= count 1)
+                   ""
+                 "es"))
+       nil)
+      ;; Keep the processes directly below the count line.
+      (delete-region (1- (point)) (point))
+      (let ((index 0))
+        (dolist (task omnigent-conversation--background-tasks)
+          (let* ((begin (point))
+                 (status (alist-get 'status task))
+                 (command
+                  (and (stringp (alist-get 'command task))
+                       (string-trim (alist-get 'command task))))
+                 (description
+                  (and (stringp (alist-get 'description task))
+                       (string-trim (alist-get 'description task))))
+                 (label
+                  (cond
+                   ((and description (not (string-empty-p description)))
+                    description)
+                   ((and command (not (string-empty-p command)))
+                    command)
+                   (t
+                    "Background process")))
+                 (heading
+                  (concat
+                   (pcase status
+                     ((or "running" 'nil) "\uf252 ")
+                     ((or "failed" "error" "killed") "\uf2d3 ")
+                     ((or "completed" "done" "exited") "\uf14a ")
+                     (_ (format "[%s] " status)))
+                   (replace-regexp-in-string "\n" " " label))))
+            (if (and command
+                     (not (string-empty-p command))
+                     (not (equal command label)))
+                (omnigent-conversation--fold
+                 (format "background:%s"
+                         (or (alist-get 'id task) index))
+                 heading command)
+              (insert heading "\n\n"))
+            ;; Drop the blank line between processes.
+            (delete-region (1- (point)) (point))
+            (let ((body
+                   (min (point)
+                        (save-excursion
+                          (goto-char begin)
+                          (1+ (line-end-position))))))
+              (add-text-properties
+               begin body
+               '(line-prefix "     " wrap-prefix "       "))
+              (add-text-properties
+               body (point)
+               '(line-prefix "         " wrap-prefix "         ")))
+            (unless open
+              (put-text-property
+               begin (point) 'invisible 'omnigent-conversation-fold))
+            (setq index (1+ index)))))
+      (insert "\n")
+      (add-text-properties
+       start (point)
+       '(read-only t rear-nonsticky t omnigent-conversation-background t))
+      (put-text-property
+       start (1+ start) 'line-prefix "   ")
+      (unless (overlayp omnigent-conversation--background-overlay)
+        (setq omnigent-conversation--background-overlay
+              (make-overlay start start)))
+      (move-overlay omnigent-conversation--background-overlay start start)
+      (omnigent-conversation--background-spinner
+       (aref
+        omnigent--busy-frames
+        (mod
+         omnigent-conversation--busy-frame
+         (length omnigent--busy-frames)))))))
+
+(defun omnigent-conversation--background-spinner (frame)
+  "Show spinner FRAME before the background process block."
+  (when (overlayp omnigent-conversation--background-overlay)
+    (overlay-put
+     omnigent-conversation--background-overlay 'before-string
+     (and (omnigent-conversation--background-running-p)
+          (concat frame " ")))))
+
 (defun omnigent-conversation--busy-p ()
   "Return non-nil while the conversation has a response or is running."
   (and (not omnigent-conversation--invalid)
@@ -4130,8 +4258,10 @@ the text area.  Keep the rows, joined by newlines, in
                 (length omnigent--busy-frames)))))
         (when (or responding
                   omnigent-conversation--reconnecting-send
-                  (omnigent-conversation--sandbox-animating-p))
+                  (omnigent-conversation--sandbox-animating-p)
+                  (omnigent-conversation--background-running-p))
           (cl-incf omnigent-conversation--busy-frame))
+        (omnigent-conversation--background-spinner frame)
         (when (overlayp omnigent-conversation--busy-overlay)
           (overlay-put
            omnigent-conversation--busy-overlay 'before-string
@@ -4149,7 +4279,8 @@ the text area.  Keep the rows, joined by newlines, in
      ((and (not omnigent-conversation--invalid)
            (or busy
                omnigent-conversation--reconnecting-send
-               (omnigent-conversation--sandbox-animating-p)))
+               (omnigent-conversation--sandbox-animating-p)
+               (omnigent-conversation--background-running-p)))
       (if omnigent-conversation--busy-timer
           (progn
             (unless busy

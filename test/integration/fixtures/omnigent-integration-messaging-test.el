@@ -2753,4 +2753,63 @@ Journeys, in order:
         (should-not
          (omnigent-integration--message-position first)))))))
 
+(ert-deftest omnigent-integration-messaging-background-processes ()
+  "See running background processes above the composer.
+Open the block to list the processes, open a process to read its
+command, and see the block disappear when the processes finish."
+  (omnigent-integration-with-session
+   (run id "Background processes journey")
+   (omnigent-integration--wait #'omnigent-conversation-ready-p)
+   (omnigent-integration--report-background-processes
+    id
+    '(((id . "ci")
+       (status . "running")
+       (description . "Wait for CI")
+       (command . "sleep 120"))
+      ((id . "tests") (status . "running") (command . "make test"))))
+   (ert-info
+    ("The block above the composer counts the running processes")
+    (omnigent-integration--wait
+     (lambda ()
+       (goto-char (point-min))
+       (search-forward "▶ 2 background processes" nil t)))
+    (beginning-of-line)
+    (should (< (point) omnigent-conversation--prompt-start))
+    (should
+     (overlay-get
+      omnigent-conversation--background-overlay 'before-string))
+    (should-not
+     (string-search "background" omnigent-conversation-header-text))
+    (save-excursion
+      (should (search-forward "Wait for CI" nil t))
+      (should (invisible-p (match-beginning 0)))))
+   (omnigent-integration-press "C-c @ C-e")
+   (ert-info
+    ("Opening the block lists each process with its status")
+    (should (looking-at "▼ 2 background processes$"))
+    (forward-line 1)
+    (should (looking-at "▶ \uf252 Wait for CI$"))
+    (should-not (invisible-p (point)))
+    (save-excursion
+      (forward-line 1)
+      (should (looking-at "\uf252 make test$")))
+    (save-excursion
+      (should (search-forward "sleep 120" nil t))
+      (should (invisible-p (match-beginning 0)))))
+   (omnigent-integration-press "C-c @ C-e")
+   (ert-info
+    ("Opening a process shows its command")
+    (should (looking-at "▼ \uf252 Wait for CI$"))
+    (forward-line 1)
+    (should (looking-at "sleep 120$"))
+    (should-not (invisible-p (point))))
+   (omnigent-integration--report-background-processes id nil)
+   (ert-info
+    ("The block disappears when the processes finish")
+    (omnigent-integration--wait
+     (lambda ()
+       (goto-char (point-min))
+       (not (search-forward "background process" nil t))))
+    (should-not omnigent-conversation--background-overlay))))
+
 ;;; omnigent-integration-messaging-test.el ends here

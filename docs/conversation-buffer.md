@@ -149,44 +149,60 @@ and is not sent as part of the message. `RET` inserts a newline; `C-c C-c` sends
 the message. Distinguish user, agent, tool, reasoning, and error text with
 faces. Show tool calls and reasoning in foldable blocks. Show streamed output
 before the pending-message area and composer. Show steered and queued messages in
-send order immediately above the composer, with `[steering] >` and `[queued] >` labels. Place new
-pending messages below older ones. Insert incoming agent output above all
+send order above the composer, with `[steering] >` and `[queued] >` labels.
+Place new pending messages below older ones. Insert incoming agent output above all
 pending messages. Keep the target session clear in each buffer. See
 [composer.md](composer.md) for the composer and
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
+
+While background processes run, show a block between the pending messages
+and the composer. Format it like a tool group:
+
+```
+[spinner] ▶ N background processes
+    ▶ [status] description
+        command
+```
+
+The block is closed by default. Opening it lists one line per process with a
+status icon and the description, or the command when there is no
+description. A process with both opens to show its command. Animate the
+spinner while the block shows. Keep point on the block when a fold in it
+opens or closes. Hide the block when no process runs. Take the processes
+from the server, as the web UI does: `background_task_count` and
+`background_tasks` in the session snapshot, a `session.status` event that
+carries the count, and the `session.background_tasks` event. A
+`session.status` event without a count keeps the processes. A failed status
+clears them. Do not detect background processes in the client.
 
 Draw the header as an SVG image with these rows:
 
 1. `Project | model [effort] | context usage`
 2. `Workspace root [host name]`
-3. `N background tasks`, only while the count is greater than zero.
 
 Show the main worktree folder name as the project name. For a linked
 worktree, append its folder name in parentheses. Use the workspace folder
 name when worktree information is unavailable. Append the Codex goal status
 to the first row when the session has one. Show the full workspace root on
 the second row. Use the session's host ID to find the host name in the
-server's host list. Take the background task count from the server, as the
-web UI does: `background_task_count` in the session snapshot, a
-`session.status` event that carries the count, and the
-`session.background_tasks` event. A `session.status` event without a count
-keeps the count. A failed status clears it. Do not count background tasks in
-the client. Draw the rows with the pixel size of the default font, and
+server's host list. Draw the rows with the pixel size of the default font, and
 start the image at the left edge of the text area, so the header lines up
 with the transcript. Keep the rows as plain text in
-`omnigent-conversation-header-text`, so searches find the values. Draw the image again only when a row, a header color, or the frame
-font changes. The buffer name shows the session name. Omit the
+`omnigent-conversation-header-text`, so searches find the values. Draw
+the image again only when a row, a header color, or the frame font
+changes. The buffer name shows the session name. Omit the
 harness and session name from the header. Show
 unknown values when they are unavailable.  Update the header from session
 snapshots and stream events.
 
 The conversation implementation must keep separate boundaries for transcript,
-request blocks, pending messages, and composer. Place request blocks above
-pending messages. Stream insertion and transcript refresh must not overwrite
-request drafts or composer text. Incoming output must not move point from the
-composer or interrupt typing. Follow incoming output with normal Emacs scrolling
-when needed to keep point visible. Restore the window's reading position after
-transcript updates without forced recentering.
+request blocks, pending messages, the background process block, and composer.
+Place request blocks above pending messages. Stream insertion and transcript
+refresh must not overwrite request drafts or composer text. Incoming output
+must not move point from the composer or interrupt typing. Follow incoming
+output with normal Emacs scrolling when needed to keep point visible. Restore
+the window's reading position after transcript updates without forced
+recentering.
 
 ## Transcript state
 
