@@ -1613,7 +1613,7 @@ Check that both conversations clear the requests and retain their drafts."
            (get-buffer-window buffer))))))))
 
 (ert-deftest omnigent-integration-messaging-goal ()
-  "Reject an empty objective, set a Codex goal and inspect the saved goal."
+  "Reject an empty objective, set a goal, expand it and inspect the saved goal."
   (omnigent-integration-with-session
    (run id "Conversation goal")
    (omnigent-integration--command-history run id "Ready for a goal.")
@@ -1636,7 +1636,7 @@ Check that both conversations clear the requests and retain their drafts."
         ("^Goal objective: " . ,objective))
       (omnigent-integration-press "C-c C-c"))
      (ert-info
-      ("The server stores the objective and the header displays its status")
+      ("The server stores the objective and the goal folds above the composer")
       (omnigent-integration--wait
        (lambda ()
          (equal
@@ -1648,11 +1648,32 @@ Check that both conversations clear the requests and retain their drafts."
               (omnigent-integration--get-json
                (format "/v1/sessions/%s/codex_goal" id)))))
         (should (equal (alist-get 'objective goal) objective))
+        (should-not
+         (string-search "Goal:" omnigent-conversation-header-text))
+        (goto-char omnigent-conversation--pending-start)
         (should
-         (string-search
-          (concat "Goal: " (alist-get 'status goal))
-          omnigent-conversation-header-text)))
+         (search-forward (concat "▶ Goal: " (alist-get 'status goal))
+                         omnigent-conversation--composer-label
+                         t))
+        (beginning-of-line)
+        (should (invisible-p (line-end-position))))
       (should (= omnigent-conversation--prompt-start (point-max))))
+     (omnigent-integration-press "C-c @ C-e")
+     (ert-info
+      ("Opening the goal shows its objective")
+      (should (looking-at "▼ Goal: "))
+      (forward-line 1)
+      (should-not (invisible-p (point)))
+      (should (looking-at (regexp-quote objective))))
+     (omnigent-integration-press "C-c @ C-c")
+     (ert-info
+      ("Closing the goal hides its objective")
+      (goto-char omnigent-conversation--pending-start)
+      (should
+       (search-forward "▶ Goal: "
+                       omnigent-conversation--composer-label t))
+      (should (invisible-p (line-end-position))))
+     (goto-char (point-max))
      (omnigent-integration-answering
       '(("^Goal: " . "Inspect"))
       (omnigent-integration-send id "/goal"))

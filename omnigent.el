@@ -3716,8 +3716,13 @@ ACTION identifies an explicit request.  DRAFT is its composer command."
                             (stringp (alist-get 'status goal)))
                      (and (not (equal action "Set Goal"))
                           (or action (eq available t)))))
+              (unless (equal
+                       (alist-get 'objective goal)
+                       (alist-get
+                        'objective omnigent-conversation--goal))
+                (remhash "goal:" omnigent-conversation--folds))
               (setq omnigent-conversation--goal goal)
-              (omnigent-conversation--header-line)
+              (omnigent-conversation--render-pending-inputs)
               (when action
                 (when (and draft (not buffer-read-only))
                   (omnigent--composer-clear draft))

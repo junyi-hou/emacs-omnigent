@@ -155,6 +155,11 @@ pending messages. Keep the target session clear in each buffer. See
 [composer.md](composer.md) for the composer and
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
 
+When a Codex session has a goal, show its status above the background
+processes and the composer. Use the same fold and heading format as the
+background process count. Open the fold to read the objective. Close the
+fold when the objective changes. Hide the block when the goal clears.
+
 While background processes run, show a block between the pending messages
 and the composer. Format it like a tool group, with the same indentation,
 blank lines, and heading face:
@@ -183,7 +188,6 @@ Draw the header as an SVG image with these rows:
 1. `model [effort] | permission mode | token usage`
 2. `Workspace root [host name]`
 
-Append the Codex goal status to the first row when the session has one.
 Show the full workspace root on the second row. Use the session's host
 ID to find the host name in the server's host list.
 Draw the rows with the pixel size of the default font, and
@@ -197,7 +201,7 @@ unknown values when they are unavailable.  Update the header from session
 snapshots and stream events.
 
 The conversation implementation must keep separate boundaries for transcript,
-request blocks, pending messages, the background process block, and composer.
+request blocks, pending messages, the goal, background processes, and composer.
 Place request blocks above pending messages. Stream insertion and transcript
 refresh must not overwrite request drafts or composer text. Incoming output
 must not move point from the composer or interrupt typing. Follow incoming

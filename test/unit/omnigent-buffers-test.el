@@ -691,7 +691,52 @@
         (setq start next)))
     text))
 
-(ert-deftest omnigent-conversation-background-block-tracks-server-count ()
+(ert-deftest omnigent-conversation-goal-block-folds ()
+  "Fold the objective independently of the processes and keep the draft."
+  (omnigent-conversation-test--buffer
+    (setq omnigent-conversation--workspace-context
+          '((labels . ((omnigent.wrapper . "codex-native-ui")))))
+    (insert "Draft")
+    (omnigent-conversation--background-set
+     '((background_task_count . 1)))
+    (omnigent--conversation-goal-result
+     (current-buffer)
+     0
+     nil
+     nil
+     200
+     '((goal . ((status . "active") (objective . "Finish")))))
+    (should-not
+     (string-search "Goal:" omnigent-conversation-header-text))
+    (should
+     (equal
+      (omnigent-conversation-test--background-text)
+      "▶ Goal: active\n\n▶ 1 background process\n\n"))
+    (goto-char omnigent-conversation--pending-start)
+    (should (equal (get-text-property (point) 'line-prefix) "  "))
+    (push-button)
+    (should (looking-at "▼ Goal: active\nFinish"))
+    (should
+     (equal
+      (omnigent-conversation-test--background-text)
+      "▼ Goal: active\nFinish\n\n▶ 1 background process\n\n"))
+    (omnigent-conversation-fold-at-point nil)
+    (should (looking-at "▶ Goal: active"))
+    (omnigent--conversation-goal-result
+     (current-buffer) 0 nil nil 200 '((available . t) (goal)))
+    (should
+     (equal
+      (omnigent-conversation-test--background-text)
+      "▶ 1 background process\n\n"))
+    (should
+     (equal
+      (buffer-substring-no-properties
+       omnigent-conversation--prompt-start (point-max))
+      "Draft"))))
+
+(ert-deftest
+    omnigent-conversation-background-block-tracks-server-count
+    ()
   "Show background processes above the composer and not in the header."
   (cl-letf (((symbol-function 'omnigent-transport--send-request)
              #'ignore))
@@ -5406,8 +5451,8 @@ Pass the prefix argument through to choose steering or queueing."
     (setq-local omnigent-conversation--prompt-start
                 (copy-marker (point)))
     (insert "Later draft")
-    (cl-letf (((symbol-function 'omnigent-conversation--header-line)
-               #'ignore))
+    (let ((omnigent-conversation--folds
+           (make-hash-table :test #'equal)))
       (omnigent--conversation-goal-result
        (current-buffer)
        0
