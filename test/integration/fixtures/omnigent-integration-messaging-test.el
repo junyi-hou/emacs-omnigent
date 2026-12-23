@@ -2791,8 +2791,11 @@ command, and see the block disappear when the processes finish."
     (should (looking-at "▶ \uf252 Wait for CI$"))
     (should-not (invisible-p (point)))
     (save-excursion
-      (forward-line 1)
-      (should (looking-at "\uf252 make test$")))
+      ;; The closed process keeps its command on a hidden line.
+      (should (search-forward "\uf252 make test" nil t))
+      (beginning-of-line)
+      (should (looking-at "\uf252 make test$"))
+      (should-not (invisible-p (point))))
     (save-excursion
       (should (search-forward "sleep 120" nil t))
       (should (invisible-p (match-beginning 0)))))
