@@ -1046,5 +1046,25 @@ Show each commit's message body as a completion annotation."
                            status
                            patch)))))))))))))))))
 
+(defcustom omnigent-diff-hunk-summary-limit 5
+  "Most hunk headers that `omnigent-diff-summarize-hunks' lists."
+  :type 'integer
+  :group 'omnigent)
+
+(defun omnigent-diff--hunk-headers ()
+  (save-excursion
+    (goto-char (point-min))
+    (cl-loop while (re-search-forward "^@@ .* @@" nil t)
+             collect (match-string 0))))
+
+(defun omnigent-diff-summarize-hunks ()
+  "Show the first hunk headers of the current diff buffer in the echo area."
+  (interactive)
+  (let* ((headers (omnigent-diff--hunk-headers))
+         (shown (seq-take headers omnigent-diff-hunk-summary-limit)))
+    (message "%d hunks, last shown: %s"
+             (length headers)
+             (nth (length shown) shown))))
+
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here
