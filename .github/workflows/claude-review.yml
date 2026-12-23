@@ -9,10 +9,6 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     # The action also refuses commenters without write access to the
@@ -24,6 +20,12 @@ jobs:
        github.event.issue.pull_request &&
        github.event.issue.state == 'open' &&
        startsWith(github.event.comment.body, '/claude-review'))
+    # Job-level, so that only runs that pass the condition above join the
+    # group. At workflow level, every comment on the pull request, Claude's
+    # own summary included, would cancel the review in progress.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
