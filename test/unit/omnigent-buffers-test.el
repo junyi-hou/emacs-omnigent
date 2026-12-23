@@ -593,7 +593,7 @@
       (should
        (equal
         header-line-format
-        "unknown | unknown [unknown] | unknown\nunknown [unknown]"))
+        "unknown [unknown] | unknown | unknown\nunknown [unknown]"))
       (should
        (eq
         (get-text-property 0 'face header-line-format) 'diff-header))
@@ -628,7 +628,7 @@
          (equal
           header-line-format
           (concat
-           "project | model-a [high] | 100 / 1k (10%%)\n"
+           "model-a [high] | read-only | 100 / 1k (10%%)\n"
            "/srv/project [Build runner]")))
         (omnigent-conversation--event
          "session.model" '((model . "model-b")))
@@ -643,7 +643,7 @@
          (equal
           header-line-format
           (concat
-           "project | model-b [low] | 250 / 1k (25%%)\n"
+           "model-b [low] | full-access | 250 / 1k (25%%)\n"
            "/srv/project [Build runner]"))))
       (omnigent-conversation--event
        "response.completed"
@@ -871,14 +871,14 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
          (equal
           omnigent-conversation-header-text
           (concat
-           "unknown | unknown [unknown] | unknown\n"
+           "unknown [unknown] | unknown | unknown\n"
            "unknown [unknown]")))
         (should
          (equal
           (mapcar
            (lambda (node) (car (last node)))
            (dom-by-tag (car drawn) 'text))
-          '("unknown | unknown [unknown] | unknown"
+          '("unknown [unknown] | unknown | unknown"
             "unknown [unknown]")))
         (omnigent-conversation--header-line)
         (should (= (length drawn) 1))
@@ -893,7 +893,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
 (ert-deftest
     omnigent-conversation-header-shows-main-and-linked-worktrees
     ()
-  "Show the main checkout name and append the linked checkout name."
+  "Show the workspace path and host without requesting worktree names."
   (omnigent-conversation-test--buffer
     (let ((omnigent-workspace--host-records nil)
           requests)
@@ -902,23 +902,15 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
                    (push (list method path) requests)
                    (funcall callback
                             200
-                            (if (equal path "/v1/hosts")
-                                '((hosts
-                                   .
-                                   [((host_id . "runner-id")
-                                     (name . "Build runner"))]))
-                              '((data
-                                 .
-                                 [((path . "/srv/project")
-                                   (is_main . t))
-                                  ((path . "/srv/checkouts/feature")
-                                   (is_main . :false))])))))))
-        (dolist (example
-                 '(("/srv/project/" . "project")
-                   ("/srv/checkouts/feature" . "project (feature)")))
+                            '((hosts
+                               .
+                               [((host_id . "runner-id")
+                                 (name . "Build runner"))]))))))
+        (dolist (workspace
+                 '("/srv/project/" "/srv/checkouts/feature"))
           (omnigent-conversation--snapshot
            200
-           `((workspace . ,(car example))
+           `((workspace . ,workspace)
              (host_id . "runner-id")
              (items . [])
              (pending_inputs . [])
@@ -927,23 +919,9 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
            (equal
             header-line-format
             (format
-             "%s | unknown [unknown] | unknown\n%s [Build runner]"
-             (cdr example) (directory-file-name (car example)))))
-          (omnigent-conversation--event
-           "session.model" '((model . "model")))
-          (should
-           (string-prefix-p
-            (format "%s | model ["
-                    (cdr example))
-            header-line-format)))
-        (should
-         (equal
-          (nreverse requests)
-          '(("GET" "/v1/hosts")
-            ("GET"
-             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fproject%2F")
-            ("GET"
-             "/v1/hosts/runner-id/worktrees?path=%2Fsrv%2Fcheckouts%2Ffeature"))))))))
+             "unknown [unknown] | unknown | unknown\n%s [Build runner]"
+             (directory-file-name workspace)))))
+        (should (equal requests '(("GET" "/v1/hosts"))))))))
 
 (ert-deftest omnigent-conversation-message-label-faces ()
   "Use the prompt face for user and agent labels."
@@ -1407,7 +1385,8 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
        (pending_elicitations . [])))
     (should-not buffer-read-only)
     (should
-     (string-prefix-p "unknown | unknown [unknown] |" header-line-format))
+     (string-prefix-p
+      "unknown [unknown] | unknown |" header-line-format))
     (insert " more")
     (should-error (omnigent-conversation-send) :type 'user-error)
     (should-error (omnigent-conversation-interrupt) :type 'user-error)
@@ -1421,7 +1400,8 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
        (pending_elicitations . [])))
     (should-not buffer-read-only)
     (should
-     (string-prefix-p "unknown | unknown [unknown] |" header-line-format))
+     (string-prefix-p
+      "unknown [unknown] | unknown |" header-line-format))
     (should
      (equal
       (buffer-substring-no-properties
@@ -1435,7 +1415,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
        (pending_elicitations . [])))
     (should
      (string-prefix-p
-      "unknown | unknown [unknown] |" header-line-format))))
+      "unknown [unknown] | unknown |" header-line-format))))
 
 (ert-deftest
     omnigent-conversation-transcript-stream-preserves-composer-and-fold

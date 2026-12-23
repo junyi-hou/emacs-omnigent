@@ -33,10 +33,8 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
   "Agent display name from the latest successful session snapshot.")
 (defvar-local omnigent-conversation-header-data nil
   "Session settings and context usage from snapshots and stream events.")
-(defvar-local omnigent-conversation--header-worktree-key nil
-  "Connection generation, host ID, and workspace for the worktree lookup.")
-(defvar-local omnigent-conversation--header-worktree-label nil
-  "Project and worktree names for the current session header.")
+(defvar-local omnigent-conversation--header-host-key nil
+  "Connection generation and host ID for the header lookup.")
 (defvar omnigent-conversation--initial-sandbox-status nil
   "Sandbox launch status supplied while opening a newly created session.")
 (defvar-local omnigent-conversation--sandbox-status nil
@@ -852,7 +850,7 @@ shown in a window of a visible frame."
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
            (context_window . ,(alist-get 'context_window body))))
         (omnigent-conversation--background-set body)
-        (omnigent-conversation--header-worktree)
+        (omnigent-conversation--header-host)
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
           (setq
@@ -3776,17 +3774,13 @@ fetch the session once and return SENDER until the title arrives."
              "m"
            "k"))))))
 
-(defun omnigent-conversation--header-worktree ()
-  "Look up the host and worktrees for the current session header."
+(defun omnigent-conversation--header-host ()
+  "Look up the host name for the current session header."
   (let* ((host omnigent-conversation-host-id)
-         (workspace
-          (alist-get 'workspace omnigent-conversation-header-data))
-         (key (list omnigent-transport--generation host workspace))
+         (key (list omnigent-transport--generation host))
          (buffer (current-buffer)))
-    (unless (equal key omnigent-conversation--header-worktree-key)
-      (setq
-       omnigent-conversation--header-worktree-key key
-       omnigent-conversation--header-worktree-label nil)
+    (unless (equal key omnigent-conversation--header-host-key)
+      (setq omnigent-conversation--header-host-key key)
       (when (and (stringp host)
                  (not (string-empty-p host))
                  (not (omnigent-workspace-host-record host)))
@@ -3800,59 +3794,11 @@ fetch the session once and return SENDER until the title arrives."
                       (buffer-live-p buffer))
              (with-current-buffer buffer
                (when (and (eq
-                           key
-                           omnigent-conversation--header-worktree-key)
+                           key omnigent-conversation--header-host-key)
                           (not omnigent-conversation--invalid))
                  (omnigent-workspace--remember-hosts
                   (car key) (alist-get 'hosts body))
-                 (omnigent-conversation--header-line)))))))
-      (when (and (stringp host)
-                 (not (string-empty-p host))
-                 (stringp workspace)
-                 (not (string-empty-p workspace)))
-        (omnigent-transport-request
-         "GET"
-         (format "/v1/hosts/%s/worktrees?path=%s"
-                 (url-hexify-string host)
-                 (url-hexify-string workspace))
-         (lambda (status body)
-           (when (buffer-live-p buffer)
-             (with-current-buffer buffer
-               (when (and (eq
-                           key
-                           omnigent-conversation--header-worktree-key)
-                          (= (car key) omnigent-transport--generation)
-                          (not omnigent-conversation--invalid))
-                 (when (and (omnigent-transport-success-p status)
-                            (listp body))
-                   (let (main
-                         active)
-                     (dolist (row (append (alist-get 'data body) nil))
-                       (let ((path (alist-get 'path row)))
-                         (when (eq (alist-get 'is_main row) t)
-                           (setq main path))
-                         (when (and (stringp path)
-                                    (string-prefix-p
-                                     (file-name-as-directory path)
-                                     (file-name-as-directory
-                                      workspace))
-                                    (or (not active)
-                                        (> (length path)
-                                           (length active))))
-                           (setq active path))))
-                     (when (and main active)
-                       (let ((project
-                              (file-name-nondirectory
-                               (directory-file-name main))))
-                         (setq
-                          omnigent-conversation--header-worktree-label
-                          (if (equal main active)
-                              project
-                            (format "%s (%s)"
-                                    project
-                                    (file-name-nondirectory
-                                     (directory-file-name active))))))
-                       (omnigent-conversation--header-line)))))))))))))
+                 (omnigent-conversation--header-line))))))))))
 
 (defvar-local omnigent-conversation--goal nil
   "Last confirmed Codex goal for the conversation.")
@@ -3873,7 +3819,7 @@ fetch the session once and return SENDER until the title arrives."
 
 (defun omnigent-conversation--header-rows ()
   "Return the header rows from the current session settings and context usage.
-The first row shows the project, model, reasoning effort, and context
+The first row shows the model, reasoning effort, permission mode, and token
 usage.  The second row shows the workspace root and the host name."
   (let* ((data omnigent-conversation-header-data)
          (host
@@ -3882,17 +3828,6 @@ usage.  The second row shows the workspace root and the host name."
            (omnigent-workspace-host-record
             omnigent-conversation-host-id)))
          (workspace (alist-get 'workspace data))
-         (folder
-          (and (stringp workspace)
-               (not (string-empty-p workspace))
-               (file-name-nondirectory
-                (directory-file-name workspace))))
-         (label
-          (or omnigent-conversation--header-worktree-label
-              (and folder (not (string-empty-p folder)) folder)
-              (if (equal workspace "/")
-                  "/"
-                "unknown")))
          (used (alist-get 'last_total_tokens data))
          (window (alist-get 'context_window data))
          (usage
@@ -3911,10 +3846,10 @@ usage.  The second row shows the workspace root and the host name."
            (t
             "unknown")))
          (settings
-          (format "%s | %s [%s] | %s"
-                  label
+          (format "%s [%s] | %s | %s"
                   (or (alist-get 'llm_model data) "unknown")
                   (or (alist-get 'reasoning_effort data) "unknown")
+                  (or (alist-get 'access_mode data) "unknown")
                   usage)))
     (when (and (omnigent-conversation--goal-supported-p)
                omnigent-conversation--goal)

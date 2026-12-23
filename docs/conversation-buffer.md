@@ -180,15 +180,13 @@ clears them. Do not detect background processes in the client.
 
 Draw the header as an SVG image with these rows:
 
-1. `Project | model [effort] | context usage`
+1. `model [effort] | permission mode | token usage`
 2. `Workspace root [host name]`
 
-Show the main worktree folder name as the project name. For a linked
-worktree, append its folder name in parentheses. Use the workspace folder
-name when worktree information is unavailable. Append the Codex goal status
-to the first row when the session has one. Show the full workspace root on
-the second row. Use the session's host ID to find the host name in the
-server's host list. Draw the rows with the pixel size of the default font, and
+Append the Codex goal status to the first row when the session has one.
+Show the full workspace root on the second row. Use the session's host
+ID to find the host name in the server's host list.
+Draw the rows with the pixel size of the default font, and
 start the image at the left edge of the text area, so the header lines up
 with the transcript. Keep the rows as plain text in
 `omnigent-conversation-header-text`, so searches find the values. Draw

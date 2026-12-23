@@ -45,7 +45,7 @@ and how to update this list.
 | Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
 | Cancel a Claude rewind, then restore, edit and resend a prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-rewind`) |
 | Set a goal | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
-| Change the model, reasoning effort and permission mode, then check informational commands | `omnigent-integration-settings-test.el` |
+| Change the model, reasoning effort and permission mode, check the first header row, then check informational commands | `omnigent-integration-settings-test.el` |
 | Mute a session or toggle unread | none |
 | Create a session with Smart Routing | none |
 | Close and reopen a PR, convert it to draft and mark it ready | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-state`) |
