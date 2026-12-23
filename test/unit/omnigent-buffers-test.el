@@ -714,6 +714,17 @@
       (should
        (string-suffix-p "/srv/project [unknown]" header-line-format)))))
 
+(ert-deftest omnigent-conversation-header-font-reads-font-metrics ()
+  "Read the pixel size, ascent, and line height from `font-info'.
+Index 4 is the baseline offset, which is often 0, not the ascent."
+  (cl-letf (((symbol-function 'face-font) (lambda (&rest _) "font"))
+            ((symbol-function 'frame-char-height) (lambda (&rest _) 13))
+            ((symbol-function 'font-info)
+             (lambda (&rest _)
+               ["name" "full name" 12 13 0 0 0 6 11 2 6 6])))
+    (should
+     (equal (omnigent-conversation--header-font) '(12 11 13)))))
+
 (ert-deftest omnigent-conversation-header-reuses-unchanged-image ()
   "Draw the header rows once and reuse the image until a row changes."
   (let (drawn)
