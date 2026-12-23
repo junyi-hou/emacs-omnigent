@@ -3947,23 +3947,26 @@ The graphical header shows only an image, so searches use this text.")
 
 (defun omnigent-conversation--header-font ()
   "Return the pixel size, ascent, and line height of the default font."
-  (let* ((info
-          (ignore-errors
-            (font-info (face-font 'default))))
-         (height (frame-char-height)))
+  (let ((info
+         (ignore-errors
+           (font-info (face-font 'default))))
+        (height (frame-char-height)))
+    ;; `font-info' returns the pixel size at index 2, the line height at
+    ;; index 3, and the ascent and descent at indexes 8 and 9.
     (if info
         (list
          (aref info 2)
-         (aref info 4)
-         (max height (+ (aref info 4) (aref info 5))))
+         (aref info 8)
+         (max height (aref info 3) (+ (aref info 8) (aref info 9))))
       (list height (round (* height 0.8)) height))))
 
 (defun omnigent-conversation--header-image-for (rows)
   "Return an SVG image that draws ROWS with the `diff-header' face.
 Draw the text with the pixel size of the default font, so it matches
-the buffer text.  Reuse the previous image when the rows, colors, and
-font are unchanged, so that Emacs renders the image again only when its
-content changes."
+the buffer text.  Put the first row's baseline on the header baseline,
+so the image starts at the top of the header line.  Reuse the previous
+image when the rows, colors, and font are unchanged, so that Emacs
+renders the image again only when its content changes."
   (let* ((foreground
           (or (omnigent-conversation--header-color
                (face-foreground 'diff-header nil 'default))
@@ -3983,7 +3986,8 @@ content changes."
                        (apply #'max (mapcar #'string-width rows))))
                    (total (+ (* (length rows) height) (* 2 padding)))
                    (svg (svg-create width total))
-                   (y (+ padding ascent)))
+                   (baseline (+ padding ascent))
+                   (y baseline))
         (when background
           (svg-rectangle svg 0 0 width total :fill background))
         (dolist (row rows)
@@ -4000,7 +4004,11 @@ content changes."
           (setq y (+ y height)))
         (setq
          omnigent-conversation--header-image
-         (svg-image svg :ascent 'center :scale 1.0)
+         ;; Put the first row on the header baseline, so the image
+         ;; starts at the top of the header line.
+         (svg-image svg
+                    :ascent (min 100 (ceiling (* 100.0 baseline) total))
+                    :scale 1.0)
          omnigent-conversation--header-image-key key)))
     omnigent-conversation--header-image))
 
