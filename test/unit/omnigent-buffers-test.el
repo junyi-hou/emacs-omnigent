@@ -718,7 +718,20 @@
         "▶ 2 background processes\n\n"))
       (should
        (overlay-get
-        omnigent-conversation--background-overlay 'before-string))
+        omnigent-conversation--background-overlay 'line-prefix))
+      (should
+       (eq
+        (get-text-property
+         (marker-position omnigent-conversation--pending-start)
+         'face)
+        'omnigent-conversation-fold-marker))
+      (save-excursion
+        (goto-char omnigent-conversation--pending-start)
+        (search-forward "2 background")
+        (should
+         (eq
+          (get-text-property (match-beginning 0) 'face)
+          'omnigent-session-archived)))
       (should (string-suffix-p "> " (buffer-string)))
       (omnigent-conversation--event
        "session.status" '((status . "running")))
@@ -749,7 +762,7 @@
        (equal (omnigent-conversation-test--background-text) "")))))
 
 (ert-deftest omnigent-conversation-background-block-folds ()
-  "Open the background block to list processes, then a process for its command."
+  "Open the background block like a tool group, then a process command."
   (cl-letf (((symbol-function 'omnigent-transport--send-request)
              #'ignore))
     (omnigent-conversation-test--buffer
@@ -764,21 +777,25 @@
             (command . "sleep 120"))
            ((id . "b") (status . "failed") (command . "make test"))])))
       (goto-char omnigent-conversation--pending-start)
+      (should
+       (equal (get-text-property (point) 'line-prefix) "  "))
       (push-button)
       (should (= (point) omnigent-conversation--pending-start))
       (should
        (equal
         (omnigent-conversation-test--background-text)
         (concat
-         "▼ 2 background processes\n"
-         "▶ \uf252 Wait for CI\n"
-         "\uf2d3 make test\n\n")))
+         "▼ 2 background processes\n\n"
+         "▶ \uf252 Wait for CI\n\n"
+         "▶ \uf2d3 make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "Wait")
       (should
        (equal
         (get-text-property (line-beginning-position) 'line-prefix)
-        "     "))
+        "    "))
+      (should
+       (equal (get-text-property (point) 'line-prefix) "     "))
       (let ((offset (- (point) omnigent-conversation--pending-start)))
         (omnigent-conversation-fold-at-point t)
         (should
@@ -787,16 +804,23 @@
        (equal
         (omnigent-conversation-test--background-text)
         (concat
-         "▼ 2 background processes\n"
+         "▼ 2 background processes\n\n"
          "▼ \uf252 Wait for CI\n"
-         "sleep 120\n"
-         "\uf2d3 make test\n\n")))
+         "sleep 120\n\n"
+         "▶ \uf2d3 make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "sleep")
       (should
        (equal
         (get-text-property (point) 'line-prefix)
-        "         "))
+        "     "))
+      (goto-char omnigent-conversation--pending-start)
+      (search-forward "make test")
+      (omnigent-conversation-fold-at-point t)
+      (should
+       (string-suffix-p
+        "▼ \uf2d3 make test\nmake test\n\n"
+        (omnigent-conversation-test--background-text)))
       (should (string-suffix-p "> " (buffer-string))))))
 
 (ert-deftest omnigent-conversation-header-font-reads-font-metrics ()

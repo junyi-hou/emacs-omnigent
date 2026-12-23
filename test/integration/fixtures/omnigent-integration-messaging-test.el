@@ -2777,7 +2777,7 @@ command, and see the block disappear when the processes finish."
     (should (< (point) omnigent-conversation--prompt-start))
     (should
      (overlay-get
-      omnigent-conversation--background-overlay 'before-string))
+      omnigent-conversation--background-overlay 'line-prefix))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
     (save-excursion
@@ -2787,18 +2787,21 @@ command, and see the block disappear when the processes finish."
    (ert-info
     ("Opening the block lists each process with its status")
     (should (looking-at "▼ 2 background processes$"))
-    (forward-line 1)
-    (should (looking-at "▶ \uf252 Wait for CI$"))
-    (should-not (invisible-p (point)))
     (save-excursion
-      ;; The closed process keeps its command on a hidden line.
+      (should (search-forward "\uf252 Wait for CI" nil t))
+      (beginning-of-line)
+      (should (looking-at "▶ \uf252 Wait for CI$"))
+      (should-not (invisible-p (point))))
+    (save-excursion
       (should (search-forward "\uf252 make test" nil t))
       (beginning-of-line)
-      (should (looking-at "\uf252 make test$"))
+      (should (looking-at "▶ \uf252 make test$"))
       (should-not (invisible-p (point))))
     (save-excursion
       (should (search-forward "sleep 120" nil t))
       (should (invisible-p (match-beginning 0)))))
+   (search-forward "Wait for CI")
+   (beginning-of-line)
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening a process shows its command")

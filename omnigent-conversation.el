@@ -4141,9 +4141,10 @@ the detail."
 
 (defun omnigent-conversation--background-render ()
   "Insert the background process block at point.
-Show nothing when no background process runs.  The block has a fold for
-the count, and a nested fold for each process with its status and
-description.  A process fold opens to show its command."
+Show nothing when no background process runs.  Format the block like a
+tool group: a fold for the process count, and a nested fold for each
+process with its status and description.  A process fold opens to show
+its command.  The spinner takes the place of the count line's prefix."
   (when (and (overlayp omnigent-conversation--background-overlay)
              (not (omnigent-conversation--background-running-p)))
     (delete-overlay omnigent-conversation--background-overlay)
@@ -4151,78 +4152,65 @@ description.  A process fold opens to show its command."
   (when (omnigent-conversation--background-running-p)
     (let* ((count omnigent-conversation--background-count)
            (open (gethash "background:" omnigent-conversation--folds))
-           (start (point)))
+           (start (point))
+           (index 0))
       (omnigent-conversation--fold
        "background:"
-       (format "%d background process%s"
-               count
-               (if (= count 1)
-                   ""
-                 "es"))
+       (propertize (format "%d background process%s"
+                           count
+                           (if (= count 1)
+                               ""
+                             "es"))
+                   'face 'omnigent-session-archived)
        nil)
-      ;; Keep the processes directly below the count line.
-      (delete-region (1- (point)) (point))
-      (let ((index 0))
-        (dolist (task omnigent-conversation--background-tasks)
-          (let* ((begin (point))
-                 (status (alist-get 'status task))
-                 (command
-                  (and (stringp (alist-get 'command task))
-                       (string-trim (alist-get 'command task))))
-                 (description
-                  (and (stringp (alist-get 'description task))
-                       (string-trim (alist-get 'description task))))
-                 (label
-                  (cond
-                   ((and description (not (string-empty-p description)))
-                    description)
-                   ((and command (not (string-empty-p command)))
-                    command)
-                   (t
-                    "Background process")))
-                 (heading
-                  (concat
-                   (pcase status
-                     ((or "running" 'nil) "\uf252 ")
-                     ((or "failed" "error" "killed") "\uf2d3 ")
-                     ((or "completed" "done" "exited") "\uf14a ")
-                     (_ (format "[%s] " status)))
-                   (replace-regexp-in-string "\n" " " label))))
-            (if (and command
-                     (not (string-empty-p command))
-                     (not (equal command label)))
-                (omnigent-conversation--fold
-                 (format "background:%s"
-                         (or (alist-get 'id task) index))
-                 heading command)
-              (insert heading "\n\n"))
-            ;; Drop the blank line between processes.
-            (delete-region (1- (point)) (point))
-            (let ((body
-                   (min (point)
-                        (save-excursion
-                          (goto-char begin)
-                          (1+ (line-end-position))))))
-              (add-text-properties
-               begin body
-               '(line-prefix "     " wrap-prefix "       "))
-              (add-text-properties
-               body (point)
-               '(line-prefix "         " wrap-prefix "         ")))
-            (unless open
-              (put-text-property
-               begin (point) 'invisible 'omnigent-conversation-fold))
-            (setq index (1+ index)))))
-      (insert "\n")
+      (add-text-properties
+       start (point) '(line-prefix "   " wrap-prefix "   "))
+      (put-text-property start (1+ start) 'line-prefix "  ")
+      (dolist (task omnigent-conversation--background-tasks)
+        (let* ((begin (point))
+               (status (alist-get 'status task))
+               (command
+                (and (stringp (alist-get 'command task))
+                     (string-trim (alist-get 'command task))))
+               (description
+                (and (stringp (alist-get 'description task))
+                     (string-trim (alist-get 'description task))))
+               (label
+                (cond
+                 ((and description (not (string-empty-p description)))
+                  description)
+                 ((and command (not (string-empty-p command)))
+                  command)
+                 (t
+                  "Background process"))))
+          (omnigent-conversation--fold
+           (format "background:%s" (or (alist-get 'id task) index))
+           (concat
+            (pcase status
+              ((or "running" 'nil) "\uf252 ")
+              ((or "failed" "error" "killed") "\uf2d3 ")
+              ((or "completed" "done" "exited") "\uf14a ")
+              (_ (format "[%s] " status)))
+            (truncate-string-to-width
+             (replace-regexp-in-string "\n" " " label)
+             80
+             nil nil "…"))
+           (or command ""))
+          (add-text-properties
+           begin (point) '(line-prefix "     " wrap-prefix "     "))
+          (put-text-property begin (1+ begin) 'line-prefix "    ")
+          (unless open
+            (put-text-property
+             begin (point) 'invisible 'omnigent-conversation-fold))
+          (setq index (1+ index))))
       (add-text-properties
        start (point)
        '(read-only t rear-nonsticky t omnigent-conversation-background t))
-      (put-text-property
-       start (1+ start) 'line-prefix "   ")
       (unless (overlayp omnigent-conversation--background-overlay)
         (setq omnigent-conversation--background-overlay
-              (make-overlay start start)))
-      (move-overlay omnigent-conversation--background-overlay start start)
+              (make-overlay start (1+ start))))
+      (move-overlay
+       omnigent-conversation--background-overlay start (1+ start))
       (omnigent-conversation--background-spinner
        (aref
         omnigent--busy-frames
@@ -4231,10 +4219,12 @@ description.  A process fold opens to show its command."
          (length omnigent--busy-frames)))))))
 
 (defun omnigent-conversation--background-spinner (frame)
-  "Show spinner FRAME before the background process block."
+  "Show spinner FRAME in the prefix of the background process count line.
+The spinner and a space fill the two columns before the fold marker, so
+the block lines up with tool groups."
   (when (overlayp omnigent-conversation--background-overlay)
     (overlay-put
-     omnigent-conversation--background-overlay 'before-string
+     omnigent-conversation--background-overlay 'line-prefix
      (and (omnigent-conversation--background-running-p)
           (concat frame " ")))))
 
