@@ -2780,9 +2780,11 @@ command, and see the block disappear when the processes finish."
       omnigent-conversation--background-overlay 'line-prefix))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
-    (save-excursion
-      (should (search-forward "Wait for CI" nil t))
-      (should (invisible-p (match-beginning 0)))))
+    (ert-info
+     ("The composer keeps its position below the closed block")
+     (should-not
+      (invisible-p (1- omnigent-conversation--composer-label)))
+     (should-not (save-excursion (search-forward "Wait for CI" nil t)))))
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening the block lists each process with its status")

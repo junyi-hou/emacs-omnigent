@@ -4166,7 +4166,10 @@ its command.  The spinner takes the place of the count line's prefix."
       (add-text-properties
        start (point) '(line-prefix "   " wrap-prefix "   "))
       (put-text-property start (1+ start) 'line-prefix "  ")
-      (dolist (task omnigent-conversation--background-tasks)
+      ;; Insert the processes only while the block is open.  Hidden
+      ;; processes would end the block with invisible text, and the
+      ;; composer line would take the line prefix of that text.
+      (dolist (task (and open omnigent-conversation--background-tasks))
         (let* ((begin (point))
                (status (alist-get 'status task))
                (command
@@ -4199,9 +4202,6 @@ its command.  The spinner takes the place of the count line's prefix."
           (add-text-properties
            begin (point) '(line-prefix "     " wrap-prefix "     "))
           (put-text-property begin (1+ begin) 'line-prefix "    ")
-          (unless open
-            (put-text-property
-             begin (point) 'invisible 'omnigent-conversation-fold))
           (setq index (1+ index))))
       (add-text-properties
        start (point)
