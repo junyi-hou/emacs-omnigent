@@ -319,7 +319,7 @@ has name, path and type fields in the REST filesystem format."
   (omnigent-workspace--check-path directory)
   (cl-labels
    ((page
-     (relay cursor entries seen)
+     (relay cursor entries seen &optional relay-error)
      (omnigent-transport--request
       session-id
       (if relay
@@ -372,16 +372,32 @@ has name, path and type fields in the REST filesystem format."
                       entry)
                     entries))
             (if (and next (not (equal next "")))
-                (page relay next entries (cons next seen))
+                (page relay next entries (cons next seen) relay-error)
               (funcall callback status (nreverse entries))))
            (relay
-            (page nil nil nil nil))
+            (page
+             nil nil nil nil
+             (unless (omnigent-transport-success-p status)
+               (cons status body))))
            ((omnigent-transport-success-p status)
             (funcall callback
                      nil
                      "Invalid workspace directory listing"))
            (t
-            (funcall callback status body)))))
+            (let ((first
+                   (omnigent-transport-error-detail
+                    (cdr relay-error)))
+                  (last (omnigent-transport-error-detail body)))
+              (when (and first
+                         (not (equal first ""))
+                         (not (equal first last)))
+                (setq body
+                      (concat
+                       (unless (or (null last) (equal last ""))
+                         (concat last "; "))
+                       (omnigent-transport-error-message
+                        "Connect" (car relay-error) first))))
+              (funcall callback status body))))))
       (when relay
         `((path . ,directory)
           (pageSize . 1000)
@@ -559,9 +575,7 @@ Signal an error for a malformed stream or an error in its end frame."
           (if (/= flags 2)
               (push message messages)
             (when-let* ((err (alist-get 'error message)))
-              (error
-               "%s"
-               (or (alist-get 'message err) (alist-get 'code err))))
+              (error "%s" (omnigent-transport-error-detail err)))
             (setq ended t)))))
     (unless ended
       (error "Incomplete workspace stream"))

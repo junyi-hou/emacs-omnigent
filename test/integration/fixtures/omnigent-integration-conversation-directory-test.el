@@ -8,7 +8,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-conversation-directory ()
-  "Find a workspace file, attach its preview and reopen it without SSH."
+  "Report a missing folder, find a file, attach it and reopen it without SSH."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -49,6 +49,27 @@
                    (lambda ()
                      (omnigent-integration--message-position
                       "OMNIGENT_INTEGRATION_RESPONSE"))))
+                 ;; Simulate a host without FindPaths.  ListDirectory and REST
+                 ;; both reach the fixture server.
+                 (let ((omnigent--file-search-support nil))
+                   (cl-letf (((symbol-function
+                               'omnigent-workspace-find-paths)
+                              (lambda (_id _query callback)
+                                (funcall callback 501 nil))))
+                     (omnigent-integration-answering
+                      '(("^Workspace file /: " . "missing/"))
+                      (omnigent-integration-run-command
+                       #'omnigent-workspace-find-file)
+                      (ert-info
+                       ("The error identifies the missing folder")
+                       (omnigent-integration--wait
+                        (lambda ()
+                          (with-current-buffer "*Messages*"
+                            (save-excursion
+                              (goto-char (point-max))
+                              (search-backward
+                               "List workspace directory /missing: "
+                               nil t)))))))))
                  (omnigent-integration-search
                   #'omnigent-workspace-find-file
                   "Workspace file: "
@@ -122,6 +143,58 @@
                   (should (equal (buffer-string) updated))))))
          (when (buffer-live-p file-buffer)
            (kill-buffer file-buffer))
+         (omnigent-disconnect))))))
+
+(ert-deftest omnigent-integration-conversation-directory-comparison ()
+  "Select a stale commit and see which workspace comparison failed."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil)
+         (omnigent-open-session-list-on-connect t))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let ((id
+                    (omnigent-integration--mock-session
+                     run "Stale commit")))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (omnigent-integration-send
+                  id "Start the comparison fixture")
+                 (ert-info
+                  ("The workspace runner is ready")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "OMNIGENT_INTEGRATION_RESPONSE"))))
+                 ;; Simulate a stale branch listing. The server handles the patch request.
+                 (cl-letf (((symbol-function
+                             'omnigent-workspace-branch-commits)
+                            (lambda (_id callback)
+                              (funcall callback
+                                       200
+                                       `(((object
+                                           .
+                                           ,(make-string 40 ?d))
+                                          (root . t)
+                                          (subject . "Missing")))))))
+                   (omnigent-integration-answering
+                    '(("^Workspace commit: " . "ddddddd Missing"))
+                    (omnigent-integration-run-command
+                     #'omnigent-workspace-commit-diff)))
+                 (ert-info
+                  ("The failure identifies both revisions")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (with-current-buffer "*Messages*"
+                       (save-excursion
+                         (goto-char (point-max))
+                         (search-backward
+                          "Fetch commit diff 4b825dc..ddddddd: "
+                          nil t)))))))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-conversation-directory-test.el ends here
