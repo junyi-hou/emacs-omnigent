@@ -280,9 +280,13 @@
   (let ((head (make-string 40 ?d))
         prompted
         displayed)
-    (cl-letf (((symbol-function 'omnigent-workspace-branch-commits)
-               (lambda (id callback &optional _repository)
+    (cl-letf (((symbol-function 'omnigent-workspace-snapshots-p)
+               (lambda (_id callback) (funcall callback nil)))
+              ((symbol-function 'omnigent-workspace-branch-commits)
+               (lambda (id
+                        callback &optional _repository working-copy)
                  (should (equal id "s"))
+                 (should-not working-copy)
                  (funcall callback
                           200
                           `(((object . ,head)
@@ -320,8 +324,10 @@
             ((object . ,base) (subject . "Earlier"))))
          choice
          result)
-    (cl-letf (((symbol-function 'omnigent-workspace-branch-commits)
-               (lambda (_id callback &optional _repository)
+    (cl-letf (((symbol-function 'omnigent-workspace-snapshots-p)
+               (lambda (_id callback) (funcall callback nil)))
+              ((symbol-function 'omnigent-workspace-branch-commits)
+               (lambda (_id callback &rest _)
                  (funcall callback 200 commits)))
               ((symbol-function 'completing-read)
                (lambda (prompt choices &rest args)
@@ -349,3 +355,56 @@
        result nil)
       (omnigent-diff--workspace-commit "s" t)
       (should-not result))))
+
+(ert-deftest omnigent-diff-workspace-uncommitted ()
+  "Compare the working-copy snapshot with HEAD or with a chosen commit."
+  (let* ((snapshot (make-string 40 ?c))
+         (base (make-string 40 ?b))
+         (commits
+          `(((object . ,snapshot)
+             (subject . "Uncommitted changes")
+             (workingCopy . t))
+            ((object . ,base) (subject . "Earlier"))))
+         asked
+         bases
+         choice
+         requested
+         displayed)
+    (cl-letf (((symbol-function 'omnigent-workspace-snapshots-p)
+               (lambda (_id callback) (funcall callback t)))
+              ((symbol-function 'omnigent-workspace-branch-commits)
+               (lambda (_id
+                        callback &optional _repository working-copy)
+                 (setq asked working-copy)
+                 (funcall callback 200 commits)))
+              ((symbol-function 'completing-read)
+               (lambda (prompt choices &rest args)
+                 (if (equal prompt "Workspace commit: ")
+                     "ccccccc Uncommitted changes"
+                   (setq bases (mapcar #'car choices))
+                   (if (eq choice 'default)
+                       (car (last args))
+                     "bbbbbbb Earlier"))))
+              ((symbol-function 'omnigent-workspace-comparison-patch)
+               (lambda (&rest _)
+                 (error "Compared committed revisions")))
+              ((symbol-function 'omnigent-workspace-snapshot-patch)
+               (lambda (_id from callback &optional _repository)
+                 (setq requested from)
+                 (funcall callback 200 "patch")))
+              ((symbol-function 'omnigent--diff-result)
+               (lambda (&rest args) (setq displayed args))))
+      (omnigent-diff--workspace-commit "s")
+      (should asked)
+      (should-not requested)
+      (should
+       (equal displayed '("s" "commit/uncommitted" 200 "patch")))
+      (omnigent-diff--workspace-commit "s" t)
+      (should (equal requested base))
+      (should (equal bases '("Parent" "bbbbbbb Earlier")))
+      (should
+       (equal
+        displayed '("s" "commit/bbbbbbb..uncommitted" 200 "patch")))
+      (setq choice 'default)
+      (omnigent-diff--workspace-commit "s" t)
+      (should-not requested))))

@@ -684,3 +684,89 @@ Call LOG, when non-nil, with each request's method name and body."
        "s" (lambda (_status result) (setq patch result))))
     (should (= listings 2))
     (should (string-match-p "^\\+new$" patch))))
+
+(ert-deftest omnigent-workspace-branch-commits-working-copy ()
+  "List a finished working-copy snapshot above the branch's commits."
+  (let ((snapshot
+         '((commit . "SNAP-ID") (capturedAtUnix . "1700000000")))
+        sent
+        result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id
+                        _method _url callback &optional body &rest _)
+                 (setq sent body)
+                 (funcall callback
+                          200
+                          `((base . ((base . "BASE")))
+                            (commits . [((object . "C1"))])
+                            (workingCopy . ,snapshot))))))
+      (omnigent-workspace-branch-commits
+       "s"
+       (lambda (_status commits) (setq result commits)) nil t)
+      (should (eq (alist-get 'includeWorkingCopy sent) t))
+      (should
+       (equal
+        result
+        '(((object . "SNAP-ID")
+           (subject . "Uncommitted changes")
+           (workingCopy . t))
+          ((object . "C1")))))
+      (dolist (entry
+               '(((commit . "") (capturedAtUnix . "1700000000"))
+                 ((capturing . t))))
+        (setq snapshot entry)
+        (omnigent-workspace-branch-commits
+         "s" (lambda (_status commits) (setq result commits)) nil t)
+        (should (equal result '(((object . "C1"))))))
+      (omnigent-workspace-branch-commits
+       "s" (lambda (_status commits) (setq result commits)))
+      (should (hash-table-p sent)))))
+
+(ert-deftest omnigent-workspace-snapshot-patch-base ()
+  "Compare a chosen revision with the working-copy snapshot."
+  (let (log
+        patch)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (omnigent-workspace-test--snapshot-server
+                omnigent-workspace-test--snapshot-listing
+                `((("HEAD-ID" . "old-blob")
+                   .
+                   ,(omnigent-workspace-test--blob-stream "old\n"))
+                  (("SNAP-ID" . "new-blob")
+                   .
+                   ,(omnigent-workspace-test--blob-stream "new\n"))
+                  (("SNAP-ID" . "added-blob")
+                   .
+                   ,(omnigent-workspace-test--blob-stream "add\n"))
+                  (("HEAD-ID" . "gone-blob")
+                   .
+                   ,(omnigent-workspace-test--blob-stream "bye\n")))
+                (lambda (entry) (push entry log)))))
+      (omnigent-workspace-snapshot-patch
+       "s" "BASE-SHA" (lambda (_status result) (setq patch result))))
+    (should
+     (equal
+      (alist-get
+       'comparison (cdr (assoc "ListWorkingCopyChanges" log)))
+      '((kind . "COMPARISON_KIND_REVISIONS")
+        (baseRevision . "BASE-SHA")
+        (headRevision . ""))))
+    (should (string-match-p "^\\+new$" patch))))
+
+(ert-deftest omnigent-workspace-snapshot-patch-pending ()
+  "Report a pending snapshot instead of comparing live files."
+  (let (status
+        message)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (omnigent-workspace-test--snapshot-server
+                '((base . ((snapshot . ((capturing . t)))))
+                  (files . []))
+                nil)))
+      (omnigent-workspace-snapshot-patch
+       "s" nil
+       (lambda (result-status result)
+         (setq
+          status result-status
+          message result))))
+    (should-not status)
+    (should (string-match-p "not ready" message))))

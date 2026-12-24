@@ -742,12 +742,30 @@ REPOSITORY names the nested repository, or nil for the workspace."
            (> captured 0)))
          snapshot)))
 
+(defun omnigent-workspace-snapshots-p (session-id callback)
+  "Call CALLBACK with non-nil if SESSION-ID's host serves snapshots."
+  (let ((generation omnigent-transport--generation))
+    (omnigent-transport--request
+     session-id
+     "POST"
+     (omnigent-workspace--rpc-path session-id "GetCapabilities")
+     (lambda (status body)
+       (when (= generation omnigent-transport--generation)
+         (funcall callback
+                  (and (omnigent-transport-success-p status)
+                       (listp body)
+                       (seq-contains-p
+                        (alist-get 'capabilities body)
+                        omnigent-workspace--snapshot-feature)))))
+     (make-hash-table :test 'equal))))
+
 (defun omnigent-workspace--snapshot-diff
-    (session-id repository callback fallback)
+    (session-id repository callback fallback &optional base)
   "Fetch SESSION-ID's working-copy diff from the host's snapshot.
-REPOSITORY names a nested repository, or nil for the workspace.  Call
-CALLBACK with (STATUS DIFF) or (STATUS ERROR).  Call FALLBACK with no
-arguments when the host has no snapshot to serve."
+REPOSITORY names a nested repository, or nil for the workspace.  BASE
+names a revision to compare the snapshot with; nil compares it with
+HEAD.  Call CALLBACK with (STATUS DIFF) or (STATUS ERROR).  Call
+FALLBACK with no arguments when the host has no snapshot to serve."
   (let ((generation omnigent-transport--generation))
     (cl-labels
      ((current-p
@@ -778,7 +796,13 @@ arguments when the host has no snapshot to serve."
         `(,@
           (when repository
             `((repository . ,repository)))
-          (comparison . ((kind . "COMPARISON_KIND_LAST_COMMIT")))
+          (comparison
+           .
+           ,(if base
+                `((kind . "COMPARISON_KIND_REVISIONS")
+                  (baseRevision . ,base)
+                  (headRevision . ""))
+              '((kind . "COMPARISON_KIND_LAST_COMMIT"))))
           (fromSnapshot . t)
           (nestedRepositories
            . "NESTED_REPOSITORY_HANDLING_AS_MULTIPLE_REPOSITORIES"))))
@@ -820,20 +844,23 @@ arguments when the host has no snapshot to serve."
                 (funcall callback nil result))
                (t
                 (funcall callback status result)))))))))
-     (omnigent-transport--request
+     (omnigent-workspace-snapshots-p
       session-id
-      "POST"
-      (omnigent-workspace--rpc-path session-id "GetCapabilities")
-      (lambda (status body)
-        (when (current-p)
-          (if (and (omnigent-transport-success-p status)
-                   (listp body)
-                   (seq-contains-p
-                    (alist-get 'capabilities body)
-                    omnigent-workspace--snapshot-feature))
-              (listing 1)
-            (funcall fallback))))
-      (make-hash-table :test 'equal)))))
+      (lambda (served)
+        (if served
+            (listing 1)
+          (funcall fallback)))))))
+
+(defun omnigent-workspace-snapshot-patch
+    (session-id base callback &optional repository)
+  "Fetch the patch from BASE to the working-copy snapshot of SESSION-ID.
+BASE is a revision, or nil for HEAD.  REPOSITORY names a nested
+repository.  Call CALLBACK with (STATUS PATCH) or (STATUS ERROR)."
+  (omnigent-workspace--snapshot-diff
+   session-id repository callback
+   (lambda ()
+     (funcall callback nil "The working-copy snapshot is not ready"))
+   base))
 
 (defun omnigent-workspace--fetch-diff
     (session-id callback &optional repository)
@@ -953,10 +980,12 @@ Signal an error for a malformed stream or an error in its end frame."
             (or (alist-get 'problem unavailable) "unknown problem"))))
 
 (defun omnigent-workspace-branch-commits
-    (session-id callback &optional repository)
+    (session-id callback &optional repository working-copy)
   "List SESSION-ID's commits beyond the default branch in REPOSITORY.
 Call CALLBACK with (STATUS COMMITS) on success or (STATUS ERROR) on
-failure.  COMMITS is a list of alists, newest first."
+failure.  COMMITS is a list of alists, newest first.  With WORKING-COPY,
+ask for the host's working-copy snapshot and list a finished one with
+uncommitted changes first, as an alist with a non-nil `workingCopy'."
   (omnigent-transport--request
    session-id
    "POST"
@@ -974,14 +1003,31 @@ failure.  COMMITS is a list of alists, newest first."
                 (omnigent-workspace--unavailable-message
                  (alist-get 'base body))))
       (t
-       (let ((commits (alist-get 'commits body)))
+       (let* ((commits (alist-get 'commits body))
+              (snapshot
+               (omnigent-workspace--snapshot-finished
+                `((snapshot . ,(alist-get 'workingCopy body)))))
+              (commit (alist-get 'commit snapshot)))
          (if (or (null commits) (vectorp commits))
-             (funcall callback status (append commits nil))
+             (funcall callback
+                      status
+                      (append
+                       (when (and (stringp commit)
+                                  (not (string-empty-p commit)))
+                         `(((object . ,commit)
+                            (subject . "Uncommitted changes")
+                            (workingCopy . t))))
+                       commits nil))
            (funcall callback
                     nil
                     "Invalid ListBranchCommits response"))))))
-   (if repository
-       `((repository . ,repository))
+   (if (or repository working-copy)
+       `(,@
+         (when repository
+           `((repository . ,repository)))
+         ,@
+         (when working-copy
+           '((includeWorkingCopy . t))))
      (make-hash-table :test 'equal))))
 
 (defun omnigent-workspace-commit-base

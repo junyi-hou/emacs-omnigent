@@ -1029,9 +1029,10 @@ Prompt for a comparison base when CHOOSE-BASE is non-nil."
                 (omnigent-transport-error-message
                  action status body))))
      (message "%s" progress)
-     (omnigent-workspace-branch-commits
-      id
-      (lambda (status commits)
+     (cl-labels
+      ((pick
+        (status commits)
+        "Show a diff for a commit chosen from COMMITS."
         (when (equal (current-message) progress)
           (message nil))
         (when (current-p)
@@ -1044,51 +1045,85 @@ Prompt for a comparison base when CHOOSE-BASE is non-nil."
                         (choice
                          (if choose-base
                              (omnigent-diff--read-workspace-commit
-                              commits
+                              (seq-remove
+                               (lambda
+                                 (entry)
+                                 (alist-get 'workingCopy entry))
+                               commits)
                               t)
                            '((parent . t))))
                         ((current-p)))
-              (message "Fetching commit diff...")
-              (let* ((selected (alist-get 'object choice))
-                     (target
-                      (concat
-                       (when repository
-                         (concat repository "/"))
-                       "commit/"
-                       (when selected
-                         (concat (substring selected 0 7) ".."))
-                       (substring head 0 7)))
-                     (show
-                      (lambda (status base)
-                        (cond
-                         ((not (current-p)))
-                         ((not (omnigent-transport-success-p status))
-                          (fail
-                           (format "Resolve parent of %.7s" head)
-                           status
-                           base))
-                         (t
-                          (omnigent-workspace-comparison-patch
-                           id base head
-                           (lambda (status patch)
-                             (when (current-p)
-                               (message nil)
-                               (if (omnigent-transport-success-p
-                                    status)
-                                   (omnigent--diff-result
-                                    id target status patch)
-                                 (fail
-                                  (format "Fetch commit diff %.7s..%.7s"
-                                          base
-                                          head)
-                                  status
-                                  patch))))
-                           repository))))))
-                (if selected
-                    (funcall show 200 selected)
-                  (omnigent-workspace-commit-base
-                   id commit show repository)))))))
-      repository))))
+              (if (alist-get 'workingCopy commit)
+                  (uncommitted (alist-get 'object choice))
+                (committed commit head choice))))))
+       (uncommitted
+        (selected)
+        "Show the snapshot's changes since SELECTED, or since HEAD."
+        (message "Fetching uncommitted changes...")
+        (omnigent-workspace-snapshot-patch
+         id selected
+         (lambda (status patch)
+           (when (current-p)
+             (message nil)
+             (if (omnigent-transport-success-p status)
+                 (omnigent--diff-result
+                  id
+                  (concat
+                   (when repository
+                     (concat repository "/"))
+                   "commit/"
+                   (when selected
+                     (concat (substring selected 0 7) ".."))
+                   "uncommitted")
+                  status patch)
+               (fail "Fetch uncommitted changes" status patch))))
+         repository))
+       (committed
+        (commit head choice)
+        "Show COMMIT, whose name is HEAD, against CHOICE."
+        (message "Fetching commit diff...")
+        (let* ((selected (alist-get 'object choice))
+               (target
+                (concat
+                 (when repository
+                   (concat repository "/"))
+                 "commit/"
+                 (when selected
+                   (concat (substring selected 0 7) ".."))
+                 (substring head 0 7)))
+               (show
+                (lambda (status base)
+                  (cond
+                   ((not (current-p)))
+                   ((not (omnigent-transport-success-p status))
+                    (fail
+                     (format "Resolve parent of %.7s" head)
+                     status
+                     base))
+                   (t
+                    (omnigent-workspace-comparison-patch
+                     id base head
+                     (lambda (status patch)
+                       (when (current-p)
+                         (message nil)
+                         (if (omnigent-transport-success-p status)
+                             (omnigent--diff-result
+                              id target status patch)
+                           (fail
+                            (format "Fetch commit diff %.7s..%.7s"
+                                    base head)
+                            status patch))))
+                     repository))))))
+          (if selected
+              (funcall show 200 selected)
+            (omnigent-workspace-commit-base
+             id commit show repository)))))
+      (omnigent-workspace-snapshots-p
+       id
+       (lambda (snapshots)
+         (when (current-p)
+           (omnigent-workspace-branch-commits
+            id #'pick repository snapshots))))))))
 
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here
