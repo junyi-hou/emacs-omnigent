@@ -2253,7 +2253,7 @@ Pass the HTTP status and response body to CALLBACK."
 (defun omnigent-sessions-delete (id callback)
   "Delete session ID and all its descendants.
 CALLBACK receives the HTTP status and response body.
-The caller must obtain confirmation first."
+Confirm removal of managed worktrees and local branches before calling."
   (omnigent-sessions--mutate-subtree
    id
    (lambda (session done)
@@ -2268,7 +2268,8 @@ The caller must obtain confirmation first."
             (remhash session omnigent-session--pull-requests)
             (remhash session omnigent-session--pull-requests-pending)
             (remhash session omnigent-session--resource-checked))
-          (funcall done status body projects)))))
+          (funcall done status body projects)))
+      t))
    callback))
 
 ;;; Session list presentation

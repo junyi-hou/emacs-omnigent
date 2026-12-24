@@ -625,12 +625,16 @@ When archiving, non-nil DELETE-WORKTREE requests worktree removal."
     (when (and archived delete-worktree)
       '(("delete_worktree" . t))))))
 
-(defun omnigent-transport-delete-session (session-id callback)
-  "Delete SESSION-ID and call CALLBACK with status and response body."
+(defun omnigent-transport-delete-session
+    (session-id callback &optional delete-branch)
+  "Delete SESSION-ID and call CALLBACK with status and response body.
+If DELETE-BRANCH is non-nil, request removal of the managed worktree
+and its local Git branch."
   (omnigent-transport--request
-   session-id
-   "DELETE"
-   (omnigent-transport--session-path session-id)
+   session-id "DELETE"
+   (omnigent-transport--session-path session-id
+                                     (when delete-branch
+                                       "?delete_branch=true"))
    callback))
 
 (defun omnigent-transport-upload-inline-attachment

@@ -1733,7 +1733,8 @@
                    (push (cons id archived) writes)
                    (funcall callback 204 nil)))
                 ((symbol-function 'omnigent-transport-delete-session)
-                 (lambda (id callback)
+                 (lambda (id callback delete-branch)
+                   (should delete-branch)
                    (push id writes)
                    (funcall callback 204 nil)))
                 ((symbol-function 'omnigent-session-refresh)
@@ -1781,7 +1782,8 @@
                     (t
                      (funcall callback 200 '((data . [])))))))
                 ((symbol-function 'omnigent-transport-delete-session)
-                 (lambda (id callback)
+                 (lambda (id callback delete-branch)
+                   (should delete-branch)
                    (push id writes)
                    (funcall callback 403 "Denied")))
                 ((symbol-function 'omnigent-session-refresh)
@@ -1832,7 +1834,9 @@
             request
             (if (eq operation 'archive)
                 '("PATCH" "/v1/sessions/session" (("archived" . t)))
-              '("DELETE" "/v1/sessions/session" nil))))
+              '("DELETE"
+                "/v1/sessions/session?delete_branch=true"
+                nil))))
           (should (= refreshes 0))
           (should-not received)
           (funcall callback status body)
@@ -1858,7 +1862,8 @@
                            (funcall callback 200 '((data . [])))))
                         ((symbol-function
                           'omnigent-transport-delete-session)
-                         (lambda (_id cb) (setq callback cb)))
+                         (lambda (_id cb _delete-branch)
+                           (setq callback cb)))
                         ((symbol-function 'omnigent-session-refresh)
                          #'ignore))
                 (omnigent-sessions-delete "session" #'ignore)
@@ -2473,7 +2478,7 @@
                  (lambda (_id cb)
                    (funcall cb 200 '((archived . :json-false)))))
                 ((symbol-function 'omnigent-transport-delete-session)
-                 (lambda (_id cb) (setq callback cb)))
+                 (lambda (_id cb _delete-branch) (setq callback cb)))
                 ((symbol-function
                   'omnigent-sessions--refresh-affected-projects)
                  (lambda (_projects) (error "Refresh failed"))))
