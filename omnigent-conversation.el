@@ -2855,19 +2855,36 @@ GROUPED displays reasoning text directly in its parent fold."
       (let ((pos (point-min))
             (inhibit-read-only t))
         (with-silent-modifications
-          (while (setq pos
-                       (text-property-any
-                        pos
-                        (point-max)
-                        'omnigent-conversation-image
-                        path))
+          (while (< pos (point-max))
             (let ((end
-                   (or (next-single-property-change
-                        pos 'omnigent-conversation-image)
-                       (point-max))))
-              (remove-text-properties
-               pos end '(omnigent-conversation-markdown-done nil))
-              (font-lock-flush pos end)
+                   (next-single-property-change
+                    pos 'omnigent-conversation-image
+                    nil (point-max))))
+              ;; A redraw during the download can replace the path string.
+              (when (equal
+                     path
+                     (get-text-property
+                      pos 'omnigent-conversation-image))
+                ;; Fontification checks the marker at the start of its
+                ;; range, which can be anywhere in the Markdown block.
+                (let* ((property 'omnigent-conversation-markdown)
+                       (block (get-text-property pos property))
+                       (start
+                        (if block
+                            (previous-single-property-change
+                             (1+ pos) property
+                             nil (point-min))
+                          pos)))
+                  (when block
+                    (setq end
+                          (next-single-property-change pos property
+                                                       nil
+                                                       (point-max))))
+                  (remove-text-properties
+                   start
+                   end
+                   '(omnigent-conversation-markdown-done nil))
+                  (font-lock-flush start end)))
               (setq pos end))))))))
 
 (defun omnigent-conversation--markdown-images (begin end width)
