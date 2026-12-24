@@ -29,6 +29,7 @@ and how to update this list.
 | Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link and unlink pull requests and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
+| Choose a workspace commit and a comparison base | `omnigent-integration-workspace-review-test.el` |
 | Search workspace contents and open a result at its matching line | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
