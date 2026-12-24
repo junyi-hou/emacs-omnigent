@@ -351,3 +351,42 @@
       result
       '(nil
         "Comparison unavailable: COMPARISON_PROBLEM_NOT_A_REPOSITORY")))))
+
+(ert-deftest omnigent-workspace-directory-retains-relay-error ()
+  "Keep the relay reason when REST returns a bare gateway error."
+  (cl-letf (((symbol-function 'omnigent-transport--request)
+             (lambda (_id method _path callback &rest _)
+               (if (equal method "POST")
+                   (funcall callback
+                            503
+                            '((code . "unavailable")
+                              (message . "Host offline")))
+                 (funcall callback 502 nil)))))
+    (omnigent-workspace-list-directory
+     "s" "src"
+     (lambda (status body)
+       (should
+        (equal
+         (omnigent-transport-error-message "List" status body)
+         "List: 502 (Connect: 503 (unavailable: Host offline))"))))))
+
+(ert-deftest omnigent-workspace-typed-errors ()
+  "Show server reasons from REST and Connect responses."
+  (should
+   (equal (omnigent-transport-error-detail '((code . 13))) "13"))
+  (dolist (body
+           '(((detail . "Git timed out"))
+             ((message . "Git timed out"))
+             "Git timed out"))
+    (should
+     (equal
+      (omnigent-transport-error-message "Diff" 502 body)
+      "Diff: 502 (Git timed out)")))
+  (should
+   (equal
+    (omnigent-transport-error-message
+     "Diff" 502
+     '((error
+        .
+        ((code . "git_status_failed") (message . "Git timed out")))))
+    "Diff: 502 (git_status_failed: Git timed out)")))

@@ -1028,7 +1028,10 @@ Show each commit's message body as a completion annotation."
                  (cond
                   ((not (current-p)))
                   ((not (omnigent-transport-success-p status))
-                   (fail "Resolve commit parent" status base))
+                   (fail
+                    (format "Resolve parent of %.7s" head)
+                    status
+                    base))
                   (t
                    (omnigent-workspace-comparison-patch
                     id base head
@@ -1042,9 +1045,10 @@ Show each commit's message body as a completion annotation."
                               "commit/" (substring head 0 7))
                              status patch)
                           (fail
-                           "Fetch commit diff"
-                           status
-                           patch)))))))))))))))))
+                           (format "Fetch commit diff %.7s..%.7s"
+                                   base
+                                   head)
+                           status patch)))))))))))))))))
 
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here

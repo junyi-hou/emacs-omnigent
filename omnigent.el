@@ -7470,7 +7470,9 @@ Browse one directory at a time on older hosts."
          (if (not (omnigent-transport-success-p status))
              (message "%s"
                       (omnigent-transport-error-message
-                       "List workspace directory" status entries))
+                       (format "List workspace directory /%s"
+                               directory)
+                       status entries))
            (with-current-buffer source
              (omnigent--workspace-choose-file
               session-id directory entries))))))))

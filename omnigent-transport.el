@@ -520,16 +520,30 @@ DATA, when non-nil, is JSON-encoded."
   "Return non-nil when STATUS is an HTTP success code from 200 through 299."
   (and (integerp status) (<= 200 status 299)))
 
+(defun omnigent-transport-error-detail (body)
+  "Return the diagnostic text from a REST or Connect error BODY."
+  (let* ((fields (and (listp body) body))
+         (detail
+          (or (alist-get 'detail fields)
+              (alist-get 'error fields)
+              body))
+         (nested (and (listp detail) detail))
+         (code (or (alist-get 'code nested) (alist-get 'code fields)))
+         (reason
+          (or (alist-get 'message nested)
+              (and (stringp detail) detail)
+              (alist-get 'message fields))))
+    (cond
+     ((and code reason (not (equal code reason)))
+      (format "%s: %s" code reason))
+     (detail
+      (format "%s" (or reason code detail))))))
+
 (defun omnigent-transport-error-message (action status body)
   "Describe ACTION's failure STATUS with diagnostics from BODY.
-Prefer server `detail' or `error' fields; otherwise retain the response body.
 A nil STATUS identifies a client-side processing failure.  This function
 only formats text; the caller decides how to present it."
-  (let ((detail
-         (or (and (listp body)
-                  (or (alist-get 'detail body)
-                      (alist-get 'error body)))
-             body)))
+  (let ((detail (omnigent-transport-error-detail body)))
     (format "%s: %s%s"
             action (or status "client error")
             (if (or (null detail) (equal detail ""))
