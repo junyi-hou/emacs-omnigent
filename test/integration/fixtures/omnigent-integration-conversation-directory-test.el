@@ -179,32 +179,51 @@
                    (lambda ()
                      (omnigent-integration--message-position
                       "COMPARISON_READY"))))
-                 ;; Simulate a stale branch listing. The server handles the patch request.
-                 (cl-letf (((symbol-function
-                             'omnigent-workspace-branch-commits)
-                            (lambda (_id
-                                     callback &optional _repository)
-                              (funcall callback
-                                       200
-                                       `(((object
-                                           .
-                                           ,(make-string 40 ?d))
-                                          (root . t)
-                                          (subject . "Missing")))))))
-                   (omnigent-integration-answering
-                    '(("^Workspace commit: " . "ddddddd Missing"))
-                    (omnigent-integration-run-command
-                     #'omnigent-workspace-commit-diff)
-                    (ert-info
-                     ("The failure identifies both revisions")
-                     (omnigent-integration--wait
-                      (lambda ()
-                        (with-current-buffer "*Messages*"
-                          (save-excursion
-                            (goto-char (point-max))
-                            (search-backward
-                             "Fetch commit diff 4b825dc..ddddddd: "
-                             nil t)))))))))))
+                 ;; Simulate a stale branch listing and verify the requested revisions.
+                 (let (comparison)
+                   (cl-letf (((symbol-function
+                               'omnigent-workspace-branch-commits)
+                              (lambda (_id
+                                       callback &optional _repository)
+                                (funcall callback
+                                         200
+                                         `(((object
+                                             .
+                                             ,(make-string 40 ?d))
+                                            (root . t)
+                                            (subject . "Missing"))))))
+                             ((symbol-function
+                               'omnigent-workspace-comparison-patch)
+                              (lambda (_id
+                                       base
+                                       head
+                                       callback
+                                       &optional
+                                       _repository)
+                                (setq comparison (list base head))
+                                (funcall callback
+                                         nil
+                                         "stale head unavailable"))))
+                     (omnigent-integration-answering
+                      '(("^Workspace commit: " . "ddddddd Missing"))
+                      (omnigent-integration-run-command
+                       #'omnigent-workspace-commit-diff)
+                      (ert-info
+                       ("The failure identifies both revisions")
+                       (omnigent-integration--wait
+                        (lambda ()
+                          (with-current-buffer "*Messages*"
+                            (save-excursion
+                              (goto-char (point-max))
+                              (search-backward "Fetch commit diff: "
+                                               nil
+                                               t)))))))
+                     (should
+                      (equal
+                       comparison
+                       (list
+                        "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+                        (make-string 40 ?d)))))))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-conversation-directory-test.el ends here
