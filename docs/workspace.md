@@ -121,6 +121,20 @@ It fetches each path's before and after contents from the corresponding
 into a unified patch relative to Git HEAD. An individual request can fail if
 the workspace changes during the fetch.
 
+When the host lists `comparison.working_copy_snapshot` in
+`GetCapabilities`, the client first reads the changes from the host's
+working-copy snapshot instead. It calls `ListWorkingCopyChanges` with
+`fromSnapshot`, then reads each file's base blob at HEAD and its new blob
+at the snapshot commit with `ReadBaseFile`. Every file then comes from
+the same moment, even while the agent keeps editing. The patch ends with
+a comment that counts files the snapshot left out.
+
+The client falls back to the live reads above when the host doesn't
+serve snapshots, a capture is still pending, or the comparison is
+unavailable, such as for a workspace with several repositories. When the
+host reports that the snapshot was replaced, the client lists the
+comparison again, up to three times.
+
 ## Workspace commits
 
 The commit picker reads `ListBranchCommits` through the Workspace API

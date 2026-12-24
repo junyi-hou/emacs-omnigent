@@ -414,7 +414,13 @@
   (let (patch)
     (cl-letf (((symbol-function 'omnigent-transport--request)
                (lambda (_id _method url callback body &rest _)
-                 (if (string-suffix-p "ListWorkingCopyChanges" url)
+                 (cond
+                  ((string-suffix-p "GetCapabilities" url)
+                   (funcall callback
+                            200
+                            '((capabilities
+                               . ["ListWorkingCopyChanges"]))))
+                  ((string-suffix-p "ListWorkingCopyChanges" url)
                      (progn
                        (should
                         (equal (alist-get 'repository body) "nested"))
@@ -425,6 +431,7 @@
                                    .
                                    [((path . "file")
                                      (baseObject . "blob"))]))))
+                  (t
                    (should (string-suffix-p "ReadBaseFile" url))
                    (should
                     (equal
@@ -443,7 +450,7 @@
                              (omnigent-workspace--frame
                               "{\"data\":\"b2xk\"}")
                              (omnigent-workspace-test--end-frame
-                              "{}"))))))
+                              "{}")))))))
               ((symbol-function 'omnigent-workspace-read-file)
                (lambda (_id path callback)
                  (should (equal path "nested/file"))
@@ -454,3 +461,200 @@
     (should (string-match-p "a/nested/file" patch))
     (should (string-match-p "^-old" patch))
     (should (string-match-p "^\\+new" patch))))
+
+(defun omnigent-workspace-test--blob-stream (text)
+  "Return a complete ReadBaseFile stream holding TEXT."
+  (concat
+   (omnigent-workspace--frame
+    (format "{\"metadata\":{\"size\":%d}}" (length text)))
+   (omnigent-workspace--frame
+    (format "{\"data\":\"%s\"}" (base64-encode-string text)))
+   (omnigent-workspace-test--end-frame "{}")))
+
+(defun omnigent-workspace-test--snapshot-server
+    (listing reads &optional log)
+  "Return a fake request function for a host with working-copy snapshots.
+LISTING is the ListWorkingCopyChanges response, or a function returning
+it.  READS maps (COMMIT . OBJECT) to the ReadBaseFile response body.
+Each request's method name and body are pushed onto the symbol LOG."
+  (lambda (_id _method url callback &optional body &rest _)
+    (let ((method (car (last (split-string url "/")))))
+      (when log
+        (set log (cons (cons method body) (symbol-value log))))
+      (pcase method
+        ("GetCapabilities"
+         (funcall callback
+                  200
+                  '((capabilities
+                     .
+                     ["ListWorkingCopyChanges"
+                      "comparison.working_copy_snapshot"
+                      "ReadBaseFile"]))))
+        ("ListWorkingCopyChanges"
+         (funcall callback
+                  200
+                  (if (functionp listing)
+                      (funcall listing)
+                    listing)))
+        ("ReadBaseFile"
+         (let* ((request
+                 (json-parse-string (substring body 5)
+                                    :object-type 'alist))
+                (key
+                 (cons (alist-get 'commit request)
+                       (alist-get 'object request)))
+                (response (cdr (assoc key reads))))
+           (funcall callback
+                    200
+                    (if (functionp response)
+                        (funcall response)
+                      response))))
+        (_
+         (error "Unexpected request: %s" url))))))
+
+(defconst omnigent-workspace-test--snapshot-listing
+  '((base
+     .
+     ((base . "HEAD-ID")
+      (snapshot
+       .
+       ((commit . "SNAP-ID")
+        (capturedAtUnix . "1700000000")
+        (skippedFiles . 2)))))
+    (files
+     .
+     [((path . "changed")
+       (status . "CHANGE_STATUS_MODIFIED")
+       (baseObject . "old-blob")
+       (committed . ((object . "new-blob"))))
+      ((path . "added")
+       (status . "CHANGE_STATUS_ADDED")
+       (committed . ((object . "added-blob"))))
+      ((path . "removed")
+       (status . "CHANGE_STATUS_DELETED")
+       (baseObject . "gone-blob"))]))
+  "A ListWorkingCopyChanges response from a finished snapshot.")
+
+(ert-deftest omnigent-workspace-snapshot-diff ()
+  "Read both sides of each file from the host's working-copy snapshot."
+  (let (patch log)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (omnigent-workspace-test--snapshot-server
+                omnigent-workspace-test--snapshot-listing
+                `((("HEAD-ID" . "old-blob")
+                   . ,(omnigent-workspace-test--blob-stream "old\n"))
+                  (("SNAP-ID" . "new-blob")
+                   . ,(omnigent-workspace-test--blob-stream "new\n"))
+                  (("SNAP-ID" . "added-blob")
+                   . ,(omnigent-workspace-test--blob-stream "add\n"))
+                  (("HEAD-ID" . "gone-blob")
+                   . ,(omnigent-workspace-test--blob-stream "bye\n")))
+                'log)))
+      (omnigent-workspace--fetch-diff
+       "s" (lambda (_status result) (setq patch result))))
+    (let ((listing (cdr (assoc "ListWorkingCopyChanges" log))))
+      (should (eq (alist-get 'fromSnapshot listing) t))
+      (should-not (assq 'repository listing)))
+    (should-not (assoc "changes" log))
+    (should (string-match-p "^-old\n\\+new$" patch))
+    (should (string-match-p "^\\+\\+\\+ b/added\n@@[^\n]*\n\\+add$" patch))
+    (should (string-match-p "^--- a/removed\n\\+\\+\\+ b/removed\n@@[^\n]*\n-bye$" patch))
+    (should (string-match-p "^# Omitted 2 files" patch))))
+
+(ert-deftest omnigent-workspace-snapshot-diff-nested ()
+  "Name a nested repository's snapshot paths after its folder."
+  (let (patch log)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (omnigent-workspace-test--snapshot-server
+                '((base
+                   .
+                   ((base . "HEAD-ID")
+                    (snapshot
+                     .
+                     ((commit . "SNAP-ID")
+                      (capturedAtUnix . "1700000000")))))
+                  (files
+                   .
+                   [((path . "file")
+                     (baseObject . "old-blob")
+                     (committed . ((object . "new-blob"))))]))
+                `((("HEAD-ID" . "old-blob")
+                   . ,(omnigent-workspace-test--blob-stream "old\n"))
+                  (("SNAP-ID" . "new-blob")
+                   . ,(omnigent-workspace-test--blob-stream "new\n")))
+                'log)))
+      (omnigent-workspace--fetch-diff
+       "s" (lambda (_status result) (setq patch result)) "nested"))
+    (should
+     (equal
+      (alist-get 'repository
+                 (cdr (assoc "ListWorkingCopyChanges" log)))
+      "nested"))
+    (should
+     (equal
+      (alist-get 'repository
+                 (json-parse-string
+                  (substring (cdr (assoc "ReadBaseFile" log)) 5)
+                  :object-type 'alist))
+      "nested"))
+    (should (string-match-p "^--- a/nested/file$" patch))
+    (should-not (string-match-p "# Omitted" patch))))
+
+(ert-deftest omnigent-workspace-snapshot-diff-pending ()
+  "Fall back to the live workspace changes while a capture is pending."
+  (let (patch log)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (let ((snapshot
+                      (omnigent-workspace-test--snapshot-server
+                       '((base
+                          .
+                          ((base . "HEAD-ID")
+                           (snapshot . ((capturing . t)))))
+                         (files . []))
+                       nil 'log)))
+                 (lambda (id method url callback &rest rest)
+                   (cond
+                    ((string-suffix-p "/changes" url)
+                     (push '("changes") log)
+                     (funcall callback 200 '((data . [((path . "f"))]))))
+                    ((string-match-p "/diff/" url)
+                     (funcall callback
+                              200
+                              '((before . "a\n") (after . "b\n"))))
+                    (t
+                     (apply snapshot id method url callback rest)))))))
+      (omnigent-workspace--fetch-diff
+       "s" (lambda (_status result) (setq patch result))))
+    (should (assoc "changes" log))
+    (should (string-match-p "^-a\n\\+b$" patch))))
+
+(ert-deftest omnigent-workspace-snapshot-diff-replaced ()
+  "List the comparison again when its snapshot was replaced."
+  (let ((listings 0)
+        (stale t)
+        patch)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (omnigent-workspace-test--snapshot-server
+                (lambda ()
+                  (setq listings (1+ listings))
+                  omnigent-workspace-test--snapshot-listing)
+                `((("HEAD-ID" . "old-blob")
+                   . ,(omnigent-workspace-test--blob-stream "old\n"))
+                  (("SNAP-ID" . "new-blob")
+                   .
+                   ,(lambda ()
+                      (if (not stale)
+                          (omnigent-workspace-test--blob-stream "new\n")
+                        (setq stale nil)
+                        (omnigent-workspace-test--end-frame
+                         (concat
+                          "{\"error\":{\"code\":\"failed_precondition\","
+                          "\"message\":\"replaced\"}}")))))
+                  (("SNAP-ID" . "added-blob")
+                   . ,(omnigent-workspace-test--blob-stream "add\n"))
+                  (("HEAD-ID" . "gone-blob")
+                   . ,(omnigent-workspace-test--blob-stream "bye\n"))))))
+      (omnigent-workspace--fetch-diff
+       "s" (lambda (_status result) (setq patch result))))
+    (should (= listings 2))
+    (should (string-match-p "^\\+new$" patch))))
