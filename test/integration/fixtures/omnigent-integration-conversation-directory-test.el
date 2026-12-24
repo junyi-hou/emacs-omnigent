@@ -215,8 +215,9 @@
                           (with-current-buffer "*Messages*"
                             (save-excursion
                               (goto-char (point-max))
-                              (search-backward "Fetch commit diff: "
-                                               nil
+                              (search-backward
+                               "Fetch commit diff 4b825dc..ddddddd: "
+                               nil
                                                t)))))))
                      (should
                       (equal
