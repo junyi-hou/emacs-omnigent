@@ -7522,6 +7522,52 @@ Browse one directory at a time on older hosts."
              session-id (directory-file-name path))
           (omnigent--workspace-open-file session-id path)))))))
 
+(defun omnigent--workspace-review-repository (id callback)
+  "Call CALLBACK with a nested worktree path or nil for session ID."
+  (let* ((row
+          (or (omnigent-sessions-row id)
+              (and (equal id omnigent-conversation-session-id)
+                   omnigent-conversation--workspace-context)))
+         (host (alist-get 'host_id row))
+         (root (alist-get 'workspace row))
+         (source (current-buffer))
+         (generation omnigent-transport--generation))
+    (if (not (and host (stringp root) (string-prefix-p "/" root)))
+        (funcall callback nil)
+      (omnigent-transport-request
+       "GET" (omnigent--create-worktrees-path host root)
+       (lambda (status body)
+         (when (and (buffer-live-p source)
+                    (= generation omnigent-transport--generation))
+           (let ((prefix (file-name-as-directory root))
+                 paths)
+             (when (omnigent-transport-success-p status)
+               (mapc
+                (lambda (entry)
+                  (when-let* ((path (alist-get 'path entry))
+                              ((string-prefix-p prefix path))
+                              (relative
+                               (substring path (length prefix)))
+                              ((omnigent-workspace--repository-p
+                                relative)))
+                    (push relative paths)))
+                (alist-get 'data body)))
+             (condition-case nil
+                 (let ((choice
+                        (when paths
+                          (completing-read
+                           "Repository: " (cons "." (nreverse paths))
+                           nil t nil nil "."))))
+                   (when (and (buffer-live-p source)
+                              (= generation
+                                 omnigent-transport--generation))
+                     (with-current-buffer source
+                       (funcall callback
+                                (unless (equal choice ".")
+                                  choice)))))
+               (quit
+                nil)))))))))
+
 (defun omnigent-workspace-diff ()
   "Show the workspace patch for the current session."
   (interactive)
@@ -7534,13 +7580,17 @@ List the commits beyond the default branch, then fetch the commit's
 patch from the host without a local checkout.
 With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive "P")
-  (omnigent-diff--workspace-commit
-   (omnigent-workspace--session-at-point) choose-base))
+  (let ((id (omnigent-workspace--session-at-point)))
+    (omnigent--workspace-review-repository
+     id
+     (lambda (repository)
+       (omnigent-diff--workspace-commit id choose-base repository)))))
 
 (defun omnigent-workspace-show-diff (id)
   "Fetch and display the workspace diff for session ID."
   (interactive (list (omnigent-workspace--session-at-point)))
-  (omnigent-diff--workspace id))
+  (omnigent--workspace-review-repository
+   id (lambda (repository) (omnigent-diff--workspace id repository))))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

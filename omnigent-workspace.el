@@ -508,40 +508,178 @@ CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure."
              (funcall callback status result)
            (funcall callback nil (error-message-string result))))))))
 
-(defun omnigent-workspace--fetch-diff (session-id callback)
-  "Fetch a unified workspace diff for SESSION-ID and call CALLBACK.
+(defun omnigent-workspace--repository-p (path)
+  "Return non-nil for a safe workspace-relative repository PATH."
+  (and (stringp path)
+       (not (file-name-absolute-p path))
+       (not (string-match-p "[[:cntrl:]]" path))
+       (not
+        (seq-intersection
+         (split-string path "/") '("" "." ".." ".git")
+         #'equal))))
+
+(defun omnigent-workspace--worktree-file
+    (id repository base file callback)
+  "Compare FILE in REPOSITORY with BASE for session ID and call CALLBACK."
+  (let* ((relative (alist-get 'path file))
+         (path (concat repository "/" relative))
+         (object (alist-get 'baseObject file)))
+    (omnigent-workspace--check-path relative)
+    (cl-labels
+     ((after
+       (before) "Read the working file and compare it with BEFORE."
+       (if (equal (alist-get 'status file) "CHANGE_STATUS_DELETED")
+           (finish before nil)
+         (omnigent-workspace-read-file
+          id path
+          (lambda (status bytes)
+            (if (omnigent-transport-success-p status)
+                (finish before (decode-coding-string bytes 'utf-8))
+              (funcall callback status bytes))))))
+      (finish
+       (before current) "Return the patch from BEFORE to CURRENT."
+       (condition-case err
+           (funcall callback
+                    200
+                    (omnigent-workspace--diff path before current))
+         (error
+          (funcall callback nil (error-message-string err))))))
+     (cond
+      ((or (eq (alist-get 'binary file) t)
+           (alist-get 'problem file)
+           (seq-some
+            (lambda (key)
+              (member
+               (alist-get key file)
+               '("GIT_ENTRY_KIND_SYMLINK"
+                 "GIT_ENTRY_KIND_SUBMODULE")))
+            '(workingKind baseKind)))
+       (funcall callback 200 (format "# Omitted file: %s\n" path)))
+      ((not object)
+       (after nil))
+      (t
+       (omnigent-transport--request
+        id "POST" (omnigent-workspace--rpc-path id "ReadBaseFile")
+        (lambda (status body)
+          (if (not (omnigent-transport-success-p status))
+              (funcall callback status body)
+            (condition-case err
+                (after
+                 (decode-coding-string
+                  (omnigent-workspace--read-stream body) 'utf-8))
+              (error
+               (funcall callback nil (error-message-string err))))))
+        (omnigent-workspace--frame
+         (encode-coding-string
+          (json-encode
+           `((repository . ,repository)
+             (path . ,relative)
+             (commit . ,base)
+             (object . ,object)))
+          'utf-8))
+        (omnigent-transport--merge-headers
+         (omnigent-transport--request-headers id)
+         '(("Content-Type" . "application/connect+json")
+           ("Connect-Protocol-Version" . "1")))))))))
+
+(defun omnigent-workspace--review-paths (body)
+  "Choose which repository's changed paths to review from BODY."
+  (let* ((paths (omnigent-workspace--paths body))
+         (entries (append (alist-get 'data body) nil))
+         (roots
+          (delete-dups
+           (seq-filter
+            #'omnigent-workspace--repository-p
+            (mapcar
+             (lambda (entry)
+               (alist-get 'repository_root entry))
+             entries)))))
+    (if (null roots)
+        paths
+      (let* ((choices
+              (if (seq-every-p
+                   (lambda (entry)
+                     (member
+                      (alist-get 'repository_root entry) roots))
+                   entries)
+                  roots
+                (cons "." roots)))
+             (choice
+              (completing-read "Repository: " choices
+                               nil
+                               t
+                               nil
+                               nil
+                               (car choices))))
+        (mapcar
+         (lambda (entry) (alist-get 'path entry))
+         (seq-filter
+          (lambda (entry)
+            (let ((root (alist-get 'repository_root entry)))
+              (if (equal choice ".")
+                  (not (member root roots))
+                (equal root choice))))
+          entries))))))
+
+(defun omnigent-workspace--fetch-diff
+    (session-id callback &optional repository)
+  "Fetch a unified diff for SESSION-ID in REPOSITORY and call CALLBACK.
 CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure.
 The result is a best-effort view, not an atomic snapshot."
-  (omnigent-workspace--changes
-   session-id
-   (lambda (status body)
-     (if (not (omnigent-transport-success-p status))
-         (funcall callback status body)
-       (let ((paths
+  (let ((generation omnigent-transport--generation)
+        patches)
+    (cl-labels
+     ((next
+       (files base)
+       "Append patches for FILES against BASE in listing order."
+       (when (= generation omnigent-transport--generation)
+         (if (null files)
+             (funcall callback
+                      200
+                      (apply #'concat (nreverse patches)))
+           (let ((done
+                  (lambda (status result)
+                    (if (not (omnigent-transport-success-p status))
+                        (funcall callback status result)
+                      (push result patches)
+                      (next (cdr files) base)))))
+             (if repository
+                 (omnigent-workspace--worktree-file
+                  session-id repository base (car files) done)
+               (omnigent-workspace--file-diff
+                session-id (car files) done)))))))
+     (if repository
+         (omnigent-transport--request
+          session-id "POST"
+          (omnigent-workspace--rpc-path
+           session-id "ListWorkingCopyChanges")
+          (lambda (status body)
+            (if (not (omnigent-transport-success-p status))
+                (funcall callback status body)
+              (let* ((base (alist-get 'base body))
+                     (problem
+                      (omnigent-workspace--unavailable-message base)))
+                (if problem
+                    (funcall callback nil problem)
+                  (next
+                   (append (alist-get 'files body) nil)
+                   (alist-get 'base base))))))
+          `((repository . ,repository)
+            (comparison . ((kind . "COMPARISON_KIND_LAST_COMMIT")))))
+       (omnigent-workspace--changes
+        session-id
+        (lambda (status body)
+          (when (= generation omnigent-transport--generation)
+            (if (not (omnigent-transport-success-p status))
+                (funcall callback status body)
               (condition-case err
-                  (omnigent-workspace--paths body)
+                  (next (omnigent-workspace--review-paths body) nil)
+                (quit
+                 nil)
                 (error
-                 err)))
-             (patches nil))
-         (if (and (consp paths) (eq (car paths) 'error))
-             (funcall callback nil (error-message-string paths))
-           (cl-labels
-            ((next
-              ()
-              (if (null paths)
-                  (funcall callback
-                           status
-                           (apply #'concat (nreverse patches)))
-                (let ((path (pop paths)))
-                  (omnigent-workspace--file-diff
-                   session-id path
-                   (lambda (file-status result)
-                     (if (not
-                          (omnigent-transport-success-p file-status))
-                         (funcall callback file-status result)
-                       (push result patches)
-                       (next))))))))
-            (next))))))))
+                 (funcall callback
+                          nil
+                          (error-message-string err))))))))))))
 
 (defconst omnigent-workspace--empty-trees
   '("4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -587,8 +725,9 @@ Signal an error for a malformed stream or an error in its end frame."
     (format "Comparison unavailable: %s"
             (or (alist-get 'problem unavailable) "unknown problem"))))
 
-(defun omnigent-workspace-branch-commits (session-id callback)
-  "List SESSION-ID's branch commits beyond the default branch.
+(defun omnigent-workspace-branch-commits
+    (session-id callback &optional repository)
+  "List SESSION-ID's commits beyond the default branch in REPOSITORY.
 Call CALLBACK with (STATUS COMMITS) on success or (STATUS ERROR) on
 failure.  COMMITS is a list of alists, newest first."
   (omnigent-transport--request
@@ -614,10 +753,13 @@ failure.  COMMITS is a list of alists, newest first."
            (funcall callback
                     nil
                     "Invalid ListBranchCommits response"))))))
-   (make-hash-table :test 'equal)))
+   (if repository
+       `((repository . ,repository))
+     (make-hash-table :test 'equal))))
 
-(defun omnigent-workspace-commit-base (session-id commit callback)
-  "Resolve the parent of COMMIT in SESSION-ID for a single-commit diff.
+(defun omnigent-workspace-commit-base
+    (session-id commit callback &optional repository)
+  "Resolve the parent of COMMIT in SESSION-ID and REPOSITORY.
 COMMIT is an alist from `omnigent-workspace-branch-commits'.  Call
 CALLBACK with (STATUS BASE) on success or (STATUS ERROR) on failure.
 A root commit uses the empty tree as its base."
@@ -649,14 +791,17 @@ A root commit uses the empty tree as its base."
              (funcall callback
                       nil
                       "Invalid ResolveWorkingCopyBase response")))))
-       `((comparison
+       `(,@
+         (when repository
+           `((repository . ,repository)))
+         (comparison
           (kind . "COMPARISON_KIND_REVISIONS")
           (baseRevision . ,(concat object "^"))
           (headRevision . ,object)))))))
 
 (defun omnigent-workspace-comparison-patch
-    (session-id base head callback)
-  "Fetch the patch from BASE to HEAD in SESSION-ID, following all pages.
+    (session-id base head callback &optional repository)
+  "Fetch all pages from BASE to HEAD in SESSION-ID and REPOSITORY.
 BASE and HEAD are full commit names.  Call CALLBACK with (STATUS PATCH)
 on success or (STATUS ERROR) on failure.  Files too large for the
 server are listed in a trailing comment line."
@@ -715,8 +860,10 @@ server are listed in a trailing comment line."
       (omnigent-workspace--frame
        (encode-coding-string
         (json-encode
-         `((base . ,base)
-           (head . ,head) ,@
+         `(,@
+           (when repository
+             `((repository . ,repository)))
+           (base . ,base) (head . ,head) ,@
            (when cursor
              `((startAfter . ,cursor)))))
         'utf-8))

@@ -1157,3 +1157,32 @@
      (lambda (_auto)
        (should corfu-quit-no-match)
        (should (eq corfu-on-exact-match 'quit))))))
+
+(ert-deftest omnigent-workspace-review-worktrees ()
+  "Offer only nested worktrees and cancel without requesting a diff."
+  (let (rows
+        answer
+        result)
+    (cl-letf (((symbol-function 'omnigent-sessions-row)
+               (lambda (_id)
+                 '((host_id . "host") (workspace . "/project"))))
+              ((symbol-function 'omnigent-transport-request)
+               (lambda (_method _url callback)
+                 (funcall callback 200 `((data . ,rows)))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (equal choices '("." "trees/topic")))
+                 (or answer (signal 'quit nil)))))
+      (let ((done (lambda (repo) (push repo result))))
+        (setq rows
+              [((path . "/project"))
+               ((path . "/project-other"))
+               ((path . "/project/../outside"))])
+        (omnigent--workspace-review-repository "s" done)
+        (should (equal result '(nil)))
+        (setq rows (vconcat rows [((path . "/project/trees/topic"))]))
+        (omnigent--workspace-review-repository "s" done)
+        (should (equal result '(nil)))
+        (setq answer "trees/topic")
+        (omnigent--workspace-review-repository "s" done)
+        (should (equal result '("trees/topic" nil)))))))

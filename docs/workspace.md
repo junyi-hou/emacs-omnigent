@@ -135,3 +135,17 @@ In the session row menu, use `D` for one commit. Use `C-u D` to select
 the head commit and then a base from the same list. Press `RET` at the
 base prompt to use the parent. The comparison shows the changes from
 the selected base to the head.
+
+## Nested repositories
+
+When the host lists worktrees inside the session workspace, `d`, `D` and
+`C-u D` ask which repository to review. Choose `.` for the workspace
+root. If the host cannot list worktrees, review the workspace as usual.
+
+For a linked worktree, `d` uses `ListWorkingCopyChanges` and compares
+each base blob with the working file. Paths include the worktree folder.
+Commit review sends the same folder to each host request.
+
+When the runner reports changes from independent repositories, `d`
+can filter those changes by repository. The host restricts commit
+comparisons to the workspace repository and its linked worktrees.
