@@ -7068,7 +7068,10 @@ Call ON-SEND, if non-nil, when the fork is ready to submit the question."
          (concat
           warning
           (format
-           "Permanently delete session %s and all its child sessions? "
+           (concat
+            "Permanently delete session %s, all child sessions, "
+            "and their managed worktrees and local Git branches? "
+            "You may lose uncommitted changes and unmerged commits. ")
            title)))
       (omnigent-sessions-delete
        id

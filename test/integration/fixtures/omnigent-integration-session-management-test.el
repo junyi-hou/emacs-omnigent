@@ -82,7 +82,7 @@
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, organize, archive, decline and accept restoration, then delete sessions and projects."
+  "Create, organize, archive, decline and accept restoration, delete projects, then decline and confirm session and worktree deletion."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -374,7 +374,22 @@
                       (omnigent-integration--session-row id)))))
                  (omnigent-integration-answering
                   '((:menu . "Delete")
-                    ("Permanently delete session .*\\? \\'" . t))
+                    ("Permanently delete session .*worktrees and local Git branches.*unmerged commits"
+                     .
+                     nil))
+                  (omnigent-integration-press "x"))
+                 (ert-info
+                  ("Declining deletion keeps the session in the list and on the server")
+                  (should (omnigent-integration--session-row id))
+                  (should
+                   (= 200
+                      (omnigent-integration--management-get-status
+                       path))))
+                 (omnigent-integration-answering
+                  '((:menu . "Delete")
+                    ("Permanently delete session .*worktrees and local Git branches.*unmerged commits"
+                     .
+                     t))
                   (omnigent-integration-press "x"))
                  (ert-info
                   ("The deleted session disappears from the list")
@@ -435,7 +450,9 @@
                        (omnigent-integration--open-session-row
                         created)
                      (omnigent-integration-answering
-                      '(("Permanently delete session .*\\? \\'" . t))
+                      '(("Permanently delete session .*worktrees and local Git branches.*unmerged commits"
+                         .
+                         t))
                       (omnigent-integration-press "C-c C-d")))
                    (ert-info
                     ("Permanent deletion removes the file session from the list and server")

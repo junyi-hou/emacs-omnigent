@@ -26,7 +26,7 @@ the WebSocket subscription has its own transport contract.
 | Create session | `POST /v1/sessions` with an agent and draft settings | `omnigent-transport-request` |
 | Interrupt | `POST /v1/sessions/{id}/events`, type `interrupt` | `omnigent-transport-post-session-event` |
 | Toggle archive | `GET /v1/sessions/{id}`, then `PATCH` with the opposite `archived` boolean | `omnigent-sessions-toggle-archive` |
-| Delete | `DELETE /v1/sessions/{id}` | `omnigent-transport-delete-session` |
+| Delete | `DELETE /v1/sessions/{id}?delete_branch=true` | `omnigent-transport-delete-session` |
 | List updates | `WS /v1/sessions/updates` | `omnigent-transport-start-session-updates`, `omnigent-transport-set-session-updates-watch`, `omnigent-transport-stop-session-updates` |
 
 Use the session row's `project_id` to identify its project. Send an empty
@@ -51,7 +51,11 @@ keeps the Git branch. Worktree removal can discard uncommitted changes.
 Use Interrupt to cancel the current turn.
 
 Delete permanently removes the selected session and all its descendants.
-Request confirmation with `y-or-n-p` before deleting the subtree.
+Before deleting the subtree, ask for confirmation with `y-or-n-p`. Warn
+that the server removes managed worktrees and their local Git branches.
+This can discard uncommitted changes and unmerged commits. Git cleanup
+can fail even if the session deletion succeeds. Rewind omits
+`delete_branch` to keep the worktree for the replacement session.
 Do not use deletion as a close operation.
 
 Both commands fetch all pages of the subtree before making changes. They
