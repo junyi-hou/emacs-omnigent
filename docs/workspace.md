@@ -150,6 +150,15 @@ the head commit and then a base from the same list. Press `RET` at the
 base prompt to use the parent. The comparison shows the changes from
 the selected base to the head.
 
+When the host serves working-copy snapshots, the picker asks
+`ListBranchCommits` for `includeWorkingCopy`. A finished snapshot with
+uncommitted changes appears first as "Uncommitted changes". With `D`, it
+shows the snapshot's changes since HEAD. With `C-u D`, choose a commit
+to compare with the snapshot, or the parent for HEAD. The client lists
+these changes with `ListWorkingCopyChanges`, using an empty head
+revision and `fromSnapshot`, and reads each file as the workspace diff
+does. While a capture is pending, the picker leaves the row out.
+
 ## Nested repositories
 
 When the host lists worktrees inside the session workspace, `d`, `D` and

@@ -183,8 +183,7 @@
                  (let (comparison)
                    (cl-letf (((symbol-function
                                'omnigent-workspace-branch-commits)
-                              (lambda (_id
-                                       callback &optional _repository)
+                              (lambda (_id callback &rest _)
                                 (funcall callback
                                          200
                                          `(((object
