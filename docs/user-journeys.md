@@ -19,7 +19,7 @@ and how to update this list.
 | Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the muted spinner and fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
-| Answer approvals and forms, leaving optional choices unanswered, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
+| Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
 | Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
 | Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
 | Fork a session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-fork-from-response`) |

@@ -345,11 +345,20 @@ block quote when the request includes them. Use the request message as
 the prompt for questions and for approvals without a reason or
 command. Show `Approve` and `Decline` for approvals and `Submit` and
 `Decline` for questions. Treat an internal `/approve/...` URL as an
-approval page. Show an external URL as a browser link without
-in-buffer response actions.
+approval page. When a Claude MCP request (`policy_name`
+`claude_native_mcp_elicitation` or `claude_sdk_mcp_elicitation`) has an
+`http` or `https` URL, show the link under a `Link request` heading with
+`Allow link`, `Decline` and `Cancel` actions. Each action sends its action
+with no `content`. Explain that allowing gives consent to open the link and
+that authorization finishes on the external page. Open the link with
+`browse-url` on the user's machine. Show any other external URL as a browser
+link without in-buffer response actions.
 
 Use normal Emacs widget navigation, including `TAB` between fields and actions.
-Show editable form fields, including boolean and selectable options. Show an
+Show editable form fields, including boolean and selectable options. Label
+choices with titles from `oneOf` or `anyOf` constants, or with `enumNames`.
+Show an `array` field of choices as a checklist. Treat an empty string,
+`false` and `0` as answers. Show an
 editable field for an `isOther` option. Mask secret input: keep its clear value
 in request state, not buffer text, undo history, or the transcript. Indicate all
 invalid fields and their errors, and move point to the first invalid field.

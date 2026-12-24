@@ -586,6 +586,120 @@
        (omnigent-conversation-elicitation-submit "other" 'accept nil)
        :type 'user-error))))
 
+(ert-deftest omnigent-conversation-elicitation-titled-and-multi-choices
+    ()
+  "Label titled choices and validate multiple selections and empty values."
+  (with-temp-buffer
+    (setq
+     omnigent-conversation-session-id "session"
+     omnigent-conversation--elicitations (make-hash-table :test 'equal)
+     omnigent-conversation--elicitation-drafts (make-hash-table :test 'equal)
+     omnigent-conversation--elicitation-submitting (make-hash-table :test 'equal))
+    (should
+     (equal
+      (omnigent-conversation--schema-choices
+       '((oneOf . [((const . "prod") (title . "Production"))
+                   ((const . "") (title . "None"))])))
+      '(("prod" . "Production") ("" . "None"))))
+    (should
+     (equal
+      (omnigent-conversation--schema-choices
+       '((enum . ["a" "b"]) (enumNames . ["Alpha"])))
+      '(("a" . "Alpha") ("b" . "b"))))
+    (omnigent-conversation--elicitation-put
+     '((elicitation_id . "id")
+       (params
+        .
+        ((requestedSchema
+          .
+          ((type . "object")
+           (required . ["env" "regions"])
+           (properties
+            .
+            ((env
+              .
+              ((type . "string")
+               (oneOf
+                . [((const . "prod") (title . "Production"))
+                   ((const . "") (title . "None"))])))
+             (regions
+              .
+              ((type . "array")
+               (minItems . 1)
+               (maxItems . 2)
+               (items
+                .
+                ((anyOf
+                  . [((const . "us") (title . "US"))
+                     ((const . "eu") (title . "EU"))
+                     ((const . "ap") (title . "Asia"))])))
+               (default . ["us"])))
+             (count . ((type . "integer"))))))))))))
+    (let ((draft (omnigent-conversation-elicitation-draft "id"))
+          payload)
+      (should (equal (gethash "regions" draft) ["us"]))
+      (puthash "env" "staging" draft)
+      (puthash "regions" ["us" "eu" "ap"] draft)
+      (omnigent-conversation-elicitation-set-draft "id" draft)
+      (let ((errors (omnigent-conversation-elicitation-validate "id")))
+        (should (assoc "env" errors))
+        (should (assoc "regions" errors)))
+      (puthash "regions" ["us" "mars"] draft)
+      (omnigent-conversation-elicitation-set-draft "id" draft)
+      (should
+       (assoc "regions" (omnigent-conversation-elicitation-validate "id")))
+      ;; An explicit empty choice and zero are answers, not omissions.
+      (puthash "env" "" draft)
+      (puthash "regions" ["eu"] draft)
+      (puthash "count" 0 draft)
+      (omnigent-conversation-elicitation-set-draft "id" draft)
+      (should-not (omnigent-conversation-elicitation-validate "id"))
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (_session-id _method _path _callback data)
+                   (setq payload data))))
+        (omnigent-conversation-elicitation-submit "id" 'accept nil))
+      (let ((content
+             (gethash
+              "content"
+              (json-parse-string (json-encode payload)
+                                 :object-type 'hash-table))))
+        (should (equal (gethash "env" content) ""))
+        (should (equal (gethash "regions" content) ["eu"]))
+        (should (equal (gethash "count" content) 0))))))
+
+(ert-deftest omnigent-conversation-elicitation-mcp-url-consent ()
+  "Send Claude MCP link consent without content; keep other URLs link-only."
+  (with-temp-buffer
+    (setq
+     omnigent-conversation-session-id "session"
+     omnigent-conversation--elicitations (make-hash-table :test 'equal)
+     omnigent-conversation--elicitation-drafts (make-hash-table :test 'equal)
+     omnigent-conversation--elicitation-submitting (make-hash-table :test 'equal))
+    (should-not
+     (omnigent-conversation-mcp-url-consent-p
+      '((policy_name . "claude_native_mcp_elicitation")
+        (url . "file:///etc/passwd"))))
+    (omnigent-conversation--elicitation-put
+     '((elicitation_id . "link")
+       (params
+        .
+        ((mode . "url")
+         (policy_name . "claude_sdk_mcp_elicitation")
+         (url . "https://example.test/authorize")))))
+    (let (payload)
+      (cl-letf (((symbol-function 'omnigent-transport--request)
+                 (lambda (_session-id _method _path _callback data)
+                   (setq payload data))))
+        (omnigent-conversation-elicitation-submit "link" 'accept nil))
+      (should (equal payload '(("action" . "accept")))))
+    (omnigent-conversation--elicitation-put
+     '((elicitation_id . "other")
+       (params
+        . ((mode . "url") (url . "https://example.test/authorize")))))
+    (should-error
+     (omnigent-conversation-elicitation-submit "other" 'accept nil)
+     :type 'user-error)))
+
 (ert-deftest omnigent-conversation-send-preserves-edits-while-pending
     ()
   "Only clear the submitted prefix; reject concurrent and empty sends."

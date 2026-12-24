@@ -1229,11 +1229,59 @@ unanswered.  The frontend must use the setter to change this table."
   (remhash id omnigent-conversation--elicitations)
   (remhash id omnigent-conversation--elicitation-drafts))
 
+(defun omnigent-conversation--schema-choices (spec)
+  "Return SPEC's choices as (VALUE . LABEL) pairs, or nil when it has none.
+Titled `oneOf' or `anyOf' constants take precedence over `enum', whose
+labels come from `enumNames' when present."
+  (let ((titled (or (alist-get 'oneOf spec) (alist-get 'anyOf spec)))
+        (enum (alist-get 'enum spec))
+        (names (alist-get 'enumNames spec)))
+    (cond
+     ((vectorp titled)
+      (mapcar
+       (lambda (choice)
+         (let ((value (alist-get 'const choice)))
+           (cons value
+                 (format "%s" (or (alist-get 'title choice) value)))))
+       (append titled nil)))
+     ((vectorp enum)
+      (let ((index -1))
+        (mapcar
+         (lambda (value)
+           (setq index (1+ index))
+           (cons (if (null value)
+                     :null value)
+                 (format "%s"
+                         (or (and (vectorp names)
+                                  (< index (length names))
+                                  (aref names index))
+                             value
+                             "null"))))
+         (append enum nil)))))))
+
+(defun omnigent-conversation--titled-choices-valid-p (choices)
+  "Return non-nil when CHOICES is a vector of objects with a `const'."
+  (and (vectorp choices)
+       (cl-every
+        (lambda (choice)
+          (and (listp choice) (assq 'const choice)))
+        choices)))
+
+(defun omnigent-conversation-mcp-url-consent-p (params)
+  "Return non-nil when PARAMS ask for consent to open a Claude MCP URL.
+Such a request is answered with a plain accept, decline or cancel."
+  (and (member
+        (alist-get 'policy_name params)
+        '("claude_native_mcp_elicitation" "claude_sdk_mcp_elicitation"))
+       (stringp (alist-get 'url params))
+       (string-match-p "\\`https?://" (alist-get 'url params))))
+
 (defun omnigent-conversation--validate-schema (id)
   "Return validation errors for ID's draft as (FIELD . MESSAGE) pairs.
 A nil FIELD identifies an unsupported or invalid schema.  Supported field
-types are string, integer, number, boolean and null.  Supported constraints
-are required, enum, minimum, maximum, minLength and maxLength."
+types are string, integer, number, boolean, null and array of choices.
+Supported constraints are required, enum, titled oneOf and anyOf choices,
+minimum, maximum, minLength, maxLength, minItems and maxItems."
   (let* ((request
           (or (gethash id omnigent-conversation--elicitations)
               (error "Unknown elicitation: %s" id)))
@@ -1291,6 +1339,11 @@ are required, enum, minimum, maximum, minLength and maxLength."
               default
               enum
               enumNames
+              oneOf
+              anyOf
+              items
+              minItems
+              maxItems
               minimum
               maximum
               minLength
@@ -1302,16 +1355,35 @@ are required, enum, minimum, maximum, minLength and maxLength."
                       (not
                        (equal (alist-get 'format spec) "password")))
              (problem name "Unsupported string format"))
-           (dolist (key '(minimum maximum minLength maxLength))
+           (dolist (key
+                    '(minimum maximum minLength maxLength minItems maxItems))
              (when (and (assq key spec)
                         (not
-                         (if (memq key '(minLength maxLength))
+                         (if (memq key '(minLength maxLength minItems maxItems))
                              (and (integerp (alist-get key spec))
                                   (>= (alist-get key spec) 0))
                            (numberp (alist-get key spec)))))
                (problem name (format "Invalid %s constraint" key))))
            (when (and (assq 'enum spec) (not (vectorp enum)))
              (problem name "Invalid enum constraint"))
+           (dolist (key '(oneOf anyOf))
+             (when (and (assq key spec)
+                        (not
+                         (omnigent-conversation--titled-choices-valid-p
+                          (alist-get key spec))))
+               (problem name (format "Invalid %s constraint" key))))
+           (when (member "array" types)
+             (let ((items (alist-get 'items spec)))
+               (if (not (and (listp items)
+                             (omnigent-conversation--schema-choices items)))
+                   (problem name "Unsupported array items")
+                 (unsupported items '(type enum enumNames anyOf oneOf) name)
+                 (dolist (key '(oneOf anyOf))
+                   (when (and (assq key items)
+                              (not
+                               (omnigent-conversation--titled-choices-valid-p
+                                (alist-get key items))))
+                     (problem name (format "Invalid items %s" key)))))))
            (unless (and type
                         (cl-every
                          (lambda (x)
@@ -1321,7 +1393,8 @@ are required, enum, minimum, maximum, minLength and maxLength."
                               "integer"
                               "number"
                               "boolean"
-                              "null")))
+                              "null"
+                              "array")))
                          types))
              (problem name "Unsupported field type"))
            (unless (eq value missing)
@@ -1332,9 +1405,33 @@ are required, enum, minimum, maximum, minLength and maxLength."
                           ("string" (stringp value))
                           ("integer" (integerp value))
                           ("number" (numberp value))
-                          ("boolean" (memq value '(t :json-false)))))
+                          ("boolean" (memq value '(t :json-false)))
+                          ("array" (vectorp value))))
                       types)
                (problem name "Invalid type"))
+             (when (vectorp value)
+               (let ((allowed
+                      (mapcar #'car
+                              (omnigent-conversation--schema-choices
+                               (alist-get 'items spec)))))
+                 (unless (cl-every (lambda (item) (member item allowed))
+                                   value)
+                   (problem name "Not an allowed value")))
+               (when (and (integerp (alist-get 'minItems spec))
+                          (< (length value) (alist-get 'minItems spec)))
+                 (problem name "Too few selections"))
+               (when (and (integerp (alist-get 'maxItems spec))
+                          (> (length value) (alist-get 'maxItems spec)))
+                 (problem name "Too many selections")))
+             (when (and (not (vectorp value))
+                        (or (assq 'oneOf spec) (assq 'anyOf spec))
+                        (not
+                         (member
+                          value
+                          (mapcar
+                           #'car
+                           (omnigent-conversation--schema-choices spec)))))
+               (problem name "Not an allowed value"))
              (when (and enum
                         (not
                          (cl-some
@@ -1368,7 +1465,8 @@ are required, enum, minimum, maximum, minLength and maxLength."
   "Submit ID with ACTION and call CALLBACK with STATUS and BODY.
 ACTION is `accept', `decline', or `cancel'.  Accept validates the draft;
 validation errors signal `user-error'.  External URL requests cannot be
-submitted here.  CHOICE names an additional approval option offered by the server."
+submitted here, except Claude MCP link consent requests, which send ACTION
+without content.  CHOICE names an additional approval option offered by the server."
   (when (omnigent-conversation--write-blocked-p)
     (user-error "This session is unavailable for writes"))
   (let* ((request
@@ -1383,7 +1481,9 @@ submitted here.  CHOICE names an additional approval option offered by the serve
          (payload `(("action" . ,(symbol-name action)))))
     (unless (memq action '(accept decline cancel))
       (error "Invalid action"))
-    (when (and url (not (string-prefix-p "/approve/" url)))
+    (when (and url
+               (not (string-prefix-p "/approve/" url))
+               (not (omnigent-conversation-mcp-url-consent-p params)))
       (user-error
        "External URL requests must be answered in the browser"))
     (when (gethash id omnigent-conversation--elicitation-submitting)
@@ -1396,7 +1496,9 @@ submitted here.  CHOICE names an additional approval option offered by the serve
         (unless (and fields (eq action 'accept))
           (user-error "Invalid approval choice"))
         (setq payload (append (cdr fields) payload))))
-    (when (and (eq action 'accept) (not choice))
+    (when (and (eq action 'accept)
+               (not choice)
+               (not (omnigent-conversation-mcp-url-consent-p params)))
       (let ((errors (omnigent-conversation-elicitation-validate id)))
         (when errors
           (user-error "Invalid elicitation draft: %S" errors)))
@@ -4402,6 +4504,7 @@ the block lines up with tool groups."
       (setq value (vconcat value)))
     (if (or (eq value :unanswered)
             (and (equal value "")
+                 (eq (widget-type widget) 'editable-field)
                  (not (widget-get widget :required))))
         (remhash key draft)
       (puthash key value draft))
@@ -4494,17 +4597,20 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                   (append type nil)
                 (list type)))
              (kind (car (remove "null" types)))
-             (enum (alist-get 'enum spec))
+             (multi (equal kind "array"))
+             (options
+              (omnigent-conversation--schema-choices
+               (if multi
+                   (alist-get 'items spec)
+                 spec)))
+             (enum options)
              (choices
               (cond
-               (enum
+               (options
                 (mapcar
                  (lambda (option)
-                   `(const
-                     :tag ,(format "%s" (or option "null"))
-                     ,(if (null option)
-                          :null option)))
-                 (append enum nil)))
+                   `(const :tag ,(cdr option) ,(car option)))
+                 options))
                ((equal kind "boolean")
                 '((const :tag "Yes" t)
                   (const :tag "No" :json-false))))))
@@ -4514,14 +4620,19 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                  choices '((const :tag "null" :null))
                  (unless choices
                    `((editable-field :tag "Value" ""))))))
-        (when choices
+        (when (and choices (not multi))
           (push '(const :tag "Unanswered" :unanswered) choices))
         (omnigent-conversation--field
          id
          key
          (or (alist-get 'title spec) key)
-         kind
-         (gethash key draft :unanswered)
+         (if multi
+             "multi"
+           kind)
+         (gethash key draft
+                  (if multi
+                      []
+                    :unanswered))
          choices
          (member key required)
          (or (eq (alist-get 'secret spec) t)
@@ -4610,6 +4721,8 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
          (params (alist-get 'params request))
          (url (alist-get 'url params))
          (external (and url (not (string-prefix-p "/approve/" url))))
+         (consent
+          (and external (omnigent-conversation-mcp-url-consent-p params)))
          (questions (omnigent-conversation-elicitation-questions id))
          (approval
           (and (not external)
@@ -4630,9 +4743,13 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
          (pending (omnigent-conversation-elicitation-submitting-p id))
          (start (point)))
     (insert
-     (if approval
-         "# Approval required\n\n"
-       "# Question\n\n"))
+     (cond
+      (approval
+       "# Approval required\n\n")
+      (consent
+       "# Link request\n\n")
+      (t
+       "# Question\n\n")))
     (when (and target
                (not (equal target omnigent-conversation-session-id)))
       (insert "Subagent: " target "\n\n"))
@@ -4653,9 +4770,17 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
     (when (stringp plan)
       (insert plan "\n\n"))
     (omnigent-conversation--markdown-apply start (point) t)
-    (if external
+    (when consent
+      (insert
+       "Allowing the link gives consent to open it.  "
+       "Complete authorization on the external page.\n\n"))
+    (if (and external (not consent))
         (push (widget-create 'url-link :value url url)
               omnigent-conversation--widgets)
+      (when consent
+        (push (widget-create 'url-link :value url url)
+              omnigent-conversation--widgets)
+        (insert "\n\n"))
       (let ((fields-start (point)))
         (if questions
             (omnigent-conversation--question-fields id)
@@ -4674,14 +4799,20 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                 (list
                  (list
                   'accept
-                  (if approval
-                      "Approve"
-                    "Submit")))
+                  (cond
+                   (approval
+                    "Approve")
+                   (consent
+                    "Allow link")
+                   (t
+                    "Submit"))))
                 (mapcar
                  (lambda (choice)
                    (list 'accept (car choice) t))
                  choices)
-                '((decline "Decline"))))
+                '((decline "Decline"))
+                (when consent
+                  '((cancel "Cancel")))))
         (let* ((label (nth 1 entry))
                (widget
                 (widget-create
