@@ -1049,7 +1049,10 @@ Show each commit's message body as a completion annotation."
                         (cond
                          ((not (current-p)))
                          ((not (omnigent-transport-success-p status))
-                          (fail "Resolve commit parent" status base))
+                          (fail
+                           (format "Resolve parent of %.7s" head)
+                           status
+                           base))
                          (t
                           (omnigent-workspace-comparison-patch
                            id base head
@@ -1061,7 +1064,9 @@ Show each commit's message body as a completion annotation."
                                    (omnigent--diff-result
                                     id target status patch)
                                  (fail
-                                  "Fetch commit diff"
+                                  (format "Fetch commit diff %.7s..%.7s"
+                                          base
+                                          head)
                                   status
                                   patch))))))))))
                 (if selected
