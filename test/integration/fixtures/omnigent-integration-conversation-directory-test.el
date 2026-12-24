@@ -182,7 +182,8 @@
                  ;; Simulate a stale branch listing. The server handles the patch request.
                  (cl-letf (((symbol-function
                              'omnigent-workspace-branch-commits)
-                            (lambda (_id callback)
+                            (lambda (_id
+                                     callback &optional _repository)
                               (funcall callback
                                        200
                                        `(((object
@@ -193,17 +194,17 @@
                    (omnigent-integration-answering
                     '(("^Workspace commit: " . "ddddddd Missing"))
                     (omnigent-integration-run-command
-                     #'omnigent-workspace-commit-diff)))
-                 (ert-info
-                  ("The failure identifies both revisions")
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (with-current-buffer "*Messages*"
-                       (save-excursion
-                         (goto-char (point-max))
-                         (search-backward
-                          "Fetch commit diff 4b825dc..ddddddd: "
-                          nil t)))))))))
+                     #'omnigent-workspace-commit-diff)
+                    (ert-info
+                     ("The failure identifies both revisions")
+                     (omnigent-integration--wait
+                      (lambda ()
+                        (with-current-buffer "*Messages*"
+                          (save-excursion
+                            (goto-char (point-max))
+                            (search-backward
+                             "Fetch commit diff 4b825dc..ddddddd: "
+                             nil t)))))))))))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-conversation-directory-test.el ends here
