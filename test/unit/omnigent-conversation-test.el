@@ -2323,6 +2323,39 @@ Images are lists of the bytes and the maximum width."
         (get-text-property (point) 'keymap)
         omnigent-conversation--markdown-link-map)))))
 
+(ert-deftest omnigent-conversation-delayed-workspace-image ()
+  "Render a downloaded image when redisplay starts before the link."
+  (with-temp-buffer
+    (insert "Here is the chart:\n\n")
+    (let ((link (point))
+          (omnigent-conversation-session-id "session")
+          (omnigent-conversation--workspace-context
+           '((workspace . "/workspace")))
+          callback)
+      (insert "![Build chart](chart.png)")
+      (put-text-property
+       (point-min)
+       (point-max)
+       'omnigent-conversation-markdown
+       "reply")
+      (let ((omnigent-conversation--prompt-start (point-max)))
+        (cl-letf (((symbol-function 'omnigent-workspace-read-file)
+                   (lambda (_id _path done) (setq callback done)))
+                  ((symbol-function
+                    'omnigent-conversation--image-create)
+                   (lambda (bytes _pixels) (list 'image bytes))))
+          (omnigent-conversation--markdown-fontify
+           (point-min) (point-max))
+          ;; A redraw can replace the link before the download finishes.
+          (omnigent-conversation--markdown-apply
+           (point-min) (point-max) t)
+          (funcall callback 200 "png")
+          (omnigent-conversation--markdown-fontify
+           (point-min) (point-max))
+          (should
+           (equal
+            (get-text-property link 'display) '(image "png"))))))))
+
 (ert-deftest omnigent-conversation-table-width-keeps-point ()
   "Measure windows that show the buffer without moving point to them."
   (save-window-excursion
