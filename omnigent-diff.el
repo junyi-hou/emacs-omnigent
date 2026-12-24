@@ -957,8 +957,9 @@ Call FALLBACK if the request fails."
                     (omnigent-transport-error-message
                      "Fetch workspace diff" status result))))))))
 
-(defun omnigent-diff--read-workspace-commit (commits)
+(defun omnigent-diff--read-workspace-commit (commits &optional base)
   "Read a commit from COMMITS and return its alist, or nil on quit.
+When BASE is non-nil, offer the parent as the default comparison base.
 Show each commit's message body as a completion annotation."
   (let* ((choices
           (mapcar
@@ -980,21 +981,28 @@ Show each commit's message body as a completion annotation."
                (propertize (concat
                             "  " (car (split-string body "\n")))
                            'face 'completions-annotations))))))
+    (when base
+      (push '("Parent" (parent . t)) choices))
     (if choices
         (condition-case nil
             (cdr
              (assoc
-              (completing-read "Workspace commit: " choices
-                               nil
-                               t)
+              (if base
+                  (completing-read "Compare against: " choices
+                                   nil
+                                   t
+                                   nil
+                                   nil
+                                   "Parent")
+                (completing-read "Workspace commit: " choices nil t))
               choices))
           (quit
            nil))
       (message "No branch commits in this workspace")
       nil)))
 
-(defun omnigent-diff--workspace-commit (id)
-  "Select a branch commit in session ID's workspace and show its diff."
+(defun omnigent-diff--workspace-commit (id &optional choose-base)
+  "Show a commit in session ID, prompting for a base when CHOOSE-BASE."
   (let ((generation omnigent-transport--generation)
         (progress "Fetching workspace commits..."))
     (cl-labels
@@ -1020,35 +1028,46 @@ Show each commit's message body as a completion annotation."
             (when-let* ((commit
                          (omnigent-diff--read-workspace-commit
                           commits))
-                        (head (alist-get 'object commit)))
+                        (head (alist-get 'object commit))
+                        (choice
+                         (if choose-base
+                             (omnigent-diff--read-workspace-commit
+                              commits
+                              t)
+                           '((parent . t))))
+                        ((current-p)))
               (message "Fetching commit diff...")
-              (omnigent-workspace-commit-base
-               id commit
-               (lambda (status base)
-                 (cond
-                  ((not (current-p)))
-                  ((not (omnigent-transport-success-p status))
-                   (fail
-                    (format "Resolve parent of %.7s" head)
-                    status
-                    base))
-                  (t
-                   (omnigent-workspace-comparison-patch
-                    id base head
-                    (lambda (status patch)
-                      (when (current-p)
-                        (message nil)
-                        (if (omnigent-transport-success-p status)
-                            (omnigent--diff-result
-                             id
-                             (concat
-                              "commit/" (substring head 0 7))
-                             status patch)
-                          (fail
-                           (format "Fetch commit diff %.7s..%.7s"
-                                   base
-                                   head)
-                           status patch)))))))))))))))))
+              (let* ((selected (alist-get 'object choice))
+                     (target
+                      (concat
+                       "commit/"
+                       (when selected
+                         (concat (substring selected 0 7) ".."))
+                       (substring head 0 7)))
+                     (show
+                      (lambda (status base)
+                        (cond
+                         ((not (current-p)))
+                         ((not (omnigent-transport-success-p status))
+                          (fail "Resolve commit parent" status base))
+                         (t
+                          (omnigent-workspace-comparison-patch
+                           id base head
+                           (lambda (status patch)
+                             (when (current-p)
+                               (message nil)
+                               (if (omnigent-transport-success-p
+                                    status)
+                                   (omnigent--diff-result
+                                    id target status patch)
+                                 (fail
+                                  "Fetch commit diff"
+                                  status
+                                  patch))))))))))
+                (if selected
+                    (funcall show 200 selected)
+                  (omnigent-workspace-commit-base
+                   id commit show)))))))))))
 
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here

@@ -310,3 +310,41 @@
       (omnigent-diff--workspace-commit "s"))
     (should (equal (substring-no-properties prompted) "  Details"))
     (should (equal displayed '("s" "commit/ddddddd" 200 "patch")))))
+
+(ert-deftest omnigent-diff-workspace-base-selection ()
+  "Compare two branch commits, accept the parent, or cancel."
+  (let* ((head (make-string 40 ?a))
+         (base (make-string 40 ?b))
+         (commits
+          `(((object . ,head) (subject . "Latest"))
+            ((object . ,base) (subject . "Earlier"))))
+         choice
+         result)
+    (cl-letf (((symbol-function 'omnigent-workspace-branch-commits)
+               (lambda (_id callback) (funcall callback 200 commits)))
+              ((symbol-function 'completing-read)
+               (lambda (prompt choices &rest args)
+                 (if (equal prompt "Workspace commit: ")
+                     (caar choices)
+                   (should (equal prompt "Compare against: "))
+                   (pcase choice
+                     ('cancel (signal 'quit nil))
+                     ('default (car (last args)))
+                     (_ "bbbbbbb Earlier")))))
+              ((symbol-function 'omnigent-workspace-commit-base)
+               (lambda (_id _commit callback)
+                 (should (eq choice 'default))
+                 (funcall callback 200 "parent")))
+              ((symbol-function 'omnigent-workspace-comparison-patch)
+               (lambda (_id from to _callback)
+                 (setq result (list from to)))))
+      (omnigent-diff--workspace-commit "s" t)
+      (should (equal result (list base head)))
+      (setq choice 'default)
+      (omnigent-diff--workspace-commit "s" t)
+      (should (equal result (list "parent" head)))
+      (setq
+       choice 'cancel
+       result nil)
+      (omnigent-diff--workspace-commit "s" t)
+      (should-not result))))

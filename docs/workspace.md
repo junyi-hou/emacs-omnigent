@@ -130,3 +130,8 @@ selected commit, the client resolves the parent with
 `<sha>`. A root commit uses the Git empty tree as its base. The client
 then reads the patch from `ReadComparisonPatch` and follows its pages.
 The host names files that are too large to send in a trailing comment.
+
+In the session row menu, use `D` for one commit. Use `C-u D` to select
+the head commit and then a base from the same list. Press `RET` at the
+base prompt to use the parent. The comparison shows the changes from
+the selected base to the head.
