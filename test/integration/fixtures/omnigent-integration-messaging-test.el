@@ -1260,8 +1260,10 @@ Check that MIRROR also receives and clears the request, if supplied."
            (should
             (string-suffix-p
              "> Unsent release draft" (buffer-string)))))
+      ;; Kill a still-open hook request without a prompt hiding the failure.
       (when (buffer-live-p response)
-        (kill-buffer response)))))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer response))))))
 
 (defun omnigent-integration--elicitation-field (name)
   "Return the request field widget named NAME."
@@ -1389,13 +1391,14 @@ Submit a text field, then pick one dropdown and leave another unanswered."
          (let ((env (omnigent-integration--elicitation-field "env"))
                (regions
                 (omnigent-integration--elicitation-field "regions")))
-           (ert-info
-            ("The form shows choice titles instead of raw values")
-            (should (omnigent-integration--message-position "Production"))
-            (should
-             (omnigent-integration--message-position "United States")))
            (widget-value-set env "")
            (widget-apply env :notify env)
+           (ert-info
+            ("The form shows choice titles instead of raw values")
+            (should
+             (omnigent-integration--message-position "No environment"))
+            (should
+             (omnigent-integration--message-position "United States")))
            (widget-value-set regions '("us" "eu"))
            (widget-apply regions :notify regions)))))
      (ert-info
