@@ -1380,12 +1380,11 @@ Submit a text field, then pick one dropdown and leave another unanswered."
                 .
                 ((anyOf
                   . [((const . "us") (title . "United States"))
-                     ((const . "eu") (title . "Europe"))])))))
-))))))
+                     ((const . "eu") (title . "Europe"))]))))))))))
        "Submit"
        '((action . "accept")
          (content
-          . ((env . "") (regions . ["us" "eu"])))))
+          . ((env . "") (regions . ["us" "eu"]))))
        (lambda ()
          (let ((env (omnigent-integration--elicitation-field "env"))
                (regions
@@ -1410,7 +1409,7 @@ Submit a text field, then pick one dropdown and leave another unanswered."
            (policy_name . "claude_native_mcp_elicitation")
            (url . "https://example.com/authorize"))
          (car entry)
-         `((action . ,(cdr entry))))))))))
+         `((action . ,(cdr entry)))))))))
 
 (ert-deftest omnigent-integration-messaging-elicitation-mirrored ()
   "Answer a child approval from the parent, then a question from the child.
