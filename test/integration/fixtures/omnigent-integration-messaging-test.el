@@ -1155,13 +1155,13 @@ Check that internal notifications and skill context stay hidden."
     (session-id
      request-id title params label expected &optional fill mirror)
   "Answer REQUEST-ID owned by SESSION-ID in the current buffer.
-TITLE and PARAMS describe the request.  Click LABEL and compare the
+TITLE and PARAMS describe the request; PARAMS override the default form mode.  Click LABEL and compare the
 verdict with EXPECTED.  Call FILL to enter answers, if supplied.
 Check that MIRROR also receives and clears the request, if supplied."
   (let*
       ((path (format "/v1/sessions/%s" session-id))
        (request-path (concat path "/elicitations/" request-id))
-       (params (append `((mode . "form") (message . ,title)) params))
+       (params (append params `((mode . "form") (message . ,title))))
        (draft-offset (- (point-max) (point)))
        result
        ;; This hook holds the request open and returns the actual verdict.
@@ -1352,7 +1352,65 @@ Submit a text field, then pick one dropdown and leave another unanswered."
             (should (eq (widget-value channel) :unanswered))
             (should (eq (widget-value notify) :unanswered)))
            (widget-value-set channel "stable")
-           (widget-apply channel :notify channel))))))))
+           (widget-apply channel :notify channel)))))
+     (ert-info
+      ("Pick titled choices, several regions and an explicit empty value")
+      (omnigent-integration--answer-request
+       id
+       "elicit_integration_titled"
+       "Where should I deploy?"
+       '((requestedSchema
+          .
+          ((type . "object")
+           (required . ["env" "regions"])
+           (properties
+            .
+            ((env
+              .
+              ((type . "string")
+               (title . "Environment")
+               (oneOf
+                . [((const . "prod") (title . "Production"))
+                   ((const . "") (title . "No environment"))])))
+             (regions
+              .
+              ((type . "array")
+               (title . "Regions")
+               (items
+                .
+                ((anyOf
+                  . [((const . "us") (title . "United States"))
+                     ((const . "eu") (title . "Europe"))])))))
+))))))
+       "Submit"
+       '((action . "accept")
+         (content
+          . ((env . "") (regions . ["us" "eu"])))))
+       (lambda ()
+         (let ((env (omnigent-integration--elicitation-field "env"))
+               (regions
+                (omnigent-integration--elicitation-field "regions")))
+           (ert-info
+            ("The form shows choice titles instead of raw values")
+            (should (omnigent-integration--message-position "Production"))
+            (should
+             (omnigent-integration--message-position "United States")))
+           (widget-value-set env "")
+           (widget-apply env :notify env)
+           (widget-value-set regions '("us" "eu"))
+           (widget-apply regions :notify regions)))))
+     (ert-info
+      ("Allow and decline Claude MCP link requests in the buffer")
+      (dolist (entry '(("Allow link" . "accept") ("Decline" . "decline")))
+        (omnigent-integration--answer-request
+         id
+         (concat "elicit_integration_link_" (cdr entry))
+         "Authorize the docs server?"
+         '((mode . "url")
+           (policy_name . "claude_native_mcp_elicitation")
+           (url . "https://example.com/authorize"))
+         (car entry)
+         `((action . ,(cdr entry))))))))))
 
 (ert-deftest omnigent-integration-messaging-elicitation-mirrored ()
   "Answer a child approval from the parent, then a question from the child.
