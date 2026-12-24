@@ -271,15 +271,19 @@
        "s"
        base
        head
-       (lambda (status patch) (setq result (list status patch)))))
+       (lambda (status patch) (setq result (list status patch)))
+       "nested"))
     (should
      (equal
       result '(200 "diff a\ndiff c\n# Omitted large files: big\n")))
     (should
      (equal
       (mapcar #'caddr (nreverse requests))
-      `(((base . ,base) (head . ,head))
-        ((base . ,base) (head . ,head) (startAfter . "a")))))))
+      `(((repository . "nested") (base . ,base) (head . ,head))
+        ((repository . "nested")
+         (base . ,base)
+         (head . ,head)
+         (startAfter . "a")))))))
 
 (ert-deftest omnigent-workspace-comparison-patch-stream-error ()
   "Report an error carried in the stream's end frame."
@@ -390,3 +394,63 @@
         .
         ((code . "git_status_failed") (message . "Git timed out")))))
     "Diff: 502 (git_status_failed: Git timed out)")))
+(ert-deftest omnigent-workspace-review-repository-paths ()
+  "Keep only changes for the chosen repository, including similarly named roots."
+  (cl-letf (((symbol-function 'completing-read)
+             (lambda (_prompt choices &rest _)
+               (should (equal choices '("app" "app2")))
+               "app")))
+    (should
+     (equal
+      (omnigent-workspace--review-paths
+       '((data
+          .
+          [((path . "app/a") (repository_root . "app"))
+           ((path . "app2/b") (repository_root . "app2"))])))
+      '("app/a")))))
+
+(ert-deftest omnigent-workspace-review-worktree-file ()
+  "Read the selected worktree's base blob and its current workspace file."
+  (let (patch)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (_id _method url callback body &rest _)
+                 (if (string-suffix-p "ListWorkingCopyChanges" url)
+                     (progn
+                       (should
+                        (equal (alist-get 'repository body) "nested"))
+                       (funcall callback
+                                200
+                                '((base . ((base . "HEAD-ID")))
+                                  (files
+                                   .
+                                   [((path . "file")
+                                     (baseObject . "blob"))]))))
+                   (should (string-suffix-p "ReadBaseFile" url))
+                   (should
+                    (equal
+                     (json-parse-string
+                      (substring body 5)
+                      :object-type 'alist)
+                     '((repository . "nested")
+                       (path . "file")
+                       (commit . "HEAD-ID")
+                       (object . "blob"))))
+                   (funcall callback
+                            200
+                            (concat
+                             (omnigent-workspace--frame
+                              "{\"metadata\":{\"size\":3}}")
+                             (omnigent-workspace--frame
+                              "{\"data\":\"b2xk\"}")
+                             (omnigent-workspace-test--end-frame
+                              "{}"))))))
+              ((symbol-function 'omnigent-workspace-read-file)
+               (lambda (_id path callback)
+                 (should (equal path "nested/file"))
+                 (funcall callback 200 "new"))))
+      (omnigent-workspace--fetch-diff
+       "s"
+       (lambda (_status result) (setq patch result)) "nested"))
+    (should (string-match-p "a/nested/file" patch))
+    (should (string-match-p "^-old" patch))
+    (should (string-match-p "^\\+new" patch))))

@@ -724,8 +724,8 @@
             "")))
 
 (defun omnigent--diff-result
-    (id target status diff &optional revision)
-  "Display successful DIFF for ID and TARGET with optional REVISION."
+    (id target status diff &optional revision repository)
+  "Display successful DIFF for ID and TARGET with optional REVISION and REPOSITORY."
   (when (omnigent-transport-success-p status)
     (if (string-empty-p diff)
         (progn
@@ -734,7 +734,13 @@
                        "this workspace"
                      target))
           nil)
-      (let* ((name (omnigent-diff--buffer-name id target revision))
+      (let* ((name
+              (omnigent-diff--buffer-name
+               id
+               (if repository
+                   (concat repository "/workspace")
+                 target)
+               revision))
              (cached (and revision (get-buffer name)))
              (buffer (or cached (get-buffer-create name))))
         (unless cached
@@ -938,24 +944,28 @@ Call FALLBACK if the request fails."
             t)
           show-unpinned))))))
 
-(defun omnigent-diff--workspace (id)
-  "Fetch the workspace diff for session ID and display it in a buffer."
-  (let ((generation omnigent-transport--generation)
-        (buffer (current-buffer))
-        (progress "Fetching workspace diff..."))
+(defun omnigent-diff--workspace (id &optional repository)
+  "Display the working changes for session ID in REPOSITORY."
+  (let* ((generation omnigent-transport--generation)
+         (buffer (current-buffer))
+         (progress "Fetching workspace diff...")
+         (done
+          (lambda (status result)
+            (when (equal (current-message) progress)
+              (message nil))
+            (when (and (= generation omnigent-transport--generation)
+                       (buffer-live-p buffer))
+              (if (omnigent-transport-success-p status)
+                  (omnigent--diff-result id :workspace status result
+                                         nil
+                                         repository)
+                (message "%s"
+                         (omnigent-transport-error-message
+                          "Fetch workspace diff" status result)))))))
     (message "%s" progress)
-    (omnigent-workspace--fetch-diff
-     id
-     (lambda (status result)
-       (when (equal (current-message) progress)
-         (message nil))
-       (when (and (= generation omnigent-transport--generation)
-                  (buffer-live-p buffer))
-         (if (omnigent-transport-success-p status)
-             (omnigent--diff-result id :workspace status result)
-           (message "%s"
-                    (omnigent-transport-error-message
-                     "Fetch workspace diff" status result))))))))
+    (if repository
+        (omnigent-workspace--fetch-diff id done repository)
+      (omnigent-workspace--fetch-diff id done))))
 
 (defun omnigent-diff--read-workspace-commit (commits &optional base)
   "Read a commit from COMMITS and return its alist, or nil on quit.
@@ -1001,8 +1011,10 @@ Show each commit's message body as a completion annotation."
       (message "No branch commits in this workspace")
       nil)))
 
-(defun omnigent-diff--workspace-commit (id &optional choose-base)
-  "Show a commit in session ID, prompting for a base when CHOOSE-BASE."
+(defun omnigent-diff--workspace-commit
+    (id &optional choose-base repository)
+  "Show a commit from REPOSITORY in session ID.
+Prompt for a comparison base when CHOOSE-BASE is non-nil."
   (let ((generation omnigent-transport--generation)
         (progress "Fetching workspace commits..."))
     (cl-labels
@@ -1040,6 +1052,8 @@ Show each commit's message body as a completion annotation."
               (let* ((selected (alist-get 'object choice))
                      (target
                       (concat
+                       (when repository
+                         (concat repository "/"))
                        "commit/"
                        (when selected
                          (concat (substring selected 0 7) ".."))
@@ -1068,11 +1082,13 @@ Show each commit's message body as a completion annotation."
                                           base
                                           head)
                                   status
-                                  patch))))))))))
+                                  patch))))
+                           repository))))))
                 (if selected
                     (funcall show 200 selected)
                   (omnigent-workspace-commit-base
-                   id commit show)))))))))))
+                   id commit show repository)))))))
+      repository))))
 
 (provide 'omnigent-diff)
 ;;; omnigent-diff.el ends here

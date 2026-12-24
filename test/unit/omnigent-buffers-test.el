@@ -3036,7 +3036,9 @@ Pass the prefix argument through to choose steering or queueing."
         (omnigent-host-address-function
          (lambda (_) (ert-fail "Unexpected workspace host lookup")))
         displayed)
-    (cl-letf (((symbol-function 'omnigent-workspace--fetch-diff)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (_method _path callback) (funcall callback 403 nil)))
+              ((symbol-function 'omnigent-workspace--fetch-diff)
                (lambda (id callback)
                  (should (equal id "diff-test"))
                  (funcall callback 200 "workspace patch")))

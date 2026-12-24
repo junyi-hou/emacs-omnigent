@@ -6,7 +6,8 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-workspace-compare ()
-  "Select a workspace head, inspect available bases and cancel the comparison."
+  "Review nested working changes and choose a head and base in that worktree.
+Cancel the comparison at the base prompt."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -19,6 +20,7 @@
              (expand-file-name "review-"
                                (omnigent-integration-run-root run))
              t)))
+          (workspace default-directory)
           cancelled)
      (dolist (args
               '(("init" "-b" "main")
@@ -31,15 +33,23 @@
                  "refs/remotes/origin/main")
                 ("checkout" "-b" "topic")
                 ("commit" "--allow-empty" "-m" "Earlier")
-                ("commit" "--allow-empty" "-m" "Latest")))
+                ("worktree" "add" "-b" "nested" "nested")
+                ("-C"
+                 "nested"
+                 "commit"
+                 "--allow-empty"
+                 "-m"
+                 "Latest")))
        (should (zerop (apply #'process-file "git" nil nil nil args))))
+     (with-temp-file (expand-file-name "nested/example.txt" workspace)
+       (insert "Nested change\n"))
      (save-window-excursion
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
              (let ((id
                     (omnigent-integration--mock-session
-                     run "Compare" nil default-directory)))
+                     run "Compare" nil workspace)))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
                  (goto-char (point-max))
@@ -50,7 +60,27 @@
                     (omnigent-integration--message-position
                      "OMNIGENT_INTEGRATION_RESPONSE")))
                  (omnigent-integration-answering
+                  '(("Repository" . "nested"))
+                  (omnigent-integration-run-command
+                   #'omnigent-workspace-diff)
+                  (let ((diff
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (get-buffer
+                             (format
+                              "*omnigent-diff: %s:nested/workspace*"
+                              id))))))
+                    (with-current-buffer diff
+                      (should
+                       (string-match-p
+                        "nested/example.txt" (buffer-string)))
+                      (should
+                       (string-match-p
+                        "Nested change" (buffer-string))))
+                    (kill-buffer diff)))
+                 (omnigent-integration-answering
                   (list
+                   (cons "Repository" "nested")
                    (cons
                     "Workspace commit"
                     (lambda (_ choices)
