@@ -272,7 +272,7 @@ post the item as that source would."
             (filename . "screenshot.png")
             (image_url
              .
-             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX2cAAAAASUVORK5CYII="))
+             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="))
            ((type . "output_text")
             (text . "After the screenshot."))]))))))))
 
@@ -322,7 +322,7 @@ may change the text between them."
 
 (defconst omnigent-integration--workspace-image-png
   (base64-decode-string
-   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX2cAAAAASUVORK5CYII=")
+   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
   "Bytes of a one-pixel PNG image.")
 
 (defun omnigent-integration--rendered-image (text)
@@ -459,6 +459,42 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
+(defun omnigent-integration--wait-for-chart (text)
+  "Wait for the chart over TEXT and log its rendering state on timeout."
+  (condition-case err
+      (omnigent-integration--wait
+       (lambda () (omnigent-integration--rendered-image text)))
+    (ert-test-failed
+     (let ((pos (omnigent-integration--message-position text))
+           (window (get-buffer-window (current-buffer)))
+           (cached
+            (and omnigent-conversation--images
+                 (gethash
+                  "chart.png" omnigent-conversation--images))))
+       (message
+        "Chart timeout: status %S ready %S link %S visible %S cache %S"
+        omnigent-conversation--status
+        (omnigent-conversation-ready-p)
+        pos
+        (and pos window (pos-visible-in-window-p pos window))
+        (cond
+         ((equal cached omnigent-integration--workspace-image-png)
+          'matches)
+         ((stringp cached)
+          'different)
+         (t
+          cached)))
+       (when pos
+         (dolist (key
+                  '(omnigent-conversation-markdown
+                    omnigent-conversation-markdown-done
+                    omnigent-conversation-image
+                    fontified))
+           (message "Chart timeout: %s %S"
+                    key
+                    (get-text-property pos key)))))
+     (signal (car err) (cdr err)))))
+
 (ert-deftest omnigent-integration-messaging-images ()
   "Read a reply that shows a workspace image, and open the image.
 Journeys, in order:
@@ -510,9 +546,7 @@ Journeys, in order:
                  (ert-info
                   ("See the workspace image inline in the reply")
                   (let ((image
-                         (omnigent-integration--wait
-                          (lambda ()
-                            (omnigent-integration--rendered-image shown)))))
+                         (omnigent-integration--wait-for-chart shown)))
                     (should (eq (image-property image :type) 'png))
                     ;; Emacs may scale the image for the display.
                     (let ((width (car (image-size image t nil))))
@@ -595,9 +629,7 @@ Journeys, in order:
                 ("Reopen the session and see the image again")
                 (with-current-buffer
                     (omnigent-integration--open-session-row id)
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (omnigent-integration--rendered-image shown)))))))
+                  (omnigent-integration--wait-for-chart shown)))))
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
