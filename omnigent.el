@@ -2001,8 +2001,7 @@ Call CANCEL after reporting a worktree lookup failure."
              (not (alist-get 'parent_session_id fields))
              (alist-get 'host_id fields)
              (alist-get 'workspace fields)
-             (not
-              (alist-get 'existing_worktree (alist-get 'git fields)))
+             (not (alist-get 'existing_worktree (alist-get 'git fields)))
              (not (alist-get 'worktree_selection fields)))
         (omnigent--create-list-worktrees
          draft
@@ -2016,17 +2015,16 @@ Call CANCEL after reporting a worktree lookup failure."
                      (setf (alist-get 'workspace (cdr draft))
                            (alist-get 'path main)))
                    (unless (alist-get 'git (cdr draft))
-                     (setf
-                      (alist-get 'worktree_selection (cdr draft))
-                      (cons
-                       (alist-get 'workspace (cdr draft))
-                       (when
-                           (and main
-                                omnigent-session-use-random-worktree)
-                         (list
-                          (cons
-                           'branch_name
-                           (omnigent--create-random-branch))))))))
+                     (setf (alist-get 'worktree_selection (cdr draft))
+                           (cons
+                            (alist-get 'workspace (cdr draft))
+                            (when (and
+                                   main
+                                   omnigent-session-use-random-worktree)
+                              (list
+                               (cons
+                                'branch_name
+                                (omnigent--create-random-branch))))))))
                  (funcall callback))
              (omnigent-sessions--error "List worktrees" status body)
              (when cancel
@@ -2384,8 +2382,7 @@ repository.  Keep the session ID and the unsent composer draft."
            (session (and id (omnigent-sessions-row id))))
       (unless session
         (user-error "No Omnigent conversation or session at point"))
-      (omnigent--open id
-                      (alist-get 'title session)
+      (omnigent--open id (alist-get 'title session)
                       (alist-get 'omnigent-side-chat session))))
   (let ((buffer (current-buffer))
         (managed omnigent-conversation--managed)
@@ -4321,19 +4318,18 @@ Refresh the session list and preserve conversation drafts."
       (insert (make-string (max 0 (- 2 newlines)) ?\n))))
   (insert text))
 
-(define-derived-mode omnigent-quote-edit-mode markdown-mode
-  "Omnigent Quote"
-  "Major mode for editing quoted agent replies before sending them.
+(define-derived-mode
+ omnigent-quote-edit-mode markdown-mode "Omnigent Quote"
+ "Major mode for editing quoted agent replies before sending them.
 \\<omnigent-quote-edit-mode-map>\\[omnigent-quote-edit-commit] sends the text from
 the composer, \\[omnigent-quote-edit-side-chat] sends it in a new side
 chat, and \\[omnigent-quote-edit-discard] discards it."
-  (setq-local
-   header-line-format
-   (substitute-command-keys
-    (concat
-     "  \\[omnigent-quote-edit-commit] Send"
-     "  \\[omnigent-quote-edit-side-chat] Send in side chat"
-     "  \\[omnigent-quote-edit-discard] Discard"))))
+ (setq-local header-line-format
+             (substitute-command-keys
+              (concat
+               "  \\[omnigent-quote-edit-commit] Send"
+               "  \\[omnigent-quote-edit-side-chat] Send in side chat"
+               "  \\[omnigent-quote-edit-discard] Discard"))))
 
 (defun omnigent--quote-edit-append (source quote)
   "Append QUOTE to the edit buffer of SOURCE, creating it when needed.
@@ -5301,15 +5297,15 @@ INVERT selects the mode other than `omnigent-conversation-default-delivery'."
 (defvar-local omnigent-queue-edit--entry nil
   "Queued entry edited in the current queue edit buffer.")
 
-(define-derived-mode omnigent-queue-edit-mode text-mode
-  "Omnigent Queue"
-  "Major mode for editing a queued message.
+(define-derived-mode
+ omnigent-queue-edit-mode text-mode "Omnigent Queue"
+ "Major mode for editing a queued message.
 \\<omnigent-queue-edit-mode-map>\\[omnigent-queue-edit-commit] saves the edit and \\[omnigent-queue-edit-discard] discards it."
-  (setq-local header-line-format
-              (substitute-command-keys
-               (concat
-                "  \\[omnigent-queue-edit-commit] Save"
-                "  \\[omnigent-queue-edit-discard] Discard"))))
+ (setq-local header-line-format
+             (substitute-command-keys
+              (concat
+               "  \\[omnigent-queue-edit-commit] Save"
+               "  \\[omnigent-queue-edit-discard] Discard"))))
 
 (defun omnigent-conversation-queue-edit ()
   "Edit the queued message at point in a separate buffer.
