@@ -152,16 +152,25 @@
    (let ((omnigent-server-url
           (omnigent-integration-run-server-url run))
          (omnigent-auth-token-function nil)
-         (omnigent-open-session-list-on-connect t))
+         (omnigent-open-session-list-on-connect t)
+         (workspace
+          (make-temp-file (expand-file-name
+                           "comparison-"
+                           (omnigent-integration-run-root run))
+                          t)))
      (save-window-excursion
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
              (let ((id
                     (omnigent-integration--mock-session
-                     run "Stale commit")))
+                     run "Stale commit" nil workspace)))
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
+                 (omnigent-integration-mock-reply
+                  run
+                  "Start the comparison fixture"
+                  '(((text . "COMPARISON_READY"))))
                  (omnigent-integration-send
                   id "Start the comparison fixture")
                  (ert-info
@@ -169,7 +178,7 @@
                   (omnigent-integration--wait
                    (lambda ()
                      (omnigent-integration--message-position
-                      "OMNIGENT_INTEGRATION_RESPONSE"))))
+                      "COMPARISON_READY"))))
                  ;; Simulate a stale branch listing. The server handles the patch request.
                  (cl-letf (((symbol-function
                              'omnigent-workspace-branch-commits)
