@@ -460,10 +460,17 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
            (omnigent-disconnect)))))))
 
 (defun omnigent-integration--wait-for-chart (text)
-  "Wait for the chart over TEXT and log its rendering state on timeout."
+  "Bring TEXT into view and wait for the chart to render."
   (condition-case err
       (omnigent-integration--wait
-       (lambda () (omnigent-integration--rendered-image text)))
+       (lambda ()
+         ;; Emacs defers Markdown and image downloads offscreen.
+         (when-let* ((pos
+                      (omnigent-integration--message-position text))
+                     (window (get-buffer-window (current-buffer))))
+           (unless (pos-visible-in-window-p pos window)
+             (set-window-point window pos))
+           (omnigent-integration--rendered-image text))))
     (ert-test-failed
      (let ((pos (omnigent-integration--message-position text))
            (window (get-buffer-window (current-buffer)))
