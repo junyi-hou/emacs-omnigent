@@ -153,6 +153,10 @@ status and workspace-relative paths, or the error response."
       (logand size 255))
      payload)))
 
+(define-error
+ 'omnigent-workspace-stale
+ "Workspace comparison changed since it was listed")
+
 (defun omnigent-workspace--read-stream (body)
   "Return the file bytes in a complete Connect stream BODY."
   (let ((offset 0)
@@ -180,9 +184,12 @@ status and workspace-relative paths, or the error response."
           (cond
            ((= flags 2)
             (when-let* ((err (alist-get 'error message)))
-              (error
-               "%s"
-               (or (alist-get 'message err) (alist-get 'code err))))
+              (signal
+               (if (equal (alist-get 'code err) "failed_precondition")
+                   'omnigent-workspace-stale
+                 'error)
+               (list
+                (or (alist-get 'message err) (alist-get 'code err)))))
             (setq ended t))
            ((not metadata)
             (setq metadata (assq 'metadata message))
@@ -545,15 +552,7 @@ CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure."
          (error
           (funcall callback nil (error-message-string err))))))
      (cond
-      ((or (eq (alist-get 'binary file) t)
-           (alist-get 'problem file)
-           (seq-some
-            (lambda (key)
-              (member
-               (alist-get key file)
-               '("GIT_ENTRY_KIND_SYMLINK"
-                 "GIT_ENTRY_KIND_SUBMODULE")))
-            '(workingKind baseKind)))
+      ((omnigent-workspace--omitted-p file)
        (funcall callback 200 (format "# Omitted file: %s\n" path)))
       ((not object)
        (after nil))
@@ -621,9 +620,237 @@ CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure."
                 (equal root choice))))
           entries))))))
 
+(defconst omnigent-workspace--snapshot-feature
+  "comparison.working_copy_snapshot"
+  "Capability a host lists when it serves working-copy snapshots.")
+
+(defconst omnigent-workspace--snapshot-attempts 3
+  "Times to list a snapshot comparison before reporting it changed.")
+
+(defun omnigent-workspace--connect-stream (id method payload callback)
+  "Send PAYLOAD to the streaming workspace METHOD of session ID.
+Call CALLBACK with the response STATUS and BODY."
+  (omnigent-transport--request
+   id "POST" (omnigent-workspace--rpc-path id method) callback
+   (omnigent-workspace--frame
+    (encode-coding-string (json-encode payload) 'utf-8))
+   (omnigent-transport--merge-headers
+    (omnigent-transport--request-headers id)
+    '(("Content-Type" . "application/connect+json")
+      ("Connect-Protocol-Version" . "1")))))
+
+(defun omnigent-workspace--read-blob
+    (id repository commit path object callback)
+  "Read OBJECT at PATH in COMMIT of REPOSITORY for session ID.
+Call CALLBACK with (STATUS TEXT) on success or (STATUS ERROR) on
+failure.  A snapshot the host no longer keeps calls CALLBACK with
+STATUS `stale'."
+  (omnigent-workspace--connect-stream
+   id "ReadBaseFile"
+   `(,@
+     (when repository
+       `((repository . ,repository)))
+     (path . ,path) (commit . ,commit) (object . ,object))
+   (lambda (status body)
+     (if (not (omnigent-transport-success-p status))
+         (funcall callback status body)
+       (condition-case err
+           (funcall callback
+                    status
+                    (decode-coding-string
+                     (omnigent-workspace--read-stream body) 'utf-8))
+         (omnigent-workspace-stale
+          (funcall callback 'stale (error-message-string err)))
+         (error
+          (funcall callback nil (error-message-string err))))))))
+
+(defun omnigent-workspace--omitted-p (file)
+  "Return non-nil when changed FILE has no text patch to show."
+  (or (eq (alist-get 'binary file) t)
+      (alist-get 'problem file)
+      (seq-some
+       (lambda (key)
+         (member
+          (alist-get key file)
+          '("GIT_ENTRY_KIND_SYMLINK" "GIT_ENTRY_KIND_SUBMODULE")))
+       '(workingKind baseKind))))
+
+(defun omnigent-workspace--snapshot-file
+    (id repository base snapshot file callback)
+  "Compare FILE at BASE with its blob in SNAPSHOT for session ID.
+REPOSITORY names the nested repository, or nil for the workspace."
+  (let* ((relative (alist-get 'path file))
+         (path
+          (if repository
+              (concat repository "/" relative)
+            relative))
+         (object (alist-get 'baseObject file))
+         (head
+          (and (not
+                (equal
+                 (alist-get 'status file) "CHANGE_STATUS_DELETED"))
+               (alist-get 'object (alist-get 'committed file)))))
+    (omnigent-workspace--check-path relative)
+    (cl-labels
+     ((side
+       (commit blob next)
+       "Read BLOB at COMMIT, or nothing without one, then call NEXT."
+       (if (not blob)
+           (funcall next nil)
+         (omnigent-workspace--read-blob
+          id repository commit relative blob
+          (lambda (status text)
+            (if (omnigent-transport-success-p status)
+                (funcall next text)
+              (funcall callback status text)))))))
+     (cond
+      ((omnigent-workspace--omitted-p file)
+       (funcall callback 200 (format "# Omitted file: %s\n" path)))
+      ((and (not head)
+            (not
+             (equal
+              (alist-get 'status file) "CHANGE_STATUS_DELETED")))
+       (funcall callback
+                nil
+                (format "Missing snapshot blob for %s" path)))
+      (t
+       (side
+        base object
+        (lambda (before)
+          (side
+           snapshot head
+           (lambda (after)
+             (condition-case err
+                 (funcall callback
+                          200
+                          (omnigent-workspace--diff
+                           path before after))
+               (error
+                (funcall callback
+                         nil
+                         (error-message-string err)))))))))))))
+
+(defun omnigent-workspace--snapshot-finished (base)
+  "Return the finished snapshot in comparison BASE, or nil while pending."
+  (let* ((snapshot (alist-get 'snapshot base))
+         (captured (alist-get 'capturedAtUnix snapshot)))
+    (and snapshot
+         (cond
+          ((stringp captured)
+           (not (member captured '("" "0"))))
+          ((numberp captured)
+           (> captured 0)))
+         snapshot)))
+
+(defun omnigent-workspace--snapshot-diff
+    (session-id repository callback fallback)
+  "Fetch SESSION-ID's working-copy diff from the host's snapshot.
+REPOSITORY names a nested repository, or nil for the workspace.  Call
+CALLBACK with (STATUS DIFF) or (STATUS ERROR).  Call FALLBACK with no
+arguments when the host has no snapshot to serve."
+  (let ((generation omnigent-transport--generation))
+    (cl-labels
+     ((current-p
+       ()
+       "Return non-nil if the server connection is unchanged."
+       (= generation omnigent-transport--generation))
+      (listing
+       (attempt) "List the snapshot comparison for ATTEMPT."
+       (omnigent-transport--request
+        session-id "POST"
+        (omnigent-workspace--rpc-path
+         session-id "ListWorkingCopyChanges")
+        (lambda (status body)
+          (when (current-p)
+            (let* ((base (and (listp body) (alist-get 'base body)))
+                   (snapshot
+                    (omnigent-workspace--snapshot-finished base)))
+              (if (or (not (omnigent-transport-success-p status))
+                      (alist-get 'unavailable base)
+                      (not snapshot))
+                  (funcall fallback)
+                (files
+                 attempt
+                 (append (alist-get 'files body) nil)
+                 (alist-get 'base base)
+                 snapshot
+                 nil)))))
+        `(,@
+          (when repository
+            `((repository . ,repository)))
+          (comparison . ((kind . "COMPARISON_KIND_LAST_COMMIT")))
+          (fromSnapshot . t)
+          (nestedRepositories
+           . "NESTED_REPOSITORY_HANDLING_AS_MULTIPLE_REPOSITORIES"))))
+      (files
+       (attempt pending base snapshot patches)
+       "Append patches for PENDING files and finish with PATCHES."
+       (when (current-p)
+         (if (null pending)
+             (let ((skipped (alist-get 'skippedFiles snapshot)))
+               (funcall
+                callback
+                200
+                (concat
+                 (apply #'concat (nreverse patches))
+                 (when (and (numberp skipped) (> skipped 0))
+                   (format
+                    "# Omitted %d files the snapshot left out\n"
+                    skipped)))))
+           (omnigent-workspace--snapshot-file
+            session-id
+            repository
+            base
+            (alist-get 'commit snapshot)
+            (car pending)
+            (lambda (status result)
+              (cond
+               ((omnigent-transport-success-p status)
+                (files
+                 attempt
+                 (cdr pending)
+                 base
+                 snapshot
+                 (cons result patches)))
+               ((and (eq status 'stale)
+                     (< attempt
+                        omnigent-workspace--snapshot-attempts))
+                (listing (1+ attempt)))
+               ((eq status 'stale)
+                (funcall callback nil result))
+               (t
+                (funcall callback status result)))))))))
+     (omnigent-transport--request
+      session-id
+      "POST"
+      (omnigent-workspace--rpc-path session-id "GetCapabilities")
+      (lambda (status body)
+        (when (current-p)
+          (if (and (omnigent-transport-success-p status)
+                   (listp body)
+                   (seq-contains-p
+                    (alist-get 'capabilities body)
+                    omnigent-workspace--snapshot-feature))
+              (listing 1)
+            (funcall fallback))))
+      (make-hash-table :test 'equal)))))
+
 (defun omnigent-workspace--fetch-diff
     (session-id callback &optional repository)
   "Fetch a unified diff for SESSION-ID in REPOSITORY and call CALLBACK.
+CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure.
+Read the diff from the host's working-copy snapshot when it serves one,
+so every file comes from the same moment.  Otherwise read each file
+live, which gives a best-effort view."
+  (omnigent-workspace--snapshot-diff
+   session-id repository callback
+   (lambda ()
+     (omnigent-workspace--fetch-live-diff session-id callback
+                                          repository))))
+
+(defun omnigent-workspace--fetch-live-diff
+    (session-id callback &optional repository)
+  "Fetch a unified diff for SESSION-ID in REPOSITORY from live files.
 CALLBACK receives (STATUS DIFF) on success, or (STATUS ERROR) on failure.
 The result is a best-effort view, not an atomic snapshot."
   (let ((generation omnigent-transport--generation)
