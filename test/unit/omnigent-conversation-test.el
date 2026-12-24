@@ -634,7 +634,7 @@
                      ((const . "eu") (title . "EU"))
                      ((const . "ap") (title . "Asia"))])))
                (default . ["us"])))
-             (count . ((type . "integer"))))))))))))
+             (count . ((type . "integer")))))))))))
     (let ((draft (omnigent-conversation-elicitation-draft "id"))
           payload)
       (should (equal (gethash "regions" draft) ["us"]))
