@@ -37,7 +37,8 @@ After stopping the host, the runner sends `SIGTERM` to remaining processes
 that run with the fixture’s `HOME`, such as Claude Code, to processes whose
 arguments name a path in the fixture directory, and to Codex app servers
 and MCP bridges that use the fixture’s bridge directory. Linux exposes
-`HOME` through procfs; other systems match only the arguments. The runner waits for these processes and the other
+`HOME` through procfs; other systems match only the arguments. A process
+that is still running 10 seconds after `SIGTERM` gets `SIGKILL`. The runner waits for these processes and the other
 descendants to exit before deleting the directory. If the wait times out,
 the runner reports the remaining process IDs and
 leaves the fixture directory intact.
