@@ -7,6 +7,7 @@
 
 (ert-deftest omnigent-integration-workspace-compare ()
   "Review nested working changes and choose a head and base in that worktree.
+The commit picker lists the uncommitted snapshot before the commits.
 Cancel the comparison at the base prompt."
   (omnigent-integration-with-run
    run
@@ -85,8 +86,11 @@ Cancel the comparison at the base prompt."
                     "Workspace commit"
                     (lambda (_ choices)
                       (should
-                       (string-suffix-p " Latest" (caar choices)))
-                      (caar choices)))
+                       (string-suffix-p
+                        " Uncommitted changes" (caar choices)))
+                      (should
+                       (string-suffix-p " Latest" (car (cadr choices))))
+                      (car (cadr choices))))
                    (cons
                     "Compare against"
                     (lambda (_ choices)
