@@ -476,11 +476,11 @@
   "Return a fake request function for a host with working-copy snapshots.
 LISTING is the ListWorkingCopyChanges response, or a function returning
 it.  READS maps (COMMIT . OBJECT) to the ReadBaseFile response body.
-Each request's method name and body are pushed onto the symbol LOG."
+Call LOG, when non-nil, with each request's method name and body."
   (lambda (_id _method url callback &optional body &rest _)
     (let ((method (car (last (split-string url "/")))))
       (when log
-        (set log (cons (cons method body) (symbol-value log))))
+        (funcall log (cons method body)))
       (pcase method
         ("GetCapabilities"
          (funcall callback
@@ -554,7 +554,7 @@ Each request's method name and body are pushed onto the symbol LOG."
                   (("HEAD-ID" . "gone-blob")
                    .
                    ,(omnigent-workspace-test--blob-stream "bye\n")))
-                'log)))
+                (lambda (entry) (push entry log)))))
       (omnigent-workspace--fetch-diff
        "s" (lambda (_status result) (setq patch result))))
     (let ((listing (cdr (assoc "ListWorkingCopyChanges" log))))
@@ -593,7 +593,7 @@ Each request's method name and body are pushed onto the symbol LOG."
                   (("SNAP-ID" . "new-blob")
                    .
                    ,(omnigent-workspace-test--blob-stream "new\n")))
-                'log)))
+                (lambda (entry) (push entry log)))))
       (omnigent-workspace--fetch-diff
        "s"
        (lambda (_status result) (setq patch result)) "nested"))
@@ -626,7 +626,7 @@ Each request's method name and body are pushed onto the symbol LOG."
                            (snapshot . ((capturing . t)))))
                          (files . []))
                        nil
-                       'log)))
+                       (lambda (entry) (push entry log)))))
                  (lambda (id method url callback &rest rest)
                    (cond
                     ((string-suffix-p "/changes" url)

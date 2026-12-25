@@ -3078,17 +3078,19 @@ Pass the prefix argument through to choose steering or queueing."
     (omnigent-conversation-test--buffer
       (cl-letf (((symbol-function 'omnigent-transport--request)
                  (lambda (_id method path callback &optional _)
-                   (should (equal method "GET"))
-                   (push path paths)
-                   (if (string-suffix-p "/changes" path)
+                   (if (string-suffix-p "/GetCapabilities" path)
+                       (funcall callback 200 '((capabilities . [])))
+                     (should (equal method "GET"))
+                     (push path paths)
+                     (if (string-suffix-p "/changes" path)
+                         (funcall callback
+                                  200
+                                  '((data
+                                     . [((path . "src/some file"))])))
                        (funcall callback
                                 200
-                                '((data
-                                   . [((path . "src/some file"))])))
-                     (funcall callback
-                              200
-                              '((before . "old\n")
-                                (after . "new\n"))))))
+                                '((before . "old\n")
+                                  (after . "new\n")))))))
                 ((symbol-function 'pop-to-buffer)
                  (lambda (buffer &rest _) (setq displayed buffer))))
         (call-interactively (key-binding (kbd "C-c C-g")))
