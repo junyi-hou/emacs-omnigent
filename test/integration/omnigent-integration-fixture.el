@@ -171,14 +171,80 @@ and explicitly configured test values are inherited from the parent."
        "Service did not become healthy: %s"
        (omnigent-integration--log-text log)))))
 
+(defun omnigent-integration--server-process (server-url)
+  "Return the integration server process that serves SERVER-URL, or nil.
+Match the port in the process command.  If no command names the port,
+return the only integration server process."
+  (let* ((port
+          (number-to-string (url-port (url-generic-parse-url server-url))))
+         (servers
+          (seq-filter
+           (lambda (process)
+             (string-prefix-p
+              "omnigent-integration-server" (process-name process)))
+           (process-list))))
+    (or (seq-find
+         (lambda (process)
+           (member port (process-command process)))
+         servers)
+        (and (= (length servers) 1) (car servers)))))
+
+(defun omnigent-integration--health-status (server-url)
+  "Return the HTTP status of a short health check of SERVER-URL, or nil."
+  (condition-case nil
+      (let ((response
+             (url-retrieve-synchronously
+              (concat server-url "/health") t t 2)))
+        (when response
+          (unwind-protect
+              (buffer-local-value 'url-http-response-status response)
+            (kill-buffer response))))
+    (error
+     nil)))
+
+(defun omnigent-integration--request-diagnostics
+    (path started timeout pooled)
+  "Describe the state after a request for PATH got no response.
+STARTED is the request start time, TIMEOUT its limit in seconds, and
+POOLED the list of pooled connection statuses when it started."
+  (let ((process
+         (omnigent-integration--server-process omnigent-server-url)))
+    (format
+     (concat
+      "GET %s got no response after %.1f s (timeout %.1f s)\n"
+      "Pooled connections at start: %S\n"
+      "Health check: %s\n"
+      "Server process: %s\n"
+      "Server log tail:\n%s")
+     path (- (float-time) started) timeout pooled
+     (or (omnigent-integration--health-status omnigent-server-url)
+         "no response")
+     (if process
+         (process-status process)
+       "not found")
+     (if (and process (buffer-live-p (process-buffer process)))
+         (omnigent-integration--log-text (process-buffer process))
+       ""))))
+
 (defun omnigent-integration--get-json (path)
-  "Read a JSON object from PATH on the test server."
-  (let ((response
-         (omnigent-integration--retrieve
-          (concat omnigent-server-url path)
+  "Read a JSON object from PATH on the test server.
+When the server does not answer, report diagnostics with the failure."
+  (let* ((timeout
           (if omnigent-integration--deadline
               (max 0 (- omnigent-integration--deadline (float-time)))
-            omnigent-integration--timeout))))
+            omnigent-integration--timeout))
+         (pooled
+          (mapcar
+           #'process-status
+           (omnigent-transport--server-connections omnigent-server-url)))
+         (started (float-time))
+         (response
+          (omnigent-integration--retrieve
+           (concat omnigent-server-url path) timeout)))
+    (unless response
+      (message "%s"
+               (omnigent-integration--request-diagnostics
+                path started timeout pooled)))
     (ert-info ((format "GET %s" path)) (should response))
     (unwind-protect
         (with-current-buffer response
