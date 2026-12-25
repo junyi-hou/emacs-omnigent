@@ -7,7 +7,7 @@
 
 (ert-deftest omnigent-integration-workspace-compare ()
   "Review nested working changes and choose a head and base in that worktree.
-The commit picker lists the uncommitted snapshot before the commits.
+Reopen the commit picker until it lists the uncommitted snapshot first.
 Cancel the comparison at the base prompt."
   (omnigent-integration-with-run
    run
@@ -79,6 +79,27 @@ Cancel the comparison at the base prompt."
                        (string-match-p
                         "Nested change" (buffer-string))))
                     (kill-buffer diff)))
+                 (ert-info
+                  (
+                   "Reopening the commit picker lists uncommitted changes \
+once the host finishes its snapshot")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (let (first)
+                       (omnigent-integration-answering
+                        (list
+                         (cons "Repository" "nested")
+                         (cons
+                          "Workspace commit"
+                          (lambda (_ choices)
+                            (setq first (caar choices))
+                            (signal 'quit nil))))
+                        (omnigent-integration-run-command
+                         #'omnigent-workspace-commit-diff '(4))
+                        (omnigent-integration--wait
+                         (lambda () first)))
+                       (string-suffix-p
+                        " Uncommitted changes" first)))))
                  (omnigent-integration-answering
                   (list
                    (cons "Repository" "nested")
@@ -89,7 +110,8 @@ Cancel the comparison at the base prompt."
                        (string-suffix-p
                         " Uncommitted changes" (caar choices)))
                       (should
-                       (string-suffix-p " Latest" (car (cadr choices))))
+                       (string-suffix-p
+                        " Latest" (car (cadr choices))))
                       (car (cadr choices))))
                    (cons
                     "Compare against"
