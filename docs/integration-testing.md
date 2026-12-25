@@ -31,11 +31,13 @@ requires its own agent configuration, use
 `omnigent-integration--bundle-session`. It uploads the agent files
 with the session and leaves the server defaults intact.
 
+The fixture sets `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL`, so
+Claude Code does not clone its plugin marketplace into the fixture `HOME`.
 After stopping the host, the runner sends `SIGTERM` to remaining processes
-that run with the fixture’s `HOME`, such as Claude Code, and to Codex app
-servers and MCP bridges that use the fixture’s bridge directory. Linux
-exposes `HOME` through procfs; other systems match only the Codex
-arguments. The runner waits for these processes and the other
+that run with the fixture’s `HOME`, such as Claude Code, to processes whose
+arguments name a path in the fixture directory, and to Codex app servers
+and MCP bridges that use the fixture’s bridge directory. Linux exposes
+`HOME` through procfs; other systems match only the arguments. The runner waits for these processes and the other
 descendants to exit before deleting the directory. If the wait times out,
 the runner reports the remaining process IDs and
 leaves the fixture directory intact.
