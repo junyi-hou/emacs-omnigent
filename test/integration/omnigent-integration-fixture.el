@@ -549,9 +549,21 @@ Read it from procfs, so return nil on systems without it."
             "codex_native.mcp_bridge serve-mcp --bridge-dir "
             args))))))
 
+(defvar omnigent-integration--kill-delay 10
+  "Seconds a detached fixture process gets to exit after `SIGTERM'.
+Cleanup sends `SIGKILL' to a process still running after this delay.")
+
+(defvar omnigent-integration--terminated nil
+  "Hash table from detached fixture PIDs to the time cleanup sent `SIGTERM'.
+The value is t once cleanup has sent `SIGKILL'.")
+
 (defun omnigent-integration--stop-detached-processes (root previous)
   "Request shutdown of detached fixture processes and return their live PIDs.
-ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
+ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan.
+Send `SIGKILL' to a process that outlives `SIGTERM' by
+`omnigent-integration--kill-delay' seconds."
+  (unless omnigent-integration--terminated
+    (setq omnigent-integration--terminated (make-hash-table)))
   (let (live)
     (dolist (pid (list-system-processes))
       (let* ((attributes (process-attributes pid))
@@ -562,10 +574,18 @@ ROOT identifies this fixture.  PREVIOUS lists PIDs signaled on the last scan."
                    (omnigent-integration--fixture-process-p
                     pid args root))
           (push pid live)
-          (unless (memq pid previous)
-            (message "Stopping fixture process %d: %s"
-                     pid (truncate-string-to-width args 120))
-            (signal-process pid 'SIGTERM)))))
+          (let ((sent (gethash pid omnigent-integration--terminated)))
+            (cond
+             ((not (memq pid previous))
+              (message "Stopping fixture process %d: %s" pid args)
+              (puthash pid (float-time) omnigent-integration--terminated)
+              (signal-process pid 'SIGTERM))
+             ((and (numberp sent)
+                   (> (- (float-time) sent)
+                      omnigent-integration--kill-delay))
+              (message "Killing fixture process %d" pid)
+              (puthash pid t omnigent-integration--terminated)
+              (signal-process pid 'SIGKILL)))))))
     live))
 
 (defun omnigent-integration-stop (run)

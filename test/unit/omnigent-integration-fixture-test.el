@@ -337,7 +337,7 @@
              "python -m omnigent.harnesses.codex_native.mcp_bridge serve-mcp --bridge-dir "
              bridge))
           (104 . ,(format server bridge))
-          (105 . ,(concat "ls " bridge))))
+          (105 . "ls /other/home/.omnigent/codex-native/session")))
        (scans 0)
        signals)
     (unwind-protect
@@ -404,6 +404,33 @@
           (should-not (file-exists-p root)))
       (when (file-directory-p root)
         (delete-directory root t)))))
+
+(ert-deftest omnigent-integration-stop-kills-processes-that-ignore-term ()
+  "Send SIGKILL to a detached process that outlives SIGTERM."
+  (let ((omnigent-integration--terminated (make-hash-table))
+        (omnigent-integration--kill-delay 0)
+        signals)
+    (cl-letf (((symbol-function 'list-system-processes)
+               (lambda () '(301)))
+              ((symbol-function 'process-attributes)
+               (lambda (_pid)
+                 '((state . "S") (args . "python /fixture/root/x"))))
+              ((symbol-function 'omnigent-integration--process-home)
+               #'ignore)
+              ((symbol-function 'signal-process)
+               (lambda (pid signal)
+                 (push (list pid signal) signals))))
+      (let ((live
+             (omnigent-integration--stop-detached-processes
+              "/fixture/root" nil)))
+        (sleep-for 0.01)
+        (setq live
+              (omnigent-integration--stop-detached-processes
+               "/fixture/root" live))
+        (omnigent-integration--stop-detached-processes
+         "/fixture/root" live))
+      (should
+       (equal (nreverse signals) '((301 SIGTERM) (301 SIGKILL)))))))
 
 (ert-deftest omnigent-integration-fixture-process-matches-root-args ()
   "Match a process that names the fixture root when HOME is unreadable."
