@@ -82,6 +82,9 @@ and explicitly configured test values are inherited from the parent."
         (setenv "OPENAI_BASE_URL" (concat mock-url "/v1"))
         (setenv "ANTHROPIC_API_KEY" "mock-key")
         (setenv "ANTHROPIC_BASE_URL" mock-url))
+      ;; Claude Code otherwise clones its plugin marketplace into the
+      ;; fixture HOME in the background, which can outlive the host.
+      (setenv "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL" "1")
       (setenv "NO_COLOR" "1")
       (copy-sequence process-environment))))
 
@@ -533,6 +536,9 @@ Read it from procfs, so return nil on systems without it."
           (string-equal
            (directory-file-name home)
            (directory-file-name (expand-file-name "home" root))))
+     ;; Systems without procfs hide HOME, but helpers such as a
+     ;; detached `git clone' name a fixture path in their arguments.
+     (string-search (file-name-as-directory root) args)
      ;; App servers and MCP bridges retain the session directory in their
      ;; arguments even after the runner exits and they are reparented.
      (and (string-search directory args)

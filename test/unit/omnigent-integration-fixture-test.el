@@ -289,6 +289,11 @@
            (equal
             (getenv "ANTHROPIC_BASE_URL") "http://127.0.0.1:12345"))
           (should-not (getenv "HTTPS_PROXY"))
+          (should
+           (equal
+            (getenv
+             "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL")
+            "1"))
           (should-not
            (equal (getenv "OPENAI_API_KEY") "user-secret")))
       (delete-directory root t))))
@@ -399,6 +404,25 @@
           (should-not (file-exists-p root)))
       (when (file-directory-p root)
         (delete-directory root t)))))
+
+(ert-deftest omnigent-integration-fixture-process-matches-root-args ()
+  "Match a process that names the fixture root when HOME is unreadable."
+  (let ((root "/tmp/omnigent-integration-abc/"))
+    (cl-letf (((symbol-function 'omnigent-integration--process-home)
+               #'ignore))
+      (should
+       (omnigent-integration--fixture-process-p
+        1
+        (concat
+         "git clone https://example.invalid/m.git "
+         root "home/.claude/plugins/marketplaces/m")
+        root))
+      (should-not
+       (omnigent-integration--fixture-process-p
+        2 "git clone https://example.invalid/m.git /tmp/other" root))
+      (should-not
+       (omnigent-integration--fixture-process-p
+        3 "node /tmp/omnigent-integration-abcdef/cli.js" root)))))
 
 (ert-deftest omnigent-integration-process-home-reads-procfs ()
   "Read HOME from the environment of the current Emacs process."
