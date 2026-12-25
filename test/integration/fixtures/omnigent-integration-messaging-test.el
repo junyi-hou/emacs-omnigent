@@ -2198,7 +2198,29 @@ Search for the opening bracket so that LABEL in the prompt does not match."
       (omnigent-integration--wait
        (lambda ()
          (and completed
-              (equal omnigent-conversation--status "idle"))))))))
+              (equal omnigent-conversation--status "idle")))))
+     (ert-info
+      ("The transcript shows one done compaction block")
+      (omnigent-integration--wait
+       (lambda ()
+         (let ((text
+                (buffer-substring-no-properties
+                 (point-min) omnigent-conversation--request-start)))
+           (and (string-search "\uf14a Conversation compacted\n" text)
+                (not (string-search "Compacting conversation" text))
+                (= (how-many "Conversation compacted"
+                             (point-min)
+                             omnigent-conversation--request-start)
+                   1))))))
+     (ert-info
+      ("The server stores a compaction item")
+      (should
+       (seq-some
+        (lambda (item) (equal (alist-get 'type item) "compaction"))
+        (alist-get
+         'data
+         (omnigent-integration--get-json
+          (format "/v1/sessions/%s/items" id)))))))))
 
 (defun omnigent-integration--log-clear-failure (window events)
   "Log the state after /clear did not open a new session in WINDOW.

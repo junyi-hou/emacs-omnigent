@@ -92,6 +92,8 @@ without waiting for the turn to end.")
 (defvar-local omnigent-conversation--status nil
   "Status from the session snapshot or event stream.")
 (defvar-local omnigent-conversation--section-id nil)
+(defvar-local omnigent-conversation--compaction-id nil
+  "Item ID of the live compaction block, or nil when none is running.")
 (defvar-local omnigent-conversation-change-hook nil
   "Hook run after conversation state changes in this buffer.")
 (defvar-local omnigent-conversation-event-hook nil
@@ -186,6 +188,29 @@ without waiting for the turn to end.")
             (setq omnigent-conversation--order cell))
           (setq omnigent-conversation--order-tail cell)))
       (puthash id item omnigent-conversation--items))))
+
+;; Compaction events carry no item.  The client shows a local item for
+;; them until a snapshot replaces it with the server's compaction item.
+(defun omnigent-conversation--compaction-event (status)
+  "Show the live compaction block with STATUS, or remove it on failure.
+STATUS is \"in_progress\", \"completed\", or \"failed\"."
+  (let ((id omnigent-conversation--compaction-id))
+    (cond
+     ((equal status "failed")
+      (when id
+        (remhash id omnigent-conversation--items)
+        (setq omnigent-conversation--order
+              (delete id omnigent-conversation--order)
+              omnigent-conversation--order-tail
+              (last omnigent-conversation--order))))
+     ((and id (equal status "in_progress")))
+     (t
+      (setq id (or id (format "compaction-%s" (float-time))))
+      (setq omnigent-conversation--section-id nil)
+      (omnigent-conversation--put-item
+       `((id . ,id) (type . "compaction") (status . ,status)))))
+    (setq omnigent-conversation--compaction-id
+          (and (equal status "in_progress") id))))
 
 (defun omnigent-conversation--delta (kind data)
   "Append DATA to an identified item or the active response's KIND section."
@@ -404,6 +429,18 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
                                             nil
                                             (alist-get
                                              'message_id data))))
+    (("response.compaction.in_progress")
+     .
+     ,(lambda (_data)
+        (omnigent-conversation--compaction-event "in_progress")))
+    (("response.compaction.completed")
+     .
+     ,(lambda (_data)
+        (omnigent-conversation--compaction-event "completed")))
+    (("response.compaction.failed")
+     .
+     ,(lambda (_data)
+        (omnigent-conversation--compaction-event "failed")))
     (("response.reasoning.started")
      .
      ,(lambda (_data) (setq omnigent-conversation--section-id nil)))
@@ -854,6 +891,7 @@ shown in a window of a visible frame."
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
           (setq
+           omnigent-conversation--compaction-id nil
            omnigent-conversation--order nil
            omnigent-conversation--order-tail nil))
         (clrhash omnigent-conversation--elicitations)
@@ -2529,6 +2567,12 @@ GROUPED displays reasoning text directly in its parent fold."
           'omnigent-conversation-reasoning)))
       ("function_call"
        (omnigent-conversation--tool-dispatch id item outputs))
+      ("compaction"
+       (insert
+        (if (equal (alist-get 'status item) "in_progress")
+            "\uf252 Compacting conversation"
+          "\uf14a Conversation compacted")
+        "\n\n"))
       ("error"
        (insert
         (propertize "Error:\n"

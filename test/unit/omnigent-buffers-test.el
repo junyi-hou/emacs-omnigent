@@ -4083,6 +4083,98 @@ Pass the prefix argument through to choose steering or queueing."
        (point-min) omnigent-conversation--request-start)
       "Error:\nModel unavailable.\n\nError:\nLive stream error.\n\n"))))
 
+(ert-deftest omnigent-conversation-transcript-renders-compaction ()
+  "Show a server compaction item as its own block without a fold marker."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items
+        .
+        [((id . "call")
+          (type . "function_call")
+          (call_id . "c1")
+          (name . "Bash")
+          (arguments . "{\"description\":\"List files\"}"))
+         ((id . "compact")
+          (type . "compaction")
+          (summary . "User asked to list files.")
+          (last_item_id . "call")
+          (token_count . 6))
+         ((id . "user")
+          (type . "message")
+          (role . "user")
+          (content . "Hello"))])
+       (pending_inputs . []) (pending_elicitations . [])))
+    (omnigent-conversation--transcript-render)
+    (let ((text
+           (buffer-substring-no-properties
+            (point-min) omnigent-conversation--request-start)))
+      (should
+       (string-suffix-p
+        "\n\n\uf14a Conversation compacted\n\nYou:\nHello\n\n" text))
+      (should-not (string-match-p "User asked" text)))))
+
+(defun omnigent-conversation-test--transcript-text ()
+  "Return the rendered transcript text of the current buffer."
+  (omnigent-conversation--transcript-render)
+  (buffer-substring-no-properties
+   (point-min) omnigent-conversation--request-start))
+
+(ert-deftest omnigent-conversation-compaction-events-track-progress ()
+  "Show one running compaction block that turns done on completion."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items . []) (pending_inputs . []) (pending_elicitations . [])))
+    (omnigent-conversation--event
+     "response.compaction.in_progress" '((started_at . 10)))
+    (omnigent-conversation--event
+     "response.compaction.in_progress" '((started_at . 10)))
+    (should
+     (equal
+      (omnigent-conversation-test--transcript-text)
+      "\uf252 Compacting conversation\n\n"))
+    (omnigent-conversation--event
+     "response.compaction.completed" '((total_tokens . 8)))
+    (should
+     (equal
+      (omnigent-conversation-test--transcript-text)
+      "\uf14a Conversation compacted\n\n"))))
+
+(ert-deftest omnigent-conversation-compaction-failure-removes-block ()
+  "Remove the running compaction block when compaction fails."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items
+        .
+        [((id . "user")
+          (type . "message")
+          (role . "user")
+          (content . "Hello"))])
+       (pending_inputs . []) (pending_elicitations . [])))
+    (omnigent-conversation--event
+     "response.compaction.in_progress" nil)
+    (omnigent-conversation--event "response.compaction.failed" nil)
+    (should
+     (equal
+      (omnigent-conversation-test--transcript-text)
+      "You:\nHello\n\n"))
+    (should-not omnigent-conversation--compaction-id)))
+
+(ert-deftest omnigent-conversation-compaction-completed-without-progress ()
+  "Add a done compaction block when only the completion event arrives."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--snapshot
+     200
+     '((items . []) (pending_inputs . []) (pending_elicitations . [])))
+    (omnigent-conversation--event
+     "response.compaction.completed" '((summary . "Summary.")))
+    (should
+     (equal
+      (omnigent-conversation-test--transcript-text)
+      "\uf14a Conversation compacted\n\n"))))
+
 (ert-deftest omnigent-conversation-refresh-preserves-active-region ()
   "Keep both ends of a selection when the reply and earlier text grow."
   (omnigent-conversation-test--buffer
