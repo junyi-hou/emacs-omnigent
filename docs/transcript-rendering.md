@@ -14,6 +14,7 @@ event reconciliation.
 | Reasoning | Text inside a shared fold with tool calls, or a `Thinking` fold when there are no adjacent calls. |
 | Function call | Foldable block with tool name, argument summary, and status in the header; full arguments and output in the body. |
 | Function call output | Merge into its function-call block. |
+| Compaction | A top-level block in the tool header format, without a fold marker or body. Compaction events show `Compacting conversation` with the running icon and change it to `Conversation compacted` with the done icon. A failed compaction removes the block. A snapshot replaces the live block with the server's compaction item. The block ends a tool group. |
 | Error | Show an `Error:` heading and the full message in its own block, without a fold. |
 
 Show each assistant response under one heading. Keep commentary, tool groups, and final
