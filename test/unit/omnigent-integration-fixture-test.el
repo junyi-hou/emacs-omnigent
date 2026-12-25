@@ -28,6 +28,39 @@
       '(("c" f) ("d" g))))
     (should-error (omnigent-integration--fixture-shard groups 3 3))))
 
+(ert-deftest omnigent-integration-request-diagnostics ()
+  "Describe the server process, health, pool, and log after a lost request."
+  (let* ((log (generate-new-buffer " *server-log-test*"))
+         (process
+          (make-process
+           :name "omnigent-integration-server-test"
+           :command '("sh" "-c" "sleep 30" "sh" "--port" "43210")
+           :buffer log
+           :noquery t))
+         (omnigent-server-url "http://127.0.0.1:43210"))
+    (unwind-protect
+        (progn
+          (with-current-buffer log
+            (insert "GET /v1/agents 200 45012ms\n"))
+          (cl-letf (((symbol-function
+                      'omnigent-integration--health-status)
+                     (lambda (url)
+                       (should (equal url omnigent-server-url))
+                       200)))
+            (let ((text
+                   (omnigent-integration--request-diagnostics
+                    "/v1/agents" (- (float-time) 45) 45 '(open))))
+              (should
+               (string-match-p
+                "\\`GET /v1/agents got no response after 4[5-9]\\.[0-9] s (timeout 45\\.0 s)"
+                text))
+              (should (string-search "Pooled connections at start: (open)" text))
+              (should (string-search "Health check: 200" text))
+              (should (string-search "Server process: run" text))
+              (should (string-search "GET /v1/agents 200 45012ms" text)))))
+      (delete-process process)
+      (kill-buffer log))))
+
 (ert-deftest omnigent-integration-mock-host-per-run ()
   "Reuse the mock host only within its own fixture run."
   (let* ((directory (make-temp-file "mock-host-" t))
