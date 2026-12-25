@@ -7,7 +7,10 @@
 
 (ert-deftest omnigent-integration-workspace-compare ()
   "Review nested working changes and choose a head and base in that worktree.
-Reopen the commit picker until it lists the uncommitted snapshot first.
+Where the host keeps snapshots, reopen the commit picker until it lists
+the uncommitted snapshot first.  The macOS fixture keeps the host's data
+under /tmp, where the host refuses to keep snapshots, so there the picker
+lists only commits.
 Cancel the comparison at the base prompt."
   (omnigent-integration-with-run
    run
@@ -22,6 +25,8 @@ Cancel the comparison at the base prompt."
                                (omnigent-integration-run-root run))
              t)))
           (workspace default-directory)
+          ;; See the docstring for why macOS hosts keep no snapshots.
+          (snapshots (not (eq system-type 'darwin)))
           cancelled)
      (dolist (args
               '(("init" "-b" "main")
@@ -79,7 +84,8 @@ Cancel the comparison at the base prompt."
                        (string-match-p
                         "Nested change" (buffer-string))))
                     (kill-buffer diff)))
-                 (ert-info
+                 (when snapshots
+                  (ert-info
                   (
                    "Reopening the commit picker lists uncommitted changes \
 once the host finishes its snapshot")
@@ -99,7 +105,7 @@ once the host finishes its snapshot")
                         (omnigent-integration--wait
                          (lambda () first)))
                        (string-suffix-p
-                        " Uncommitted changes" first)))))
+                        " Uncommitted changes" first))))))
                  (omnigent-integration-answering
                   (list
                    (cons "Repository" "nested")
@@ -107,12 +113,16 @@ once the host finishes its snapshot")
                     "Workspace commit"
                     (lambda (_ choices)
                       (should
-                       (string-suffix-p
-                        " Uncommitted changes" (caar choices)))
-                      (should
-                       (string-suffix-p
-                        " Latest" (car (cadr choices))))
-                      (car (cadr choices))))
+                       (eq snapshots
+                           (string-suffix-p
+                            " Uncommitted changes" (caar choices))))
+                      (let ((latest
+                             (car
+                              (if snapshots
+                                  (cadr choices)
+                                (car choices)))))
+                        (should (string-suffix-p " Latest" latest))
+                        latest)))
                    (cons
                     "Compare against"
                     (lambda (_ choices)
