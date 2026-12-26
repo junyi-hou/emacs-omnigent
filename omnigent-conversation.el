@@ -2569,9 +2569,10 @@ GROUPED displays reasoning text directly in its parent fold."
        (omnigent-conversation--tool-dispatch id item outputs))
       ("compaction"
        (insert
-        (if (equal (alist-get 'status item) "in_progress")
-            "\uf252 Compacting conversation"
-          "\uf14a Conversation compacted")
+        (propertize (if (equal (alist-get 'status item) "in_progress")
+                        "\uf252 Compacting conversation"
+                      "\uf14a Conversation compacted")
+                    'face 'omnigent-session-archived)
         "\n\n"))
       ("error"
        (insert

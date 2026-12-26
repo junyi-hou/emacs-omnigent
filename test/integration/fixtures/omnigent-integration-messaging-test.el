@@ -2177,7 +2177,7 @@ Search for the opening bracket so that LABEL in the prompt does not match."
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-messaging-compact ()
-  "Compact a completed turn with /compact and wait for completion."
+  "Run /compact and check that the result uses the archived face."
   (omnigent-integration-with-session
    (run id "Conversation /compact")
    (omnigent-integration--command-history
@@ -2200,18 +2200,23 @@ Search for the opening bracket so that LABEL in the prompt does not match."
          (and completed
               (equal omnigent-conversation--status "idle")))))
      (ert-info
-      ("The transcript shows one done compaction block")
+      ("The transcript shows one done compaction block with the archived face")
       (omnigent-integration--wait
        (lambda ()
          (let ((text
                 (buffer-substring-no-properties
                  (point-min) omnigent-conversation--request-start)))
-           (and (string-search "\uf14a Conversation compacted\n" text)
-                (not (string-search "Compacting conversation" text))
-                (= (how-many "Conversation compacted"
-                             (point-min)
-                             omnigent-conversation--request-start)
-                   1))))))
+           (when-let* ((start
+                        (string-search
+                         "\uf14a Conversation compacted\n" text)))
+             (and (eq
+                   (get-text-property (+ (point-min) start) 'face)
+                   'omnigent-session-archived)
+                  (not (string-search "Compacting conversation" text))
+                  (= (how-many "Conversation compacted"
+                               (point-min)
+                               omnigent-conversation--request-start)
+                     1)))))))
      (ert-info
       ("The server stores a compaction item")
       (should
