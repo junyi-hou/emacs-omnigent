@@ -274,7 +274,8 @@ TIMEOUT defaults to `omnigent-integration--timeout'."
   (let* ((url-request-method "POST")
          (url-request-extra-headers
           '(("Content-Type" . "application/json")))
-         (url-request-data (json-encode data))
+         (url-request-data
+          (encode-coding-string (json-encode data) 'utf-8))
          (buffer
           (omnigent-integration--retrieve
            url omnigent-integration--timeout)))
