@@ -24,7 +24,7 @@ and how to update this list.
 | Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
 | Fork a session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-fork-from-response`) |
 | Start a conversation in the same workspace with `/new` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-new`) |
-| Compact conversation history with `/compact` and see the compaction block | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
+| Compact conversation history with `/compact` and see the compaction block in the archived face | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |

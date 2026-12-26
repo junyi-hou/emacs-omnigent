@@ -4125,7 +4125,9 @@ Pass the prefix argument through to choose steering or queueing."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--snapshot
      200
-     '((items . []) (pending_inputs . []) (pending_elicitations . [])))
+     '((items . [])
+       (pending_inputs . [])
+       (pending_elicitations . [])))
     (omnigent-conversation--event
      "response.compaction.in_progress" '((started_at . 10)))
     (omnigent-conversation--event
@@ -4134,12 +4136,20 @@ Pass the prefix argument through to choose steering or queueing."
      (equal
       (omnigent-conversation-test--transcript-text)
       "\uf252 Compacting conversation\n\n"))
+    (should
+     (eq
+      (get-text-property (point-min) 'face)
+      'omnigent-session-archived))
     (omnigent-conversation--event
      "response.compaction.completed" '((total_tokens . 8)))
     (should
      (equal
       (omnigent-conversation-test--transcript-text)
-      "\uf14a Conversation compacted\n\n"))))
+      "\uf14a Conversation compacted\n\n"))
+    (should
+     (eq
+      (get-text-property (point-min) 'face)
+      'omnigent-session-archived))))
 
 (ert-deftest omnigent-conversation-compaction-failure-removes-block ()
   "Remove the running compaction block when compaction fails."
