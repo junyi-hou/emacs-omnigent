@@ -2006,6 +2006,65 @@ Search for the opening bracket so that LABEL in the prompt does not match."
          (kill-buffer preview))
        (delete-directory directory t)))))
 
+(ert-deftest omnigent-integration-messaging-table ()
+  "Read an agent reply with a table that contains symbol glyphs.
+Journeys, in order:
+1. See every row of the table drawn at the same width."
+  (omnigent-integration-with-session
+   (run id "Table journey")
+   (let ((prompt "Show device access as a table")
+         (reply
+          (concat
+           "| Device | Shell | Web |\n| --- | --- | --- |\n"
+           "| Laptop | \u2713 | \u2713 |\n| Phone | \u2717 | \u2713 |\n"
+           "| Unknown device | \u2717 | \u2717 |\n")))
+     (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
+     (omnigent-integration-send id prompt)
+     (ert-info
+      ("The reply arrives and its table is aligned")
+      (omnigent-integration--wait
+       (lambda ()
+         (redisplay)
+         (and (equal omnigent-conversation--status "idle")
+              (let ((start
+                     (omnigent-integration--message-position
+                      "| Device")))
+                (and start
+                     (get-text-property start 'display))))))
+      (let ((window (get-buffer-window (current-buffer) t))
+            widths)
+        (should window)
+        (save-excursion
+          (goto-char
+           (omnigent-integration--message-position "| Device"))
+          (dotimes (_ 5)
+            (push (car
+                   (window-text-pixel-size
+                    window
+                    (line-beginning-position)
+                    (line-end-position)))
+                  widths)
+            (forward-line 1)))
+        (ert-info
+         ((format
+           "Rows %S, column %S, glyphs %S"
+           (reverse widths) (frame-char-width)
+           (mapcar
+            (lambda (glyph)
+              (save-excursion
+                (goto-char (point-min))
+                (search-forward glyph)
+                (list
+                 glyph (string-pixel-width glyph)
+                 (let ((inhibit-read-only t))
+                   (string-pixel-width
+                    (buffer-substring (1- (point)) (point))))
+                 (get-text-property (1- (point)) 'face)
+                 (get-text-property (1- (point)) 'display)
+                 (font-at (1- (point)) window))))
+            '("\u2713" "\u2717"))))
+         (should (= (length (delete-dups (copy-sequence widths))) 1))))))))
+
 (ert-deftest omnigent-integration-messaging-new ()
   "Start a new conversation in the same workspace with /new."
   (omnigent-integration-with-session

@@ -2645,6 +2645,42 @@ GROUPED displays reasoning text directly in its parent fold."
                       (buffer-substring-no-properties start limit)))
             (cons (nreverse cells) (nreverse pipes))))))))
 
+(defun omnigent-conversation--string-columns (string)
+  "Return the columns that STRING fills when it is drawn in the frame.
+Measure STRING with its faces, because a face can select a fallback
+font with a different glyph width."
+  ;; ponytail: `string-width' counts fallback-font glyphs such as ✓ as
+  ;; one column even when they draw wider.  Partial columns round up.
+  (if (string-match-p "\\`[[:ascii:]]*\\'" string)
+      (string-width string)
+    ;; Keep only faces: read-only text cannot go into the measuring
+    ;; buffer, and prefixes or display specs would change the width.
+    (let ((plain (substring-no-properties string))
+          (pos 0))
+      (while (< pos (length string))
+        (let ((next
+               (next-single-property-change
+                pos 'face string (length string))))
+          (put-text-property
+           pos next 'face (get-text-property pos 'face string) plain)
+          (setq pos next)))
+      (ceiling (string-pixel-width plain) (frame-char-width)))))
+
+(defun omnigent-conversation--markdown-pad-glyphs (start end)
+  "Draw each non-ASCII glyph from START to END across whole columns."
+  ;; ponytail: wrapped rows are display strings, which cannot hold this
+  ;; spec, so their glyphs only round up to whole columns.
+  (save-excursion
+    (goto-char start)
+    (while (re-search-forward "[^[:ascii:]]" end t)
+      (unless (get-text-property (match-beginning 0) 'display)
+        (put-text-property
+         (match-beginning 0) (point) 'display
+         `(min-width
+           ((,(* (frame-char-width)
+                 (omnigent-conversation--string-columns
+                  (match-string 0)))))))))))
+
 (defun omnigent-conversation--markdown-table-cell (bounds)
   "Return the trimmed bounds and visible width of the cell at BOUNDS."
   (save-excursion
@@ -2660,12 +2696,14 @@ GROUPED displays reasoning text directly in its parent fold."
           (let* ((display (get-text-property (point) 'display))
                  (next (next-property-change (point) nil end)))
             (unless (get-text-property (point) 'invisible)
+              (unless (stringp display)
+                (omnigent-conversation--markdown-pad-glyphs
+                 (point) next))
               (cl-incf width
-                       (string-width
+                       (omnigent-conversation--string-columns
                         (if (stringp display)
                             display
-                          (buffer-substring-no-properties
-                           (point) next)))))
+                          (buffer-substring (point) next)))))
             (goto-char next)))
         (list start end width)))))
 
@@ -2703,12 +2741,16 @@ GROUPED displays reasoning text directly in its parent fold."
                 (used 0)
                 break)
             (while (and (< pos end)
-                        (<= (+ used (char-width (aref value pos)))
+                        (<= (+ used
+                               (omnigent-conversation--string-columns
+                                (substring value pos (1+ pos))))
                             width))
               (let ((char (aref value pos)))
                 (when (and (> pos start) (memq char '(?\s ?\t)))
                   (setq break pos))
-                (cl-incf used (char-width char))
+                (cl-incf used
+                         (omnigent-conversation--string-columns
+                          (substring value pos (1+ pos))))
                 (cl-incf pos)))
             (let ((stop
                    (if (and (< pos end)
@@ -2745,7 +2787,8 @@ GROUPED displays reasoning text directly in its parent fold."
                                   (extra
                                    (max 0
                                         (- width
-                                           (string-width text))))
+                                           (omnigent-conversation--string-columns
+                                            text))))
                                   (left
                                    (pcase alignment
                                      ('r extra)

@@ -5267,6 +5267,25 @@ Pass the prefix argument through to choose steering or queueing."
         (search-forward "```text\n")
         (should-not (get-text-property (point) 'display))))))
 
+(ert-deftest omnigent-conversation-markdown-pads-wide-glyph-cells ()
+  "Pad table cells by the drawn width of glyphs from fallback fonts."
+  (with-temp-buffer
+    (insert "| A | B |\n| --- | --- |\n| \u2713 | x |\n")
+    (cl-letf (((symbol-function 'string-pixel-width)
+               (lambda (string &rest _)
+                 (* 2 (frame-char-width) (length string)))))
+      (omnigent-conversation--markdown-apply (point-min) (point-max) t))
+    (goto-char (point-min))
+    (search-forward "A |")
+    (should (equal (get-text-property (1- (point)) 'display) "  | "))
+    (forward-line 1)
+    (should (equal (get-text-property (point) 'display) "+----+---+"))
+    (search-forward "\u2713")
+    (should
+     (equal
+      (get-text-property (1- (point)) 'display)
+      `(min-width ((,(* 2 (frame-char-width)))))))))
+
 (ert-deftest omnigent-conversation-markdown-reflows-on-resize ()
   "Reflow tables in both directions without invalidating prose."
   (save-window-excursion
