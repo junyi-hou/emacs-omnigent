@@ -47,7 +47,9 @@ Faces: `omnigent-conversation-prompt` for the composer prompt and message labels
 `omnigent-conversation-reasoning` for reasoning, and `omnigent-conversation-error`
 for error headings and interrupt markers. Apply Markdown to ready messages and
 highlight composer text as described in [Markdown](#markdown).
-Do not add a plan panel in v1.
+Show the session plan in the plan block described in
+[conversation-buffer.md](conversation-buffer.md#status-blocks). Do not add a
+separate plan panel.
 
 Show the main worktree folder name as the project name. For a linked
 worktree, append its folder name in parentheses. Use the workspace folder
