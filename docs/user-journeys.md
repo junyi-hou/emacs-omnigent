@@ -78,10 +78,10 @@ Each row names a separate ERT test.
 | Edit only the prompt and verify that the original recurrence rule and other settings survive | Planned `omnigent-integration-automations-edit` |
 | Choose a remote host, workspace and model and verify the saved settings | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-execution` |
 | Configure a managed repository without a connected host | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-managed` |
-| Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-conversation` |
-| Create an automation from a session row with empty instructions and verify the default replay prompt | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-row` |
+| Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-conversation` |
+| Create an automation from a session row with empty instructions and verify the default replay prompt | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-row` |
 | Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-new-sessions` |
-| Continue an existing session and verify that both prompts arrive there | Planned `omnigent-integration-automations-continue` |
+| Continue an existing session and verify that both prompts arrive there | `omnigent-integration-automations-test.el` `omnigent-integration-automations-continue` |
 | Pause, run manually, see the latest result while still paused, then resume | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
 | Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-history` |
 | Open a failed run without a conversation and read the launch error | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-launch-failure` |

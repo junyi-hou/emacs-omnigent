@@ -340,14 +340,24 @@
                (or omnigent-automations--agent-name
                    (alist-get 'agent_id draft)
                    "Choose an agent"))
-       (format
-        "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
-        (or (alist-get 'execution_target draft) "connected_host")
-        (or (alist-get 'host_id draft) "")
-        (or (alist-get 'workspace draft) "Default workspace")
-        (or (alist-get 'model_override draft) "Default")
-        (or (alist-get 'reasoning_effort draft) "Default")
-        (or (alist-get 'permission_mode draft) "Default"))
+       (cond
+        ((alist-get 'session_id draft)
+         (format
+          "Continue   %s (agent, location and permissions inherited)\n"
+          (alist-get 'session_id draft)))
+        ((equal "continue" (alist-get 'session_mode draft))
+         "Session    Continue from first run\n")
+        ((not (alist-get 'source_session_id draft))
+         "Session    New each run\n"))
+       (unless (alist-get 'session_id draft)
+         (format
+          "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
+          (or (alist-get 'execution_target draft) "connected_host")
+          (or (alist-get 'host_id draft) "")
+          (or (alist-get 'workspace draft) "Default workspace")
+          (or (alist-get 'model_override draft) "Default")
+          (or (alist-get 'reasoning_effort draft) "Default")
+          (or (alist-get 'permission_mode draft) "Default")))
        (when-let* ((source
                     (alist-get (quote source_session_id) draft)))
          (format
@@ -411,7 +421,9 @@
                  (quote source_session_id)
                  omnigent-automations--draft)))
       (user-error "Enter automation instructions"))
-    (cons (cons 'prompt prompt) omnigent-automations--draft)))
+    (cons
+     (cons 'prompt prompt)
+     (seq-filter #'cdr omnigent-automations--draft))))
 
 (defun omnigent-automations--saved (status body)
   "Finish saving on HTTP STATUS and BODY, retaining rejected drafts."
@@ -431,6 +443,42 @@
     (message "%s"
              (omnigent-transport-error-message
               "Save automation" status body))))
+
+(defun omnigent-automations--session-choice-p ()
+  "Return whether this draft may change how runs use sessions."
+  (and (eq
+        t
+        (alist-get
+         'scheduled_task_session_modes omnigent-automations--info))
+       (not
+        (alist-get 'source_session_id omnigent-automations--draft))))
+
+(defun omnigent-automations--bound-p ()
+  "Return non-nil for an existing continued session."
+  (alist-get 'session_id omnigent-automations--draft))
+
+(defun omnigent-automations--session-options (rows)
+  "Offer only active top-level external sessions from ROWS."
+  (let (choices)
+    (mapc
+     (lambda (session)
+       (unless (or (alist-get 'parent_session_id session)
+                   (eq t (alist-get 'archived session))
+                   (eq
+                    t
+                    (alist-get
+                     'omnigent.side_chat (alist-get 'labels session)))
+                   (alist-get 'sandbox_provider session)
+                   (not (alist-get 'agent_id session)))
+         (push (cons
+                (format "%s [%s]"
+                        (or (alist-get 'title session)
+                            "Untitled")
+                        (alist-get 'id session))
+                session)
+               choices)))
+     rows)
+    (nreverse choices)))
 
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

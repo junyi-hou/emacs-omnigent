@@ -569,5 +569,53 @@
                    (string-search "Ignored revision" history)))))))
        (omnigent-integration-auto-request "DELETE" path)))))
 
+(ert-deftest omnigent-integration-automations-continue ()
+  "Deliver two manual runs into the same existing session."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (erase-buffer)
+    (insert "Automation check")
+    (omnigent-integration-answering
+     `((omnigent-automation-settings "S" "RET")
+       ("Session mode" . "Continue existing")
+       ("Continue session" .
+        ,(format "Automation fixture [%s]" source)))
+     (omnigent-integration-press "C-c C-o")
+     (ert-info
+      ("Bind the draft to the fixture session")
+      (omnigent-integration--wait
+       (lambda ()
+         (equal
+          source
+          (alist-get 'session_id omnigent-automations--draft))))))
+    (let* ((saved (omnigent-integration-auto-save "Review draft"))
+           (task-id (alist-get 'id saved))
+           (target (concat "/" task-id)))
+      (unwind-protect
+          (progn
+            (omnigent-integration-auto-open task-id)
+            (omnigent-integration-auto-fire run target 2)
+            (ert-info
+             ("Both deliveries have the initial conversation ID")
+             (omnigent-integration--wait
+              (lambda ()
+                (let ((records
+                       (alist-get
+                        'runs
+                        (omnigent-integration-auto-request
+                         "GET" (concat target "/runs")))))
+                  (and (= 2 (length records))
+                       (seq-every-p
+                        (lambda (item)
+                          (and (equal
+                                "succeeded"
+                                (alist-get 'status item))
+                               (equal
+                                source
+                                (alist-get 'conversation_id item))))
+                        records))))
+              120)))
+        (omnigent-integration-auto-request "DELETE" target)))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here

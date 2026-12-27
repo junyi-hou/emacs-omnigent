@@ -64,5 +64,14 @@
       (alist-get 'prompt (omnigent-automations--payload))))
     (set-buffer-modified-p nil)))
 
+(ert-deftest omnigent-automations-session-options ()
+  "Exclude archived sessions and children from the continuation picker."
+  (let ((options
+         (omnigent-automations--session-options
+          '(((id . "1") (agent_id . "a") (archived . t))
+            ((id . "2") (agent_id . "a") (parent_session_id . "1"))
+            ((id . "3") (agent_id . "a") (title . "Review"))))))
+    (should (equal (mapcar #'car options) '("Review [3]")))))
+
 (provide 'omnigent-automations-test)
 ;;; omnigent-automations-test.el ends here

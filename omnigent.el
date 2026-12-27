@@ -7891,8 +7891,17 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   ("n" "Name" omnigent-automation-name)
   ("s" "Schedule" omnigent-automation-schedule)
   ("z" "Time zone" omnigent-automation-zone)
-  ("a" "Agent" omnigent-automation-agent)]
+  ("S"
+   "Session mode"
+   omnigent-automation-session
+   :if omnigent-automations--session-choice-p)
+  ("a"
+   "Agent"
+   omnigent-automation-agent
+   :inapt-if omnigent-automations--bound-p)]
  ["Execution"
+  :if-not
+  omnigent-automations--bound-p
   ("t" "Target" omnigent-automation-target)
   ("w" "Host and workspace" omnigent-automation-workspace)
   ("m" "Model" omnigent-automation-model)
@@ -8087,6 +8096,74 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                  (agent_id . ,(alist-get 'agent_id session))
                  (timezone . "UTC"))
                info)))))))))))
+
+(defun omnigent-automation-session ()
+  "Select fresh sessions, a new continuing session or an existing session."
+  (interactive)
+  (let ((mode
+         (condition-case nil
+             (completing-read "Session mode: "
+                              '("New each run"
+                                "Continue from first run"
+                                "Continue existing")
+                              nil t)
+           (quit
+            nil))))
+    (if (equal mode "Continue existing")
+        (omnigent-automations--request
+         "GET"
+         "/v1/sessions?limit=1000&sort_by=updated_at&order=desc&visibility=mine"
+         (lambda (status body)
+           (if (not
+                (and (omnigent-transport-success-p status)
+                     (listp body)
+                     (vectorp (alist-get 'data body))))
+               (message "%s"
+                        (omnigent-transport-error-message
+                         "Load sessions" status body))
+             (let* ((options
+                     (omnigent-automations--session-options
+                      (alist-get 'data body)))
+                    (session
+                     (and options
+                          (condition-case nil
+                              (cdr
+                               (assoc
+                                (completing-read
+                                 "Continue session: " options
+                                 nil t)
+                                options))
+                            (quit
+                             nil)))))
+               (unless options
+                 (message "No eligible sessions"))
+               (when session
+                 (setq omnigent-automations--agent-name nil)
+                 (omnigent-automations--set 'session_mode "continue")
+                 (omnigent-automations--set
+                  'session_id (alist-get 'id session))
+                 (omnigent-automations--set
+                  'agent_id (alist-get 'agent_id session))
+                 (omnigent-automations--set
+                  'execution_target "connected_host")
+                 (dolist (key
+                          '(model_override
+                            reasoning_effort
+                            permission_mode
+                            base_branch))
+                   (omnigent-automations--set key nil))
+                 (dolist (key '(host_id workspace))
+                   (omnigent-automations--set
+                    key (alist-get key session))))
+               (omnigent-automation--resume-menu)))))
+      (when mode
+        (omnigent-automations--set 'session_id nil)
+        (omnigent-automations--set
+         'session_mode
+         (if (equal mode "New each run")
+             "new"
+           "continue")))
+      (omnigent-automation--resume-menu))))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here
