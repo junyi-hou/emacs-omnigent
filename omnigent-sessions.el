@@ -2280,21 +2280,42 @@ Confirm removal of managed worktrees and local branches before calling."
 (defvar omnigent-session--last-visits (make-hash-table :test 'equal)
   "Map session IDs to their last visit end times or the symbol `unread'.")
 
-(defface omnigent-session-failed '((t :inherit error))
+(defface omnigent-status-running
+  '((t :inherit font-lock-keyword-face))
+  "Face for work in progress."
+  :group 'omnigent)
+(defface omnigent-status-succeeded '((t :inherit success))
+  "Face for successful results."
+  :group 'omnigent)
+(defface omnigent-status-failed '((t :inherit error))
+  "Face for failures."
+  :group 'omnigent)
+(defface omnigent-status-attention '((t :inherit warning))
+  "Face for requests for user action."
+  :group 'omnigent)
+(defface omnigent-status-inactive '((t :inherit shadow))
+  "Face for inactive items."
+  :group 'omnigent)
+(defface omnigent-session-unread '((t :inherit success))
+  "Face for unread sessions."
+  :group 'omnigent)
+(defface omnigent-session-failed
+  '((t :inherit omnigent-status-failed))
   "Face for failed sessions."
   :group 'omnigent)
 (defface omnigent-session-idle '((t :inherit default))
   "Face for idle sessions."
   :group 'omnigent)
-(defface omnigent-session-archived '((t :inherit shadow))
+(defface omnigent-session-archived
+  '((t :inherit omnigent-status-inactive))
   "Face for archived sessions."
   :group 'omnigent)
 (defface omnigent-pr-resolved '((t :inherit shadow :strike-through t))
   "Face for merged and closed pull requests."
   :group 'omnigent)
 (defface omnigent-session-attention
-  '((t :foreground "yellow" :weight bold))
-  "Face for the pending elicitation marker on a project heading."
+  '((t :inherit omnigent-status-attention))
+  "Face for pending requests on project headings and session rows."
   :group 'omnigent)
 
 (define-fringe-bitmap
@@ -2625,9 +2646,7 @@ Confirm removal of managed worktrees and local branches before calling."
                                   "▸ "
                                 "▾ ")
                               (if (and pending (not fringe))
-                                  (propertize
-                                   "! "
-                                   'face 'omnigent-session-attention)
+                                  "! "
                                 "")
                               (if (omnigent-session--project-muted-p
                                    key)
@@ -2640,6 +2659,12 @@ Confirm removal of managed worktrees and local branches before calling."
                              key
                              'face
                              'omnigent-session-project))
+                (when (and pending (not fringe))
+                  (put-text-property
+                   (+ start 2)
+                   (+ start 3)
+                   'face
+                   'omnigent-session-attention))
                 (when (and pending fringe)
                   (omnigent-session--put-fringe-marker
                    start
@@ -2745,7 +2770,7 @@ Confirm removal of managed worktrees and local branches before calling."
 (defun omnigent-session--insert-resource-row
     (id target label indent width project face)
   "Insert LABEL for ID and TARGET at INDENT within WIDTH under PROJECT.
-Use FACE for the full button label."
+Use FACE for the PR state and preserve the check result face."
   (let ((start (point)))
     (insert (make-string indent ?\s))
     (insert-text-button (truncate-string-to-width
@@ -2758,6 +2783,17 @@ Use FACE for the full button label."
                         t
                         'face
                         face)
+    (when-let* ((offset
+                 (text-property-not-all 0 (length label) 'face nil
+                                        label))
+                (end (next-single-property-change offset 'face label))
+                (begin (+ start indent offset))
+                ((< begin (point))))
+      (put-text-property
+       begin
+       (min (point) (+ start indent end))
+       'face
+       (get-text-property offset 'face label)))
     (insert "\n")
     (add-text-properties
      start (point)
@@ -2792,6 +2828,10 @@ Use FACE for the full button label."
                0)))
          (title (alist-get 'title session))
          (state-face (omnigent-session--session-face session))
+         (failure
+          (if (eq state-face 'omnigent-session-failed)
+              "[failed] "
+            ""))
          (age (omnigent--session-age (alist-get 'updated_at session)))
          (updated
           (and (eq state-face 'omnigent-session-idle)
@@ -2803,9 +2843,9 @@ Use FACE for the full button label."
          (face
           (cond
            (pending
-            'warning)
+            'omnigent-session-attention)
            (updated
-            'success)
+            'omnigent-session-unread)
            (t
             state-face)))
          (updated-at
@@ -2841,16 +2881,20 @@ Use FACE for the full button label."
       (insert (aref omnigent--busy-frames 0) " ")
       (let ((overlay (make-overlay (- (point) 2) (1- (point)) nil t)))
         (overlay-put overlay 'omnigent-session-busy t)
+        (overlay-put overlay 'face 'omnigent-status-running)
         (overlay-put
          overlay 'display
          (aref omnigent--busy-frames omnigent-session--busy-frame))
         (push overlay omnigent-session--busy-overlays)))
+
+    (insert failure)
     (insert
      (truncate-string-to-width (if (omnigent-session--muted-p session)
                                    (concat "[muted] " title)
                                  title)
                                (max 1
                                     (- line-width prefix-width
+                                       (string-width failure)
                                        (if updated-at
                                            (+ 1
                                               (string-width
@@ -2895,12 +2939,7 @@ Use FACE for the full button label."
                 (and (equal state "open") (alist-get 'checks pr)))
                (face
                 (pcase status
-                  ("open"
-                   (pcase checks
-                     ("failed" 'error)
-                     ("running" 'warning)
-                     (_ 'success)))
-                  ("draft" 'shadow)
+                  ("draft" 'omnigent-status-inactive)
                   ((or "merged" "closed") 'omnigent-pr-resolved)
                   (_ 'link))))
           (omnigent-session--insert-resource-row
@@ -2909,7 +2948,16 @@ Use FACE for the full button label."
             (format "PR #%s" (alist-get 'number pr))
             (when status
               (if checks
-                  (format " [%s · checks %s]" status checks)
+                  (concat
+                   " [" status " · "
+                   (propertize (concat "checks " checks)
+                               'face
+                               (pcase checks
+                                 ("failed" 'omnigent-status-failed)
+                                 ("running" 'omnigent-status-running)
+                                 ("passed" 'omnigent-status-succeeded)
+                                 (_ face)))
+                   "]")
                 (format " [%s]" status))))
            (+ indent 4) line-width project face)))
       (dolist (child children)

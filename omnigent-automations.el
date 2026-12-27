@@ -9,16 +9,19 @@
 (require 'subr-x)
 
 (defface omnigent-automation-running
-  '((t :inherit font-lock-keyword-face))
+  '((t :inherit omnigent-status-running))
   "Active automation runs."
   :group 'omnigent)
-(defface omnigent-automation-succeeded '((t :inherit success))
+(defface omnigent-automation-succeeded
+  '((t :inherit omnigent-status-succeeded))
   "Successful automation runs."
   :group 'omnigent)
-(defface omnigent-automation-failed '((t :inherit error))
+(defface omnigent-automation-failed
+  '((t :inherit omnigent-status-failed))
   "Failed automation runs."
   :group 'omnigent)
-(defface omnigent-automation-inactive '((t :inherit shadow))
+(defface omnigent-automation-inactive
+  '((t :inherit omnigent-status-inactive))
   "Inactive automations and skipped runs."
   :group 'omnigent)
 
@@ -60,9 +63,11 @@
             (capitalize status))
            (time
             (concat
-             (if (equal status "failed")
-                 "! "
-               "")
+             (pcase status
+               ("failed" "! ")
+               ("succeeded" "✓ ")
+               ("skipped" "– ")
+               (_ ""))
              (omnigent-automations--time time)))
            (status
             (capitalize status))
@@ -231,7 +236,9 @@
                   'face
                   (omnigent-automations--face status))
       (when (> pending 0)
-        (propertize (format " ! %d" pending) 'face 'warning)))
+        (propertize (format " ! %d" pending)
+                    'face
+                    'omnigent-status-attention)))
      (propertize (if (and start end)
                      (format "%16ds" (- end start))
                    "-")

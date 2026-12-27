@@ -39,7 +39,8 @@ Distinguish an empty list from a failed request.
 Apply the automation state face to the name and the latest result face to the
 last run time. For example, a paused automation with a failed run has a dim
 name and an error face on the time. Keep four columns. Append `(paused)` or
-`(completed)` to inactive names. Mark failures with `!` and show active runs
+`(completed)` to inactive names. Mark failures with `!`, successes with `✓`, and skipped
+runs with `–`. Show active runs
 as `Running`. Show the exact state and latest result in the echo area on
 selection and in `help-echo` for mouse users.
 
@@ -63,19 +64,18 @@ same result faces for last run times and the status text of child rows.
 | Meaning | Face | Inherits |
 |---|---|---|
 | Active name, trigger, next run, run start | `default` | |
-| Paused or completed name, skipped run | `omnigent-automation-inactive` | `shadow` |
-| Starting or running | `omnigent-automation-running` | `font-lock-keyword-face` |
-| Succeeded | `omnigent-automation-succeeded` | `success` |
-| Failed | `omnigent-automation-failed` | `error` |
+| Paused or completed name, skipped run | `omnigent-automation-inactive` | `omnigent-status-inactive` |
+| Starting or running | `omnigent-automation-running` | `omnigent-status-running` |
+| Succeeded | `omnigent-automation-succeeded` | `omnigent-status-succeeded` |
+| Failed | `omnigent-automation-failed` | `omnigent-status-failed` |
 | Scheduled or queued, cost | `default` | |
-| Pending approval marker and count | `warning` | |
+| Pending approval marker and count | `omnigent-status-attention` | |
 | Duration, missing values, never run | `shadow` | |
 
 Use the theme's fonts and colors. Enable `hl-line-mode` without obscuring cell
 faces. Keep the standard column headers. Right-align durations and
-costs. Reserve the session spinner for a future live refresh mode.  [Issue
-#420](https://github.com/junyi-hou/emacs-omnigent/issues/420) tracks shared
-status faces across sessions, pull requests, and automations.
+costs. Reserve the session spinner for a future live refresh mode. See the
+[shared status faces](session-tree.md#shared-status-faces).
 
 ## Editor and settings
 

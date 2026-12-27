@@ -376,10 +376,32 @@ to that project. Use `C` to create a project. On a project heading, select Delet
 First, archive and unassign all of its sessions. If a session update
 fails, keep the project. The server has no project archive action.
 
-Use the `warning` face for a session row with `!` and its marker. Show a
+### Shared status faces
+
+Use `M-x customize-face` to change a status across buffers. The shared
+faces inherit theme colors and specify no background. Keep the labels,
+markers and spinners visible when the current line is highlighted.
+
+| Shared face | Inherits | Indicators |
+|---|---|---|
+| `omnigent-status-running` | `font-lock-keyword-face` | Session and conversation spinners, connection progress, active tools, background work, compaction, running PR checks and starting or running automations |
+| `omnigent-status-succeeded` | `success` | Successful tools, completed background work and compaction, passed PR checks and successful runs |
+| `omnigent-status-failed` | `error` | Failed sessions, conversation errors, failed tools, background processes, sandbox failures, failed PR checks and failed runs |
+| `omnigent-status-attention` | `warning` | Session and project requests, conversation prompts for action, sandbox requests and run approvals |
+| `omnigent-status-inactive` | `shadow` | Archived sessions, draft PRs, paused or completed automations and skipped runs |
+
+Existing session, conversation and automation faces inherit these defaults.
+An explicit customization of a child face still takes precedence. Session
+and project requests now share `omnigent-session-attention`. Unread rows
+inherit `success` directly, so changes to the shared outcome face do not
+affect them. Idle sessions keep `omnigent-session-idle`. Prefix failed
+sessions with `[failed]`. The conversation SVG header contains settings
+and usage only. It keeps `diff-header`.
+
+Use `omnigent-session-attention` for a session row with `!` and its marker. Show a
 dot in the left fringe of an idle session when its server update time
 is later than the end of its last visit. If the fringe is unavailable,
-show the dot before the age. Use the `success` face for the row and its
+show the dot before the age. Use `omnigent-session-unread` for the row and its
 dot. The attention marker takes priority. A visit lasts while the
 conversation is selected in a visible window. Clear the dot when a
 visit starts. For rows without a marker, use the idle, failed, or

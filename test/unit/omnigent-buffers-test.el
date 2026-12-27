@@ -340,7 +340,10 @@
             (omnigent--selection)
             (omnigent-session--insert-session-row session 80 0 nil)
             (goto-char (point-min))
-            (should (eq (get-text-property (point) 'face) 'success))
+            (should
+             (eq
+              (get-text-property (point) 'face)
+              'omnigent-session-unread))
             (should (search-forward "• 1m" nil t))
             (call-interactively #'omnigent-session-toggle-unread)
             (should-not
@@ -468,9 +471,13 @@
              (+ (point) 14) (line-end-position))
             (omnigent--session-age "2025-01-01")))
           (should
-           (eq (get-text-property (+ (point) 12) 'face) 'warning))
+           (eq
+            (get-text-property (+ (point) 12) 'face)
+            'omnigent-session-attention))
           (should
-           (eq (get-text-property (+ (point) 6) 'face) 'warning))
+           (eq
+            (get-text-property (+ (point) 6) 'face)
+            'omnigent-session-attention))
           (let* ((spinner (car omnigent-session--busy-overlays))
                  (frame (overlay-get spinner 'display)))
             (should (timerp omnigent-session--busy-timer))
@@ -763,9 +770,12 @@
         "▶ 2 background processes\n\n"))
       (let ((prefix
              (overlay-get
-              omnigent-conversation--background-overlay 'line-prefix)))
-        (should (eq (get-text-property 0 'face prefix)
-                    'omnigent-session-archived)))
+              omnigent-conversation--background-overlay
+              'line-prefix)))
+        (should
+         (eq
+          (get-text-property 0 'face prefix)
+          'omnigent-status-running)))
       (should
        (eq
         (get-text-property
@@ -2051,7 +2061,11 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
             "[{\"type\":\"text\",\"text\":\"{\\\"error\\\": \\\"refused\\\"}\"}]")))))
       (omnigent-conversation--transcript-render)
       (goto-char (point-min))
-      (should (search-forward "\uf2d3 Message @Reviewer" nil t)))))
+      (should (search-forward "\uf2d3 Message @Reviewer" nil t))
+      (should
+       (eq
+        (get-text-property (match-beginning 0) 'face)
+        'omnigent-status-failed)))))
 
 (ert-deftest omnigent-conversation-tool-headings-cover-pi-harness ()
   "Group Pi tool calls and preserve their independently expanded bodies."
@@ -3282,8 +3296,10 @@ Pass the prefix argument through to choose steering or queueing."
             (dolist (row
                      '(("Pending"
                         omnigent-session-exclamation
-                        warning)
-                       ("Updated" omnigent-session-dot success)))
+                        omnigent-session-attention)
+                       ("Updated"
+                        omnigent-session-dot
+                        omnigent-session-unread)))
               (search-forward (car row))
               (should (looking-at " 1hr$"))
               (should
@@ -3350,7 +3366,7 @@ Pass the prefix argument through to choose steering or queueing."
                    (state
                     'omnigent-session-idle)
                    (t
-                    'success))))
+                    'omnigent-session-unread))))
                 (should
                  (looking-at
                   (if state
@@ -3692,44 +3708,48 @@ Pass the prefix argument through to choose steering or queueing."
         'checks
         (car (gethash "test" omnigent-session--pull-requests)))))))
 
+(ert-deftest omnigent-session-failed-row ()
+  "Identify a failed session without color."
+  (with-temp-buffer
+    (omnigent-session--insert-session-row
+     '((id . "failed") (title . "Build") (status . "failed")) 80 0 nil)
+    (goto-char (point-min))
+    (search-forward "[failed] Build")
+    (should
+     (eq
+      (get-text-property (match-beginning 0) 'face)
+      'omnigent-session-failed))))
+
 (ert-deftest omnigent-session-pr-status-faces ()
-  "Apply the status face to the full clickable PR label."
+  "Keep the PR state and check result distinct in one button."
   (let ((omnigent-session--pull-requests
          (make-hash-table :test 'equal))
         (url "https://github.com/example/project/pull/42"))
     (pcase-dolist (`(,state ,draft ,checks ,status ,face)
-                   '(("OPEN" :json-false nil "open" success)
-                     ("OPEN"
-                      nil
-                      "passed"
-                      "open · checks passed"
-                      success)
-                     ("OPEN"
-                      nil
-                      "failed"
-                      "open · checks failed"
-                      error)
+                   '(("OPEN" :json-false nil "open" link)
+                     ("OPEN" nil "passed" "open · checks passed" link)
+                     ("OPEN" nil "failed" "open · checks failed" link)
                      ("OPEN"
                       nil
                       "running"
                       "open · checks running"
-                      warning)
-                     ("OPEN" t nil "draft" shadow)
+                      link)
+                     ("OPEN" t nil "draft" omnigent-status-inactive)
                      ("OPEN"
                       t
                       "passed"
                       "draft · checks passed"
-                      shadow)
+                      omnigent-status-inactive)
                      ("OPEN"
                       t
                       "failed"
                       "draft · checks failed"
-                      shadow)
+                      omnigent-status-inactive)
                      ("OPEN"
                       t
                       "running"
                       "draft · checks running"
-                      shadow)
+                      omnigent-status-inactive)
                      ("MERGED" nil nil "merged" omnigent-pr-resolved)
                      ("CLOSED" t nil "closed" omnigent-pr-resolved)))
       (puthash
@@ -3750,12 +3770,18 @@ Pass the prefix argument through to choose steering or queueing."
           (let ((button (button-at (1- (point)))))
             (should button)
             (should (equal (button-label button) label))
-            (should-not
-             (text-property-not-all
-              (button-start button)
-              (button-end button)
-              'face
-              face))))))))
+            (should
+             (eq
+              (get-text-property (button-start button) 'face) face))
+            (when checks
+              (search-backward "checks")
+              (should
+               (eq
+                (get-text-property (point) 'face)
+                (pcase checks
+                  ("passed" 'omnigent-status-succeeded)
+                  ("failed" 'omnigent-status-failed)
+                  ("running" 'omnigent-status-running)))))))))))
 
 (ert-deftest omnigent-session-list-hides-session-operations ()
   "Expose session operations only through the row action menu."
@@ -4164,8 +4190,7 @@ Pass the prefix argument through to choose steering or queueing."
       "\uf252 Compacting conversation\n\n"))
     (should
      (eq
-      (get-text-property (point-min) 'face)
-      'omnigent-session-archived))
+      (get-text-property (point-min) 'face) 'omnigent-status-running))
     (omnigent-conversation--event
      "response.compaction.completed" '((total_tokens . 8)))
     (should
@@ -4175,7 +4200,7 @@ Pass the prefix argument through to choose steering or queueing."
     (should
      (eq
       (get-text-property (point-min) 'face)
-      'omnigent-session-archived))))
+      'omnigent-status-succeeded))))
 
 (ert-deftest omnigent-conversation-compaction-failure-removes-block ()
   "Remove the running compaction block when compaction fails."

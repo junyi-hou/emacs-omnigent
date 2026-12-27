@@ -30,7 +30,7 @@ and how to update this list.
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
-| Link and unlink pull requests and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
+| Link and unlink pull requests, distinguish draft state from check results, and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
 | Select a nested worktree, review changes and choose a comparison base | `omnigent-integration-workspace-review-test.el` |
 | Search workspace contents and open a result at its matching line | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
@@ -72,7 +72,7 @@ Each row names a separate ERT test.
 
 | Journey | Integration test |
 |---|---|
-| Refresh the four-column list, keep the selected row, and identify a paused name and failed last run by their independent faces and text cues | `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
+| Refresh the four-column list, keep the selected row, and identify a paused name and the latest run result by their independent faces and text cues | `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
 | Write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | `omnigent-integration-automations-test.el` `omnigent-integration-automations-create` |
 | Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | `omnigent-integration-automations-test.el` `omnigent-integration-automations-discard` |
 | Correct a rejected schedule and save again without losing the prompt or settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-save-retry` |
