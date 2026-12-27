@@ -172,5 +172,13 @@
                   (setq header-line-format
                         (omnigent-transport-error-message
                          "List automations" code body)))))))))))))
+(defun omnigent-automations--at-point ()
+  "Return the selected automation, refusing actions on child rows."
+  (or (seq-find
+       (lambda (task)
+         (equal (tabulated-list-get-id) (alist-get 'id task)))
+       omnigent-automations--tasks)
+      (user-error "Select an automation row")))
+
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

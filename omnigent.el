@@ -7623,5 +7623,62 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (omnigent-automations--refresh))
 
 
+(defun omnigent-automation--change
+    (action method &optional data suffix)
+  "Perform ACTION on the selected automation with METHOD, DATA and SUFFIX."
+  (let* ((task (omnigent-automations--at-point))
+         (path
+          (concat
+           omnigent-automations--path
+           "/"
+           (url-hexify-string (alist-get 'id task))
+           suffix)))
+    (omnigent-automations--request
+     method path
+     (lambda (status body)
+       (if (omnigent-transport-success-p status)
+           (progn
+             (omnigent-automations--refresh)
+             (when (= status 202)
+               (message "Run accepted. Press g to refresh")))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   action status body))))
+     data)))
+
+(defun omnigent-automation-run ()
+  "Request one run of the saved automation at point."
+  (interactive)
+  (omnigent-automation--change "Run automation" "POST" nil "/run"))
+
+(defun omnigent-automation-toggle ()
+  "Pause or resume the automation at point."
+  (interactive)
+  (let ((state
+         (pcase (alist-get 'state (omnigent-automations--at-point))
+           ("paused" "active")
+           ("active" "paused")
+           (_
+            (user-error
+             "Only active or paused automations can be toggled")))))
+    (omnigent-automation--change "Change automation state" "PATCH"
+                                 `((state . ,state)))))
+
+(defun omnigent-automation-delete ()
+  "Confirm deletion of the automation at point."
+  (interactive)
+  (let ((task (omnigent-automations--at-point)))
+    (when (yes-or-no-p
+           (format "Delete automation %s? " (alist-get 'name task)))
+      (omnigent-automation--change "Delete automation" "DELETE"))))
+
+(define-key
+ omnigent-automations-mode-map (kbd "k") #'omnigent-automation-delete)
+(define-key
+ omnigent-automations-mode-map (kbd "r") #'omnigent-automation-run)
+(define-key
+ omnigent-automations-mode-map (kbd "t") #'omnigent-automation-toggle)
+
+
 (provide 'omnigent)
 ;;; omnigent.el ends here

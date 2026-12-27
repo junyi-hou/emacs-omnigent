@@ -71,7 +71,7 @@ Each row names a separate ERT test.
 
 | Journey | Integration test |
 |---|---|
-| Refresh the four-column list, keep the selected row, and identify a paused name and failed last run by their independent faces and text cues | `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
+| Refresh the four-column list, keep the selected row, and identify a paused name and failed last run by their independent faces and text cues | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
 | Write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | Planned `omnigent-integration-automations-create` |
 | Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | Planned `omnigent-integration-automations-discard` |
 | Correct a rejected schedule and save again without losing the prompt or settings | Planned `omnigent-integration-automations-save-retry` |
@@ -80,10 +80,10 @@ Each row names a separate ERT test.
 | Create an automation from a session row with empty instructions and verify the default replay prompt | Planned `omnigent-integration-automations-from-row` |
 | Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | Planned `omnigent-integration-automations-new-sessions` |
 | Continue an existing session and verify that both prompts arrive there | Planned `omnigent-integration-automations-continue` |
-| Pause, run manually, see the latest result while still paused, then resume | Planned `omnigent-integration-automations-run-now` |
+| Pause, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
 | Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | Planned `omnigent-integration-automations-history` |
 | Open a failed run without a conversation and read the launch error | Planned `omnigent-integration-automations-launch-failure` |
-| Decline deletion with `k`, check that the automation remains, then confirm and verify removal | Planned `omnigent-integration-automations-delete` |
+| Decline deletion with `k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-test.el` `omnigent-integration-automations-delete` |
 
 Use a separate server configuration for the disabled case. Verify that
 `/v1/info` reports automations unavailable before testing the commands.

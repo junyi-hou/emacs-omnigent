@@ -86,5 +86,78 @@
                0 'face
                (aref (tabulated-list-get-entry) 0)))))))))
 
+(defun omnigent-integration-auto-state (id state)
+  "Wait until ID has STATE in the list."
+  (ert-info
+   ((format "List shows %s as %s" id state))
+   (omnigent-integration--wait
+    (lambda ()
+      (equal
+       state
+       (alist-get
+        'state
+        (seq-find
+         (lambda (item) (equal id (alist-get 'id item)))
+         omnigent-automations--tasks)))))))
+
+(ert-deftest omnigent-integration-automations-run-now ()
+  "Pause, run manually while paused, and resume."
+  (omnigent-integration-auto-task
+    (omnigent-integration-press "t")
+    (omnigent-integration-auto-state id "paused")
+    (omnigent-integration-mock-reply
+     run "Automation check" '(((text . "Ready") (stream . t))) [])
+    (omnigent-integration-press "r")
+    (ert-info
+     ("A paused task still accepts a manual run")
+     (omnigent-integration--wait
+      (lambda ()
+        (alist-get
+         'last_run_status
+         (omnigent-integration-auto-request "GET" path))))
+     (omnigent-integration-press "g")
+     (omnigent-integration--wait
+      (lambda ()
+        (not (equal "Never" (aref (tabulated-list-get-entry) 3)))))
+     (should
+      (equal
+       "paused"
+       (alist-get
+        'state (omnigent-integration-auto-request "GET" path)))))
+    (omnigent-integration-press "t")
+    (omnigent-integration-auto-state id "active")
+    (ert-info
+     ("Server confirms resume")
+     (should
+      (equal
+       "active"
+       (alist-get
+        'state (omnigent-integration-auto-request "GET" path)))))))
+
+(ert-deftest omnigent-integration-automations-delete ()
+  "Decline deletion, then confirm and verify removal."
+  (omnigent-integration-auto-task
+    (omnigent-integration-answering
+     '(("Delete automation" . nil)) (omnigent-integration-press "k"))
+    (ert-info
+     ("Declining keeps the task")
+     (should
+      (equal
+       id
+       (alist-get
+        'id (omnigent-integration-auto-request "GET" path)))))
+    (omnigent-integration-answering
+     '(("Delete automation" . t)) (omnigent-integration-press "k"))
+    (omnigent-integration-auto-state id nil)
+    (ert-info
+     ("Server no longer lists the deleted task")
+     (should-not
+      (seq-find
+       (lambda (item) (equal id (alist-get 'id item)))
+       (alist-get
+        'scheduled_tasks
+        (omnigent-integration-auto-request "GET" "")))))
+    (setq id nil)))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here
