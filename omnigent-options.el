@@ -118,6 +118,8 @@ Nil leaves the conversation buffer undisplayed."
   (let ((map (make-sparse-keymap)))
     (require 'text-mode)
     (set-keymap-parent map text-mode-map)
+    (define-key map (kbd "M-p") #'omnigent-conversation-previous-prompt)
+    (define-key map (kbd "M-n") #'omnigent-conversation-next-prompt)
     (define-key map (kbd "C-c C-c") #'omnigent-conversation-send)
     (define-key
      map (kbd "C-c C-o") #'omnigent-automation-from-session)

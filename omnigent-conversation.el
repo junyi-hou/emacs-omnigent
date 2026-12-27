@@ -2599,6 +2599,7 @@ GROUPED displays reasoning text directly in its parent fold."
                                  :test #'equal))
                                "Agent")
                            ":\n"))
+                        'omnigent-conversation-heading t
                         'face
                         'omnigent-conversation-prompt
                         'font-lock-face
@@ -3719,6 +3720,7 @@ fetch the session once and return SENDER until the title arrives."
                         (cdr peer))))
                   (insert
                    (propertize "Peer Agent:\n"
+                               'omnigent-conversation-heading t
                                'face
                                'omnigent-conversation-prompt
                                'font-lock-face
