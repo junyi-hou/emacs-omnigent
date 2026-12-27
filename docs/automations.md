@@ -2,7 +2,7 @@
 
 Scheduled prompts are implemented for
 [#64](https://github.com/junyi-hou/emacs-omnigent/issues/64). The event
-editor and revised Transient are proposed for
+editor and revised Transient implement
 [#274](https://github.com/junyi-hou/emacs-omnigent/issues/274). The API
 baseline is [Omnigent v0.26.0][upstream]. The server schedules and runs the
 work even when Emacs is closed. Emacs lets users write instructions, choose

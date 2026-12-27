@@ -7756,6 +7756,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (format "%s\n\nStatus: %s\n"
                (alist-get 'name task)
                (alist-get 'status run)))
+      (when-let* ((config (alist-get 'trigger_config task)))
+        (princ
+         (concat
+          "Current trigger settings\n"
+          (omnigent-automations--event-summary config)
+          "Open the conversation for delivered event details.\n")))
       (when (equal "continue" (alist-get 'session_mode task))
         (princ
          "Success means prompt delivery. The agent may still be working.\n"))
@@ -7818,6 +7824,14 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
      omnigent-automations--info info
      omnigent-automations--draft (copy-tree draft)
      omnigent-automations--original original)
+    (when (omnigent-automations--config)
+      (setq omnigent-automations--draft
+            (assq-delete-all 'rrule omnigent-automations--draft)))
+    (when (and (not original)
+               (eq 'event (car (omnigent-automations--types))))
+      (push '(trigger_config
+              . ((provider . "omnigent") (events . [])))
+            omnigent-automations--draft))
     (when original
       (insert (alist-get 'prompt original))
       (goto-char (point-min))
@@ -7919,31 +7933,434 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   "Return to the prompt without saving."
   (interactive))
 
+(defun omnigent-automation-trigger ()
+  "Cycle the trigger without discarding either draft."
+  (interactive)
+  (when (cdr (omnigent-automations--types))
+    (let ((current (omnigent-automations--config)))
+      (omnigent-automations--set
+       'trigger_config
+       (unless current
+         (or omnigent-automations--inactive-trigger
+             '((provider . "omnigent") (events . [])))))
+      (setq omnigent-automations--inactive-trigger current)))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation--filter (key value)
+  "Set event filter KEY to VALUE or remove it when empty."
+  (let ((config (copy-tree (omnigent-automations--config))))
+    (unless config
+      (user-error "Select Event with T first"))
+    (when-let* ((alias
+                 (pcase key
+                   ('agent_ids 'agent_id)
+                   ('project_ids 'project_id))))
+      (setq config (assq-delete-all alias config)))
+    (setf (alist-get key config nil 'remove) value)
+    (omnigent-automations--set 'trigger_config config)))
+
+(defun omnigent-automation--select (key label choices)
+  "Read filter KEY under LABEL using display names and IDs from CHOICES."
+  (let* ((config (omnigent-automations--config))
+         (single (eq key 'created_by_session_id))
+         (old (alist-get key config))
+         (ids
+          (if single
+              (and old (list old))
+            (append old nil)))
+         (alias
+          (pcase key
+            ('agent_ids 'agent_id)
+            ('project_ids 'project_id))))
+    (when (and alias (alist-get alias config))
+      (cl-pushnew (alist-get alias config) ids :test #'equal))
+    (dolist (id ids)
+      (unless (rassoc id choices)
+        (push (cons id id) choices)))
+    (let* ((initial
+            (mapconcat (lambda (id) (car (rassoc id choices))) ids
+                       ","))
+           (answers
+            (if single
+                (list
+                 (completing-read (concat
+                                   label " (empty for any): ")
+                                  choices
+                                  nil t initial))
+              (completing-read-multiple (concat
+                                         label
+                                         " (separate with commas"
+                                         (pcase key
+                                           ('events "")
+                                           ('muted_session_ids
+                                            ", empty for none")
+                                           (_ ", empty for all"))
+                                         "): ")
+                                        choices
+                                        nil t initial)))
+           (selected
+            (delq
+             nil
+             (mapcar
+              (lambda (name) (cdr (assoc name choices))) answers))))
+      (dolist (id selected)
+        (unless (eq key 'events)
+          (setf (alist-get id omnigent-automations--source-names
+                           nil
+                           nil
+                           #'equal)
+                (car (rassoc id choices)))))
+      (omnigent-automation--filter
+       key
+       (cond
+        (single
+         (car selected))
+        ((or selected (eq key 'events))
+         (vconcat selected)))))))
+
+(defun omnigent-automation--sources
+    (key label path &optional previous)
+  "Load source options for KEY and LABEL from PATH after PREVIOUS pages."
+  (omnigent-automations--request
+   "GET" path
+   (lambda (status body)
+     (if (not (omnigent-transport-success-p status))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   label status body))
+       (let ((rows (append previous (alist-get 'data body) nil)))
+         (if (and (eq t (alist-get 'has_more body))
+                  (alist-get 'last_id body))
+             (omnigent-automation--sources key label
+                                           (concat
+                                            (car
+                                             (split-string path "?"))
+                                            "?after="
+                                            (url-hexify-string
+                                             (alist-get
+                                              'last_id body)))
+                                           rows)
+           (when (and (omnigent-automations--config)
+                      (not omnigent-automations--saving))
+             (condition-case nil
+                 (omnigent-automation--select
+                  key label
+                  (mapcar
+                   (lambda (row)
+                     (let ((id (alist-get 'id row)))
+                       (cons
+                        (format "%s [%s]"
+                                (replace-regexp-in-string
+                                 "[,\n]" " "
+                                 (or (alist-get 'name row)
+                                     (alist-get 'title row)
+                                     id))
+                                id)
+                        id)))
+                   rows))
+               (quit
+                nil))
+             (omnigent-automation--resume-menu))))))))
+
+(defun omnigent-automation--labels (text)
+  "Parse comma-separated label pairs in TEXT."
+  (let (labels)
+    (dolist (item (split-string text "," t "[[:space:]]+"))
+      (unless (string-match "\\`\\([^=]+\\)=\\(.*\\)\\'" item)
+        (user-error
+         "Enter each label as key=value. Separate labels with commas"))
+      (setf (alist-get (intern (match-string 1 item)) labels)
+            (match-string 2 item)))
+    labels))
+
+(defun omnigent-automation-events ()
+  "Select events that start the automation."
+  (interactive)
+  (condition-case nil
+      (omnigent-automation--select
+       'events "Events" omnigent-automations--events)
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-schedule-or-sessions ()
+  "Edit the schedule or select source sessions for an event."
+  (interactive)
+  (if (omnigent-automations--config)
+      (omnigent-automation--sources
+       'session_ids "From sessions" "/v1/sessions")
+    (omnigent-automation-schedule)))
+
+(defun omnigent-automation-projects ()
+  "Select projects whose activity can trigger a run."
+  (interactive)
+  (omnigent-automation--sources
+   'project_ids "From projects" "/v1/projects"))
+
+(defun omnigent-automation-agents ()
+  "Select agents whose sessions can trigger a run."
+  (interactive)
+  (omnigent-automation--sources
+   'agent_ids "From agents" "/v1/agents"))
+
+(defun omnigent-automation-creator ()
+  "Select the ancestor of the sessions to monitor."
+  (interactive)
+  (omnigent-automation--sources
+   'created_by_session_id "Created by" "/v1/sessions"))
+
+(defun omnigent-automation-mutes ()
+  "Mute routine events from selected sessions."
+  (interactive)
+  (omnigent-automation--sources
+   'muted_session_ids
+   "Mute sessions except input.requested, turn.failed and ticket.ask"
+   "/v1/sessions"))
+
+(defun omnigent-automation-labels ()
+  "Require matching labels on the source session or ticket."
+  (interactive)
+  (omnigent-automation--filter
+   'labels
+   (omnigent-automation--labels
+    (read-string "Labels (key=value, separate with commas): "
+                 (omnigent-automations--event-text
+                  (omnigent-automations--config) 'labels))))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-title ()
+  "Require text in the title of the source session or ticket."
+  (interactive)
+  (let ((text
+         (read-string "Title contains: "
+                      (alist-get
+                       'title_contains
+                       (omnigent-automations--config)))))
+    (omnigent-automation--filter
+     'title_contains
+     (unless (string-blank-p text)
+       text)))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-own ()
+  "Toggle inclusion of sessions started by this automation."
+  (interactive)
+  (omnigent-automation--filter
+   'include_own_sessions
+   (if (eq
+        t
+        (alist-get
+         'include_own_sessions (omnigent-automations--config)))
+       :json-false t))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-host ()
+  "Pick a connected execution host."
+  (interactive)
+  (let ((buffer (current-buffer)))
+    (omnigent-sessions--read-host
+     (lambda (id)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (when (and id
+                      (not
+                       (equal
+                        id
+                        (alist-get
+                         'host_id omnigent-automations--draft))))
+             (omnigent-automations--set 'host_id id)
+             (omnigent-automations--set 'workspace nil))
+           (omnigent-automation--resume-menu)))))))
+
+(defun omnigent-automation-branch ()
+  "Set the base branch for the managed repository."
+  (interactive)
+  (omnigent-automation--field 'base_branch "Base branch"))
+
+(defun omnigent-automation--label (name key &optional fallback)
+  "Format NAME and the current value of KEY or FALLBACK."
+  (let ((value
+         (or (alist-get key omnigent-automations--draft) fallback)))
+    (if value
+        (format "%s (%s)"
+                name
+                (truncate-string-to-width value 23 nil nil "…"))
+      name)))
+
+(defun omnigent-automation--event-label (name key)
+  "Format NAME with its current event filter KEY."
+  (let ((value
+         (omnigent-automations--event-text
+          (omnigent-automations--config) key)))
+    (if (string-empty-p value)
+        name
+      (format "%s (%s)"
+              name
+              (truncate-string-to-width value 23 nil nil "…")))))
+
 (transient-define-prefix
- omnigent-automation-settings
- ()
- "Edit the local automation draft."
- ["Schedule"
-  ("n" "Name" omnigent-automation-name)
-  ("s" "Schedule" omnigent-automation-schedule)
-  ("z" "Time zone" omnigent-automation-zone)
-  ("S"
-   "Session mode"
-   omnigent-automation-session
-   :if omnigent-automations--session-choice-p)
-  ("a"
-   "Agent"
-   omnigent-automation-agent
-   :inapt-if omnigent-automations--bound-p)]
- ["Execution"
-  :if-not
-  omnigent-automations--bound-p
-  ("t" "Target" omnigent-automation-target)
-  ("w" "Host and workspace" omnigent-automation-workspace)
-  ("m" "Model" omnigent-automation-model)
-  ("e" "Effort" omnigent-automation-effort)
-  ("p" "Permission mode" omnigent-automation-permission)]
- ["Finish" ("RET" "Back to prompt" omnigent-automation-done)]
+ omnigent-automation-settings () "Edit the local automation draft."
+ [:class
+  transient-columns
+  ["Automation"
+   :class transient-column
+   ("n"
+    omnigent-automation-name
+    :description (lambda () (omnigent-automation--label "Name" 'name)))
+   ("T" omnigent-automation-trigger
+    :description
+    (lambda ()
+      (if (omnigent-automations--config)
+          "Trigger (Event)"
+        "Trigger (Schedule)"))
+    :inapt-if (lambda () (not (cdr (omnigent-automations--types)))))
+   ("S" omnigent-automation-session
+    :if omnigent-automations--session-choice-p
+    :description
+    (lambda ()
+      (omnigent-automation--label "Session" 'session_mode "new")))
+   ("a" omnigent-automation-agent
+    :inapt-if omnigent-automations--bound-p
+    :description
+    (lambda ()
+      (concat
+       "Agent "
+       (or omnigent-automations--agent-name
+           (alist-get 'agent_id omnigent-automations--draft)
+           ""))))
+   "Execution"
+   ("t" omnigent-automation-target
+    :if-not omnigent-automations--bound-p
+    :description
+    (lambda ()
+      (if (omnigent-automations--managed-p)
+          "Host type (Managed sandbox)"
+        "Host type (External)")))
+   ("h" omnigent-automation-host
+    :if-not
+    (lambda ()
+      (or (omnigent-automations--bound-p)
+          (omnigent-automations--managed-p)))
+    :description (lambda () (omnigent-automation--label "Host" 'host_id)))
+   ("w" omnigent-automation-workspace
+    :if-not
+    (lambda ()
+      (or (omnigent-automations--bound-p)
+          (omnigent-automations--managed-p)))
+    :description (lambda () (omnigent-automation--label "Workspace" 'workspace)))
+   ("r" omnigent-automation-workspace
+    :if-not
+    (lambda ()
+      (or (omnigent-automations--bound-p)
+          (not (omnigent-automations--managed-p))))
+    :description (lambda () (omnigent-automation--label "Repository" 'workspace)))
+   ("b" omnigent-automation-branch
+    :if-not
+    (lambda ()
+      (or (omnigent-automations--bound-p)
+          (not (omnigent-automations--managed-p))))
+    :description
+    (lambda ()
+      (omnigent-automation--label "Base branch" 'base_branch)))
+   ("m"
+    omnigent-automation-model
+    :if-not omnigent-automations--bound-p
+    :description (lambda () (omnigent-automation--label "Model" 'model_override)))
+   ("e" omnigent-automation-effort
+    :if-not omnigent-automations--bound-p
+    :description
+    (lambda ()
+      (omnigent-automation--label "Effort" 'reasoning_effort)))
+   ("p" omnigent-automation-permission
+    :if-not omnigent-automations--bound-p
+    :description
+    (lambda ()
+      (omnigent-automation--label "Permission" 'permission_mode)))
+   "Finish" ("RET" "Back to prompt" omnigent-automation-done)]
+  ["Schedule"
+   :class transient-column
+   :if (lambda () (not (omnigent-automations--config)))
+   ("s"
+    omnigent-automation-schedule-or-sessions
+    :description (lambda () (omnigent-automation--label "Schedule" 'rrule)))
+   ("z"
+    omnigent-automation-zone
+    :description (lambda () (omnigent-automation--label "Time zone" 'timezone)))]
+  [:class
+   transient-column
+   :if
+   (lambda ()
+     (and (memq 'schedule (omnigent-automations--types))
+          (omnigent-automations--config)))
+   :description (lambda () (propertize "Schedule" 'face 'shadow))
+   :setup-children
+   (lambda (_)
+     (mapcar
+      (lambda (text) (propertize text 'face 'shadow))
+      '("s Schedule" "z Time zone")))]
+  ["Event"
+   :class transient-column
+   :if (lambda () (omnigent-automations--config))
+   ("E"
+    omnigent-automation-events
+    :description (lambda () (omnigent-automation--event-label "Events" 'events)))
+   ("P" omnigent-automation-projects
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "From projects" 'project_ids)))
+   ("A" omnigent-automation-agents
+    :description
+    (lambda ()
+      (omnigent-automation--event-label "From agents" 'agent_ids)))
+   ("s" omnigent-automation-schedule-or-sessions
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "From sessions" 'session_ids)))
+   ("C" omnigent-automation-creator
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "Created by" 'created_by_session_id)))
+   ("L"
+    omnigent-automation-labels
+    :description (lambda () (omnigent-automation--event-label "Labels" 'labels)))
+   ("f" omnigent-automation-title
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "Title contains" 'title_contains)))
+   ("M" omnigent-automation-mutes
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "Muted sessions" 'muted_session_ids)))
+   ("O" omnigent-automation-own
+    :description
+    (lambda ()
+      (omnigent-automation--event-label
+       "Include own" 'include_own_sessions)))]
+  [:class
+   transient-column
+   :if
+   (lambda ()
+     (and (memq 'event (omnigent-automations--types))
+          (not (omnigent-automations--config))))
+   :description (lambda () (propertize "Event" 'face 'shadow))
+   :setup-children
+   (lambda (_)
+     (mapcar
+      (lambda (text) (propertize text 'face 'shadow))
+      '("E Events"
+        "P From projects"
+        "A From agents"
+        "s From sessions"
+        "C Created by"
+        "L Labels"
+        "f Title contains"
+        "M Muted sessions"
+        "O Include own")))]]
  (interactive)
  (unless (derived-mode-p 'omnigent-automation-edit-mode)
    (user-error "Open an automation draft"))
@@ -8000,24 +8417,19 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
  #'omnigent-automation-cancel)
 
 (defun omnigent-automation-target ()
-  "Choose the execution environment, clearing incompatible locations."
+  "Cycle host types while retaining each location in the editor."
   (interactive)
-  (condition-case nil
-      (let ((target
-             (completing-read "Execution target: "
-                              '("connected_host" "managed_sandbox")
-                              nil
-                              t)))
-        (unless (equal
-                 target
-                 (alist-get
-                  'execution_target omnigent-automations--draft
-                  "connected_host"))
-          (dolist (key '(workspace host_id base_branch))
-            (omnigent-automations--set key nil))
-          (omnigent-automations--set 'execution_target target)))
-    (quit
-     nil))
+  (let ((saved omnigent-automations--inactive-location))
+    (setq omnigent-automations--inactive-location nil)
+    (dolist (key '(host_id workspace base_branch))
+      (push (cons key (alist-get key omnigent-automations--draft))
+            omnigent-automations--inactive-location)
+      (omnigent-automations--set key (alist-get key saved)))
+    (omnigent-automations--set
+     'execution_target
+     (if (omnigent-automations--managed-p)
+         "connected_host"
+       "managed_sandbox")))
   (omnigent-automation--resume-menu))
 
 (defun omnigent-automation-workspace ()
@@ -8036,7 +8448,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                (omnigent-automations--set 'host_id (car location))
                (omnigent-automations--set 'workspace (cdr location)))
              (omnigent-automation--resume-menu))))
-       omnigent-automations--draft))))
+       omnigent-automations--draft
+       (alist-get 'host_id omnigent-automations--draft)))))
 
 (defun omnigent-automation--field (key label &optional choices)
   "Read KEY using LABEL and optional CHOICES, with blank for the default."

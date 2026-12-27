@@ -11,6 +11,12 @@
   "Interact with Omnigent servers."
   :group 'applications)
 
+(defcustom omnigent-automation-trigger-types 'all
+  "Trigger columns to show when composing an automation.
+Use all or select at least one type.  A saved trigger remains editable."
+  :type '(choice (const all) (set (const schedule) (const event)))
+  :group 'omnigent)
+
 (defgroup omnigent-transport nil
   "Transport settings for Omnigent."
   :group 'applications)

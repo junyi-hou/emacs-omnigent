@@ -71,11 +71,17 @@ Run `M-x omnigent-automations` to list scheduled tasks. Press `TAB` to show
 recent runs and `RET` on a run to open its conversation. Press `r` on the
 automation to run it now, `t` to pause or resume it, or `k` to delete it.
 
-Press `c` to create a scheduled prompt or `e` to edit one. Write instructions
+Press `c` to create an automation or `e` to edit one. Write instructions
 in Markdown. Use `C-c C-o` for settings, `C-c C-c` to save, and `C-c C-k` to
 cancel. To start each run from a copy of an existing conversation, press `C-c
 C-o` in that conversation or choose **Create automation** from its session row
-menu. See the [automation design](docs/automations.md).
+menu.
+
+In settings, press `T` to switch between Schedule and Event. Press `t` to
+change the host type. For events, choose event types with `E` and source
+sessions with `s`. Use `S` to select the conversation that receives the
+instructions. The server must enable session triggers. See the
+[automation design](docs/automations.md).
 
 ### Conversations
 
