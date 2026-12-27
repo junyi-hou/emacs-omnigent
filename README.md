@@ -27,20 +27,23 @@ agents. This design gives you four benefits.
 
 ### How other Emacs clients compare
 
-Several clients support multiple agents. The main differences are where the
-work runs and how Emacs accesses remote files.
-
 - [agent-shell](https://github.com/xenodium/agent-shell) uses TRAMP to start
-  an agent when the working directory is remote.
+  agents in remote working directories. During review, opening files through
+  TRAMP can make Emacs wait for repeated network requests. Omnigent fetches
+  file previews, workspace diffs, and GitHub pull request diffs through its
+  API. It displays them in [local buffers](#tramp-performance) so routine
+  buffer updates avoid TRAMP calls.
 
-- [gptel](https://github.com/karthink/gptel) runs its client-side tools
-  inside Emacs. Those tools need Emacs to stay open.
+- [gptel](https://github.com/karthink/gptel) runs client-side tools inside
+  Emacs. Those tools need Emacs to stay open. Omnigent agents run their
+  tools on the execution host and can keep working after you close Emacs.
 
-- [AI Code Interface](https://github.com/tninja/ai-code-interface.el) offers
-  common commands across backends. Its [handoff
-  workflow](https://github.com/tninja/ai-code-interface.el#readme) saves
-  context for another session. With Omnigent, you can open the same live
-  session on your phone.
+- [AI Code Interface](https://github.com/tninja/ai-code-interface.el)
+  provides common Emacs commands across backends. Some backends also support
+  mobile access. For example, [Claude Code Remote
+  Control](https://code.claude.com/docs/en/remote-control) lets you continue
+  a running session on the web or in the Claude mobile app. With Omnigent,
+  you can use one mobile client for sessions across agents and hosts.
 
 ## Features
 
