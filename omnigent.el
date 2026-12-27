@@ -7855,6 +7855,14 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
            (when agent
+             (unless (equal
+                      (alist-get
+                       'agent_id omnigent-automations--draft)
+                      (alist-get 'id agent))
+               (dolist (key
+                        '(model_override
+                          reasoning_effort permission_mode))
+                 (omnigent-automations--set key nil)))
              (setq omnigent-automations--agent-name
                    (alist-get 'name agent))
              (omnigent-automations--set
@@ -7875,6 +7883,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   ("s" "Schedule" omnigent-automation-schedule)
   ("z" "Time zone" omnigent-automation-zone)
   ("a" "Agent" omnigent-automation-agent)]
+ ["Execution"
+  ("t" "Target" omnigent-automation-target)
+  ("w" "Host and workspace" omnigent-automation-workspace)
+  ("m" "Model" omnigent-automation-model)
+  ("e" "Effort" omnigent-automation-effort)
+  ("p" "Permission mode" omnigent-automation-permission)]
  ["Finish" ("RET" "Back to prompt" omnigent-automation-done)]
  (interactive)
  (unless (derived-mode-p 'omnigent-automation-edit-mode)
@@ -7919,6 +7933,91 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
  omnigent-automation-edit-mode-map
  (kbd "C-c C-k")
  #'omnigent-automation-cancel)
+
+(defun omnigent-automation-target ()
+  "Choose the execution environment, clearing incompatible locations."
+  (interactive)
+  (condition-case nil
+      (let ((target
+             (completing-read "Execution target: "
+                              '("connected_host" "managed_sandbox")
+                              nil
+                              t)))
+        (unless (equal
+                 target
+                 (alist-get
+                  'execution_target omnigent-automations--draft
+                  "connected_host"))
+          (dolist (key '(workspace host_id base_branch))
+            (omnigent-automations--set key nil))
+          (omnigent-automations--set 'execution_target target)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-workspace ()
+  "Select a remote workspace or a managed repository."
+  (interactive)
+  (if (equal
+       "managed_sandbox"
+       (alist-get 'execution_target omnigent-automations--draft))
+      (omnigent-automation--field 'workspace "Repository URL")
+    (let ((buffer (current-buffer)))
+      (omnigent-sessions--read-workspace
+       (lambda (location)
+         (when (buffer-live-p buffer)
+           (with-current-buffer buffer
+             (when location
+               (omnigent-automations--set 'host_id (car location))
+               (omnigent-automations--set 'workspace (cdr location)))
+             (omnigent-automation--resume-menu))))
+       omnigent-automations--draft))))
+
+(defun omnigent-automation--field (key label &optional choices)
+  "Read KEY using LABEL and optional CHOICES, with blank for the default."
+  (condition-case nil
+      (let* ((prompt (concat label " (blank for default): "))
+             (initial (alist-get key omnigent-automations--draft))
+             (answer
+              (if choices
+                  (completing-read prompt choices nil nil initial)
+                (read-string prompt initial))))
+        (omnigent-automations--set
+         key
+         (unless (string-blank-p answer)
+           answer)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-model ()
+  "Set a model override for new sessions."
+  (interactive)
+  (omnigent-automation--field 'model_override "Model ID"))
+
+(defun omnigent-automation-effort ()
+  "Choose reasoning effort for new sessions."
+  (interactive)
+  (omnigent-automation--field 'reasoning_effort "Reasoning effort"
+                              '("none"
+                                "minimal"
+                                "low"
+                                "medium"
+                                "high"
+                                "xhigh"
+                                "max"
+                                "ultra")))
+
+(defun omnigent-automation-permission ()
+  "Choose a harness permission override validated by the server."
+  (interactive)
+  (omnigent-automation--field 'permission_mode "Permission mode"
+                              '("default"
+                                "ask-for-approval"
+                                "auto"
+                                "read-only"
+                                "approve-for-me"
+                                "acceptEdits")))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

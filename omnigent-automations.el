@@ -340,6 +340,15 @@
                (or omnigent-automations--agent-name
                    (alist-get 'agent_id draft)
                    "Choose an agent"))
+       (format
+        "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
+        (or (alist-get 'execution_target draft) "connected_host")
+        (or (alist-get 'host_id draft) "")
+        (or (alist-get 'workspace draft) "Default workspace")
+        (or (alist-get 'model_override draft) "Default")
+        (or (alist-get 'reasoning_effort draft) "Default")
+        (or (alist-get 'permission_mode draft) "Default"))
+       "Runs may wait for approval.\n"
        "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
       'face 'shadow))))
 

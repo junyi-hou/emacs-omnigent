@@ -400,5 +400,63 @@
         (omnigent-integration-auto-request
          "DELETE" (concat "/" (alist-get 'id saved)))))))
 
+(ert-deftest omnigent-integration-automations-execution ()
+  "Save a remote workspace and model from the automation menu."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (let ((root
+           (directory-file-name (omnigent-integration-run-root run))))
+      (omnigent-integration-answering
+       `((omnigent-automation-settings "m" "w" "RET")
+         ("Model ID" . "mock-model")
+         ("Workspace on" . ,root))
+       (omnigent-integration-press "C-c C-o")
+       (ert-info
+        ("Remote workspace selection completes")
+        (omnigent-integration--wait
+         (lambda
+           ()
+           (alist-get 'workspace omnigent-automations--draft)))))
+      (let ((saved (omnigent-integration-auto-save "Review draft")))
+        (unwind-protect
+            (ert-info
+             ("The host and workspace match the chosen model environment")
+             (should
+              (equal
+               (alist-get 'host_id saved)
+               (omnigent-integration-run-mock-host-id run)))
+             (should
+              (equal
+               root
+               (directory-file-name (alist-get 'workspace saved))))
+             (should
+              (equal "mock-model" (alist-get 'model_override saved))))
+          (omnigent-integration-auto-request
+           "DELETE" (concat "/" (alist-get 'id saved))))))))
+
+(ert-deftest omnigent-integration-automations-managed ()
+  "Configure a managed repository without sending a connected host."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "t" "w" "RET")
+       ("Execution target" . "managed_sandbox")
+       ("Repository URL" . "https://github.com/example/repo"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("The draft uses a managed repository without a host")
+     (should
+      (equal
+       "managed_sandbox"
+       (alist-get 'execution_target omnigent-automations--draft)))
+     (should
+      (equal
+       "https://github.com/example/repo"
+       (alist-get 'workspace omnigent-automations--draft)))
+     (should-not (alist-get 'host_id omnigent-automations--draft)))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here
