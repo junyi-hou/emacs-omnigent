@@ -34,36 +34,44 @@
             (forward-line))
           (equal (tabulated-list-get-id) id)))))))
 
+(defmacro omnigent-integration-auto-session (args &rest body)
+  "Run BODY with session ARGS on the event-enabled scheduler."
+  (declare (indent 1))
+  `(let
+       ((omnigent-integration--server-environment
+         '("OMNIGENT_FEATURES=automations,automations_v2,session_triggers")))
+     (omnigent-integration-with-session ,args ,@body)))
+
 (defmacro omnigent-integration-auto-task (&rest body)
   "Run BODY with a fresh scheduled task and mock host."
   (declare (indent 0))
-  `(omnigent-integration-with-session
-    (run source "Automation fixture")
-    (let*
-        ((agent
-          (seq-find
-           (lambda (a) (equal "codex-native-ui" (alist-get 'name a)))
-           (alist-get
-            'data (omnigent-integration--get-json "/v1/agents"))))
-         (task
-          (omnigent-integration-auto-request
-           "POST" ""
-           `((name . "Daily check")
-             (prompt . "Automation check")
-             (agent_id . ,(alist-get 'id agent))
-             (model_override . "mock-model")
-             (rrule
-              .
-              "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=1;BYHOUR=8;BYMINUTE=0"))))
-         (id (alist-get 'id task))
-         (path (concat "/" id)))
-      (ignore source)
-      (unwind-protect
-          (progn
-            (omnigent-integration-auto-open id)
-            ,@body)
-        (when id
-          (omnigent-integration-auto-request "DELETE" path))))))
+  `(omnigent-integration-auto-session (run
+                                       source "Automation fixture")
+     (let*
+         ((agent
+           (seq-find
+            (lambda (a) (equal "codex-native-ui" (alist-get 'name a)))
+            (alist-get
+             'data (omnigent-integration--get-json "/v1/agents"))))
+          (task
+           (omnigent-integration-auto-request
+            "POST" ""
+            `((name . "Daily check")
+              (prompt . "Automation check")
+              (agent_id . ,(alist-get 'id agent))
+              (model_override . "mock-model")
+              (rrule
+               .
+               "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=1;BYHOUR=8;BYMINUTE=0"))))
+          (id (alist-get 'id task))
+          (path (concat "/" id)))
+       (ignore source)
+       (unwind-protect
+           (progn
+             (omnigent-integration-auto-open id)
+             ,@body)
+         (when id
+           (omnigent-integration-auto-request "DELETE" path))))))
 
 (ert-deftest omnigent-integration-automations-list ()
   "Refresh a four-column automation list and keep the selected task."
@@ -443,8 +451,7 @@
   (omnigent-integration-auto-task
     (omnigent-integration-auto-draft "FREQ=HOURLY")
     (omnigent-integration-answering
-     '((omnigent-automation-settings "t" "w" "RET")
-       ("Execution target" . "managed_sandbox")
+     '((omnigent-automation-settings "t" "r" "RET")
        ("Repository URL" . "https://github.com/example/repo"))
      (omnigent-integration-press "C-c C-o"))
     (ert-info
@@ -505,69 +512,67 @@
 
 (ert-deftest omnigent-integration-automations-from-row ()
   "Create from a session row and request default replay instructions."
-  (omnigent-integration-with-session
-   (run id "Copy from row")
-   (let ((task (omnigent-integration-auto-snapshot run id t)))
-     (unwind-protect
-         (ert-info
-          ("The server stores a copy and an empty replay prompt")
-          (should (alist-get 'source_session_id task))
-          (should-not (equal id (alist-get 'source_session_id task)))
-          (should (string-empty-p (alist-get 'prompt task))))
-       (omnigent-integration-auto-request
-        "DELETE" (concat "/" (alist-get 'id task)))))))
+  (omnigent-integration-auto-session (run id "Copy from row")
+    (let ((task (omnigent-integration-auto-snapshot run id t)))
+      (unwind-protect
+          (ert-info
+           ("The server stores a copy and an empty replay prompt")
+           (should (alist-get 'source_session_id task))
+           (should-not (equal id (alist-get 'source_session_id task)))
+           (should (string-empty-p (alist-get 'prompt task))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id task)))))))
 
 (ert-deftest omnigent-integration-automations-from-conversation ()
   "Check two runs start from a copy made before later messages."
-  (omnigent-integration-with-session
-   (run id "Copy from conversation")
-   (let* ((source-buffer (current-buffer))
-          (task (omnigent-integration-auto-snapshot run id nil))
-          (task-id (alist-get 'id task))
-          (path (concat "/" task-id)))
-     (unwind-protect
-         (progn
-           (pop-to-buffer source-buffer)
-           (omnigent-integration-mock-reply
-            run "Later revision" '(((text . "Ignored revision"))))
-           (omnigent-integration-send id "Later revision")
-           (ert-info
-            ("The original has changed after saving")
-            (omnigent-integration--wait
-             (lambda ()
-               (omnigent-integration--message-position
-                "Ignored revision"))))
-           (omnigent-integration-auto-open task-id)
-           (omnigent-integration-auto-fire run path 2)
-           (ert-info
-            ("Both runs inherit only the original history")
-            (let ((runs
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (let ((records
-                             (alist-get
-                              'runs
-                              (omnigent-integration-auto-request
-                               "GET" (concat path "/runs")))))
-                        (and (= 2 (length records))
-                             (seq-every-p
-                              (lambda (r)
-                                (alist-get 'conversation_id r))
-                              records)
-                             records)))
-                    120)))
-              (dolist (record (append runs nil))
-                (let ((history
-                       (prin1-to-string
-                        (omnigent-integration--get-json
-                         (format
-                          "/v1/sessions/%s/items"
-                          (alist-get 'conversation_id record))))))
-                  (should
-                   (string-search "Review convention 123" history))
-                  (should-not
-                   (string-search "Ignored revision" history)))))))
-       (omnigent-integration-auto-request "DELETE" path)))))
+  (omnigent-integration-auto-session (run id "Copy from conversation")
+    (let* ((source-buffer (current-buffer))
+           (task (omnigent-integration-auto-snapshot run id nil))
+           (task-id (alist-get 'id task))
+           (path (concat "/" task-id)))
+      (unwind-protect
+          (progn
+            (pop-to-buffer source-buffer)
+            (omnigent-integration-mock-reply
+             run "Later revision" '(((text . "Ignored revision"))))
+            (omnigent-integration-send id "Later revision")
+            (ert-info
+             ("The original has changed after saving")
+             (omnigent-integration--wait
+              (lambda ()
+                (omnigent-integration--message-position
+                 "Ignored revision"))))
+            (omnigent-integration-auto-open task-id)
+            (omnigent-integration-auto-fire run path 2)
+            (ert-info
+             ("Both runs inherit only the original history")
+             (let ((runs
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (let ((records
+                              (alist-get
+                               'runs
+                               (omnigent-integration-auto-request
+                                "GET" (concat path "/runs")))))
+                         (and (= 2 (length records))
+                              (seq-every-p
+                               (lambda (r)
+                                 (alist-get 'conversation_id r))
+                               records)
+                              records)))
+                     120)))
+               (dolist (record (append runs nil))
+                 (let ((history
+                        (prin1-to-string
+                         (omnigent-integration--get-json
+                          (format
+                           "/v1/sessions/%s/items"
+                           (alist-get 'conversation_id record))))))
+                   (should
+                    (string-search "Review convention 123" history))
+                   (should-not
+                    (string-search "Ignored revision" history)))))))
+        (omnigent-integration-auto-request "DELETE" path)))))
 
 (ert-deftest omnigent-integration-automations-continue ()
   "Deliver two manual runs into the same existing session."
@@ -648,6 +653,281 @@
            (should
             (equal
              (alist-get 'rrule task) (alist-get 'rrule saved)))))))))
+
+(ert-deftest omnigent-integration-automations-trigger-cycle ()
+  "Keep each trigger's values when cycling the columns."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "E" "T" "RET")
+       ("Events (separate with commas)" . "Turn completed"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("Schedule restored without an active event")
+     (should-not
+      (alist-get 'trigger_config omnigent-automations--draft))
+     (should
+      (equal
+       "FREQ=HOURLY" (alist-get 'rrule omnigent-automations--draft))))
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "RET"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("The event selection survived the round trip")
+     (should
+      (equal
+       ["turn.completed"]
+       (alist-get
+        'events
+        (alist-get 'trigger_config omnigent-automations--draft)))))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
+(ert-deftest omnigent-integration-automations-trigger-keys ()
+  "Use s for whichever trigger column is active."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=DAILY")
+    (omnigent-integration-answering
+     `((omnigent-automation-settings "T" "s" "T" "s" "RET")
+       ("From sessions" .
+        ,(format "Automation fixture [%s]" source))
+       ("Repeat" . "Hourly"))
+     (omnigent-integration-press "C-c C-o")
+     (ert-info
+      ("The session picker returns to the schedule picker")
+      (omnigent-integration--wait
+       (lambda ()
+         (equal
+          "FREQ=HOURLY"
+          (alist-get 'rrule omnigent-automations--draft))))
+      (should
+       (equal
+        (vector source)
+        (alist-get
+         'session_ids omnigent-automations--inactive-trigger)))))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
+(ert-deftest omnigent-integration-automations-trigger-preference ()
+  "Start with only events enabled and still open a saved schedule."
+  (let ((omnigent-automation-trigger-types '(event)))
+    (omnigent-integration-auto-task
+      (omnigent-integration-press "c")
+      (ert-info
+       ("A new prompt starts with an event trigger")
+       (should
+        (alist-get 'trigger_config omnigent-automations--draft)))
+      (omnigent-integration-press "C-c C-k")
+      (omnigent-integration-auto-open id)
+      (omnigent-integration-press "e")
+      (ert-info
+       ("A saved schedule remains editable")
+       (pop-to-buffer
+        (omnigent-integration--wait
+         (lambda () (omnigent-automations--existing id))))
+       (should (alist-get 'rrule omnigent-automations--draft)))
+      (omnigent-integration-press "C-c C-k"))))
+
+(ert-deftest omnigent-integration-automations-host-cycle ()
+  "Restore the managed location without changing the trigger."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "t" "r" "b" "t" "t" "RET")
+       ("Repository URL" . "https://github.com/example/repo")
+       ("Base branch" . "main"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("Host selection preserves the event draft and repository")
+     (should (alist-get 'trigger_config omnigent-automations--draft))
+     (should
+      (equal
+       "main" (alist-get 'base_branch omnigent-automations--draft)))
+     (should
+      (equal
+       "https://github.com/example/repo"
+       (alist-get 'workspace omnigent-automations--draft))))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
+(ert-deftest omnigent-integration-automations-event-validation ()
+  "Keep instructions across event and sandbox validation errors."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "RET"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("Empty event selection and malformed labels raise user errors")
+     (should-error
+      (omnigent-integration-press "C-c C-c")
+      :type 'user-error)
+     (omnigent-integration-answering
+      '((omnigent-automation-settings "L") ("Labels" . "broken"))
+      (should-error
+       (omnigent-integration-press "C-c C-o")
+       :type 'user-error)))
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "E" "t" "RET")
+       ("Events" . "Turn completed"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("New sandboxes cannot run on events and the draft remains open")
+     (should-error
+      (omnigent-integration-press "C-c C-c")
+      :type 'user-error)
+     (should (string-search "Review changes" (buffer-string))))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
+(ert-deftest omnigent-integration-automations-event-create ()
+  "Save multiple events and convert the reopened task to a schedule."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=DAILY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "E" "RET")
+       ("Events (separate with commas)"
+        .
+        ("Turn completed" "Turn failed")))
+     (omnigent-integration-press "C-c C-o"))
+    (let* ((saved (omnigent-integration-auto-save "Review draft"))
+           (saved-id (alist-get 'id saved))
+           (target (concat "/" saved-id)))
+      (unwind-protect
+          (progn
+            (ert-info
+             ("Server stores both events")
+             (should
+              (equal
+               ["turn.completed" "turn.failed"]
+               (alist-get
+                'events (alist-get 'trigger_config saved)))))
+            (omnigent-integration-auto-open saved-id)
+            (omnigent-integration-press "e")
+            (ert-info
+             ("The saved event editor opens")
+             (pop-to-buffer
+              (omnigent-integration--wait
+               (lambda () (omnigent-automations--existing saved-id))))
+             (should
+              (alist-get
+               'trigger_config omnigent-automations--draft)))
+            (omnigent-integration-answering
+             '((omnigent-automation-settings "T" "s" "RET")
+               ("Repeat" . "Hourly"))
+             (omnigent-integration-press "C-c C-o"))
+            (let ((updated
+                   (omnigent-integration-auto-save "Review draft")))
+              (ert-info
+               ("The replacement rule clears the event configuration")
+               (should-not (alist-get 'trigger_config updated))
+               (should
+                (equal "FREQ=HOURLY" (alist-get 'rrule updated))))))
+        (omnigent-integration-auto-request "DELETE" target)))))
+
+(ert-deftest omnigent-integration-automations-event-filters ()
+  "Set source labels without including the automation's own sessions."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=DAILY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "T" "E" "L" "f" "RET")
+       ("Events" . "Turn failed")
+       ("Labels" . "team=infra,priority=high")
+       ("Title contains" . "Review"))
+     (omnigent-integration-press "C-c C-o"))
+    (let* ((saved (omnigent-integration-auto-save "Review draft"))
+           (config (alist-get 'trigger_config saved)))
+      (unwind-protect
+          (ert-info
+           ("The server stores both labels, title and default exclusion")
+           (should
+            (equal
+             "infra" (alist-get 'team (alist-get 'labels config))))
+           (should
+            (equal
+             "high" (alist-get 'priority (alist-get 'labels config))))
+           (should
+            (equal "Review" (alist-get 'title_contains config)))
+           (should
+            (eq
+             :json-false (alist-get 'include_own_sessions config))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id saved)))))))
+
+(ert-deftest omnigent-integration-automations-event-history ()
+  "Deliver a source turn to another session and inspect its run."
+  (omnigent-integration-auto-task
+    (let ((watch
+           (omnigent-integration--mock-session
+            run "Watched session")))
+      (omnigent-integration-auto-open id)
+      (omnigent-integration-auto-draft "FREQ=DAILY")
+      (omnigent-integration-answering
+       `((omnigent-automation-settings "T" "E" "s" "S" "RET")
+         ("Events" . "Turn completed")
+         ("From sessions" . ,(format "Watched session [%s]" watch))
+         ("Session mode" . "Continue existing")
+         ("Continue session" .
+          ,(format "Automation fixture [%s]" source)))
+       (omnigent-integration-press "C-c C-o")
+       (ert-info
+        ("The target session is bound")
+        (omnigent-integration--wait
+         (lambda ()
+           (equal
+            source
+            (alist-get 'session_id omnigent-automations--draft))))))
+      (let* ((saved (omnigent-integration-auto-save "Review draft"))
+             (saved-id (alist-get 'id saved))
+             (target (concat "/" saved-id)))
+        (unwind-protect
+            (progn
+              (ert-info
+               ("Only the watched session can trigger this automation")
+               (should
+                (equal
+                 (vector watch)
+                 (alist-get
+                  'session_ids (alist-get 'trigger_config saved)))))
+              (omnigent-integration-mock-reply
+               run "Review changes" '(((text . "Reviewed"))) [])
+              (omnigent-integration-mock-reply
+               run "Complete this turn" '(((text . "Done"))))
+              (omnigent-integration-send watch "Complete this turn")
+              (ert-info
+               ("The server delivers the event to the continued session")
+               (omnigent-integration--wait
+                (lambda ()
+                  (seq-some
+                   (lambda (record)
+                     (and
+                      (equal "succeeded" (alist-get 'status record))
+                      (equal
+                       source (alist-get 'conversation_id record))))
+                   (alist-get
+                    'runs
+                    (omnigent-integration-auto-request
+                     "GET" (concat target "/runs")))))
+                120))
+              (omnigent-integration-auto-open saved-id)
+              (omnigent-integration-auto-expand saved-id 1)
+              (forward-line 1)
+              (omnigent-integration-press "i")
+              (ert-info
+               ("The run inspector explains delivery")
+               (with-current-buffer "*Omnigent Run*"
+                 (should
+                  (string-search "prompt delivery" (buffer-string)))))
+              (omnigent-integration-press "RET")
+              (ert-info
+               ("The run opens the continued conversation")
+               (should
+                (equal source omnigent-conversation-session-id))))
+          (omnigent-integration-auto-request "DELETE" target))))))
 
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here

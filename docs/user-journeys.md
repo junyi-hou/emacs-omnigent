@@ -96,21 +96,21 @@ Disabling `automations_v2` alone can leave the legacy scheduler available.
 |---|---|
 | See why listing automations and creating one from a session are unavailable | `omnigent-integration-automation-disabled-test.el` (`omnigent-integration-automations-disabled`) |
 
-### Planned automation journeys for #274
+### Automation journeys for #274
 
-Extend the automation fixture when implementing the
+The automation fixture exercises the
 [event editor](automations.md#event-sources-and-filters). Enable native
 event triggers for delivery tests. Keep schedules available when testing
 a server with event triggers disabled.
 
-| Journey | Proposed test |
+| Journey | Test |
 |---|---|
 | Cycle with `T`, check inactive keys and faces, and restore both trigger drafts | `omnigent-integration-automations-trigger-cycle` |
 | Press `s` for Schedule, switch to Event with `T`, then press `s` for From sessions. Switch back and verify `s` opens Schedule again | `omnigent-integration-automations-trigger-keys` |
 | Restrict the visible columns and cycle order without hiding saved rows or losing their current trigger | `omnigent-integration-automations-trigger-preference` |
-| Cycle with `t`, restore the host and workspace, and verify the trigger and prompt stay unchanged | `omnigent-integration-automations-host-cycle` |
-| Select multiple events and source projects with comma hints. Save and reopen with a separate execution workspace | `omnigent-integration-automations-event-create` |
-| Check that both labels must match and that the automation excludes its own sessions by default | `omnigent-integration-automations-event-filters` |
+| Cycle with `t`, restore the repository and branch, and verify the trigger and prompt stay unchanged | `omnigent-integration-automations-host-cycle` |
+| Select multiple events with comma hints. Save, reopen, and replace the event trigger with a schedule | `omnigent-integration-automations-event-create` |
+| Save both label filters and verify that the server excludes the automation’s own sessions by default | `omnigent-integration-automations-event-filters` |
 | Correct missing events, invalid labels, and an incompatible sandbox session mode without losing edits | `omnigent-integration-automations-event-validation` |
 | Keep Event visible on a server with events disabled. Explain the restriction on save and switch to Schedule | `omnigent-integration-automations-event-disabled` |
 | Filter by source session, trigger a run, inspect its history, and open the continued conversation | `omnigent-integration-automations-event-history` |
