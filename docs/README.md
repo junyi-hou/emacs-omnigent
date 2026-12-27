@@ -20,6 +20,7 @@ Follow Emacs key binding conventions across all views.
 | [transport.md](transport.md) | Server connections, REST, SSE, and WebSocket transport, authentication, and the one-shot request callback contract |
 | [reconnection.md](reconnection.md) | Recovery after a client outage: snapshots, retries, and drafts |
 | [session-tree.md](session-tree.md) | Session management, the session list, session creation, and forks |
+| [automations.md](automations.md) | Scheduled prompts, automation drafts, session copies, and run history |
 | [conversation-buffer.md](conversation-buffer.md) | One conversation buffer: lifecycle, transcript state, side chats, errors, and elicitations |
 | [composer.md](composer.md) | Sending, steering and queuing, mentions, quotes, attachments, and slash commands |
 | [transcript-rendering.md](transcript-rendering.md) | Transcript blocks, folds, incremental updates, and Markdown |

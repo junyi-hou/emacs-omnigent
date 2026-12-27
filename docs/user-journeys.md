@@ -56,3 +56,40 @@ and how to update this list.
 | Add a PR to the merge queue and remove it | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-queue`) |
 | See why a merge failed after the branch changed | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-stale-head`) |
 | See why GitHub denied a merge | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-permission`) |
+
+## Planned automation fixture
+
+The [automation design](automations.md) defines these journeys. The fixture
+and tests below are planned. They do not run yet.
+
+Use `test/integration/fixtures/omnigent-integration-automations-test.el` with
+one real server that supports scheduled tasks and the upstream mock
+model. Give each test fresh sessions and automations. Clean them up even after
+a failure. Schedule runs well in the future and use Run now to avoid waiting
+for the clock. Check saved settings and run records through the API.
+
+Each row names a separate ERT test.
+
+| Journey | Planned integration test |
+|---|---|
+| Refresh the four-column list, keep the selected row, and identify a paused name and failed last run by their independent faces and text cues | `omnigent-integration-automations-list` |
+| Write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | `omnigent-integration-automations-create` |
+| Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | `omnigent-integration-automations-discard` |
+| Correct a rejected schedule and save again without losing the prompt or settings | `omnigent-integration-automations-save-retry` |
+| Edit only the prompt and verify that the original recurrence rule and other settings survive | `omnigent-integration-automations-edit` |
+| Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | `omnigent-integration-automations-from-conversation` |
+| Create an automation from a session row with empty instructions and verify the default replay prompt | `omnigent-integration-automations-from-row` |
+| Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | `omnigent-integration-automations-new-sessions` |
+| Continue an existing session and verify that both prompts arrive there | `omnigent-integration-automations-continue` |
+| Pause, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-run-now` |
+| Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | `omnigent-integration-automations-history` |
+| Open a failed run without a conversation and read the launch error | `omnigent-integration-automations-launch-failure` |
+| Decline deletion with `k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-delete` |
+
+Use a separate server configuration for the disabled case. Verify that
+`/v1/info` reports automations unavailable before testing the commands.
+Disabling `automations_v2` alone can leave the legacy scheduler available.
+
+| Journey | Planned integration test |
+|---|---|
+| See why listing automations and creating one from a session are unavailable | `omnigent-integration-provisioning-test.el` (`omnigent-integration-automations-disabled`) |
