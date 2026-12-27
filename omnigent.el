@@ -7829,8 +7829,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
             (assq-delete-all 'rrule omnigent-automations--draft)))
     (when (and (not original)
                (eq 'event (car (omnigent-automations--types))))
-      (push '(trigger_config
-              . ((provider . "omnigent") (events . [])))
+      (push (cons
+             'trigger_config '((provider . "omnigent") (events . [])))
             omnigent-automations--draft))
     (when original
       (insert (alist-get 'prompt original))
@@ -8019,10 +8019,13 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
          (vconcat selected)))))))
 
 (defun omnigent-automation--sources
-    (key label path &optional previous)
-  "Load source options for KEY and LABEL from PATH after PREVIOUS pages."
+    (key label path &optional previous cursor)
+  "Load KEY and LABEL from PATH, adding rows after CURSOR to PREVIOUS."
   (omnigent-automations--request
-   "GET" path
+   "GET"
+   (if cursor
+       (concat path "?after=" (url-hexify-string cursor))
+     path)
    (lambda (status body)
      (if (not (omnigent-transport-success-p status))
          (message "%s"
@@ -8030,16 +8033,11 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                    label status body))
        (let ((rows (append previous (alist-get 'data body) nil)))
          (if (and (eq t (alist-get 'has_more body))
-                  (alist-get 'last_id body))
-             (omnigent-automation--sources key label
-                                           (concat
-                                            (car
-                                             (split-string path "?"))
-                                            "?after="
-                                            (url-hexify-string
-                                             (alist-get
-                                              'last_id body)))
-                                           rows)
+                  (alist-get 'last_id body)
+                  (not (equal cursor (alist-get 'last_id body))))
+             (omnigent-automation--sources key label path
+                                           rows
+                                           (alist-get 'last_id body))
            (when (and (omnigent-automations--config)
                       (not omnigent-automations--saving))
              (condition-case nil
