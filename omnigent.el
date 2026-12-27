@@ -5406,6 +5406,36 @@ The message and every message after it wait until the edit ends."
                    (point-max)))))))
       (y-or-n-p "Discard the draft and queued messages? ")))
 
+(defun omnigent-conversation-next-prompt (count)
+  "Move to the next speaker prompt, or COUNT prompts with a prefix.
+A negative COUNT moves backward."
+  (interactive "p")
+  (let ((pos (point))
+        (property 'omnigent-conversation-heading))
+    (dotimes (_ (abs count))
+      (if (< count 0)
+          (progn
+            (when (= pos (point-min))
+              (user-error "No previous prompt"))
+            (unless (get-text-property (1- pos) property)
+              (setq pos (previous-single-property-change pos property)))
+            (unless pos
+              (user-error "No previous prompt"))
+            (setq pos (previous-single-property-change
+                       pos property nil (point-min))))
+        (when (get-text-property pos property)
+          (setq pos (next-single-property-change pos property)))
+        (setq pos (and pos (next-single-property-change pos property)))
+        (unless pos
+          (user-error "No next prompt"))))
+    (goto-char pos)))
+
+(defun omnigent-conversation-previous-prompt (count)
+  "Move to the previous speaker prompt, or COUNT prompts with a prefix.
+A negative COUNT moves forward."
+  (interactive "p")
+  (omnigent-conversation-next-prompt (- count)))
+
 (defun omnigent-conversation-send (&optional invert)
   "Send the composer text after reconnecting the stream if needed.
 During a running turn, steer or queue it as

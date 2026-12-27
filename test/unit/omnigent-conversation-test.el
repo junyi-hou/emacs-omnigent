@@ -3,6 +3,25 @@
 (require 'cl-lib)
 (require 'omnigent)
 
+(ert-deftest omnigent-conversation-navigate-prompts ()
+  "Count only speaker headings and preserve point on a failed jump."
+  (with-temp-buffer
+    (insert (propertize "You:\n" 'omnigent-conversation-heading t)
+            "Example:\nYou:\n"
+            (propertize "Agent:\n" 'omnigent-conversation-heading t)
+            "Answer\n> ")
+    (omnigent-conversation-previous-prompt 2)
+    (should (= (point) (point-min)))
+    (omnigent-conversation-next-prompt 1)
+    (should (looking-at "Agent:"))
+    (let ((start (point)))
+      (should-error (omnigent-conversation-previous-prompt 2)
+                    :type 'user-error)
+      (should (= start (point)))
+      (forward-char 2)
+      (omnigent-conversation-next-prompt -1)
+      (should (= start (point))))))
+
 (ert-deftest omnigent-conversation-image-fallback ()
   "Keep labels for assistant images that Emacs cannot display."
   (with-temp-buffer

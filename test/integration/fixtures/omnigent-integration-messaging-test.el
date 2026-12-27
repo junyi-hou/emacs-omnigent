@@ -109,6 +109,16 @@
                omnigent-conversation--busy-overlay 'before-string)
               '("|" "/" "-" "\\"))))))
     (goto-char (point-max))
+    (ert-info
+     ("Jump back two prompts to the user message")
+     (omnigent-integration-press "M-p" 2)
+     (should (looking-at "You:\n")))
+    (ert-info
+     ("Jump forward to the agent and stop at the last prompt")
+     (omnigent-integration-press "M-n")
+     (should (looking-at "codex-native-ui:\n"))
+     (should-error (omnigent-integration-press "M-n") :type 'user-error))
+    (goto-char (point-max))
     (insert follow-up)
     (backward-char 2)
     (ert-info
@@ -383,7 +393,7 @@ Use a pending REST request for session ID to check callback invalidation."
           (kill-buffer request))))))
 
 (ert-deftest omnigent-integration-messaging ()
-  "Send a message, edit a draft and select text while the reply streams.
+  "Send a message, jump between prompts, edit a draft and select text while the reply streams.
 Keep point in the reply when Markdown appears.
 Queue a message, reconnect while editing, reopen the session and disconnect."
   (unless (executable-find "codex")

@@ -14,6 +14,7 @@ and how to update this list.
 | Log in to a host from the minibuffer | `omnigent-integration-host-login-test.el` |
 | Create and manage sessions, search archived messages, decline or confirm restoration and deletion of sessions, worktrees and local branches | `omnigent-integration-session-management-test.el` |
 | Select a parent session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-parent-session`) |
+| Jump between user and agent prompts | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
