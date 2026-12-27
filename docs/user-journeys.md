@@ -19,6 +19,8 @@ and how to update this list.
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
+| Follow the agent's plan above the composer, see a running step's spinner and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
+| Follow the agent's own to-do list above the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Read a table with symbol glyphs, such as ✓, aligned in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
 | Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
