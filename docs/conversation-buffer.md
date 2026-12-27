@@ -30,6 +30,13 @@ Facts come from the server API document and the installed server.
   - `response.elicitation_request` when the agent needs a user response.
   - `response.elicitation_resolved` when a request is answered or ends.
 - A session snapshot includes outstanding requests in `pending_elicitations`.
+- When `GET /v1/info` reports `session_journal`,
+  `GET /v1/sessions/{id}/journal` returns the session journal in pages:
+  `plan`, `status`, and `note` entries. A `resource_event` transcript item
+  marks each plan and status change.
+- A session snapshot includes the harness's own to-do list in `todos`. The
+  `session.todos` stream event replaces it. See
+  [Status blocks](#status-blocks).
 - `POST /v1/sessions/{id}/events` with `{"type":"message",...}` returns 202
   `{"queued":true}`. While the session is `running`, the server queues the message
   behind the current turn and consumes it at the next iteration checkpoint. No separate
@@ -128,6 +135,7 @@ server reset, close the conversation buffers; their unsent drafts are lost.
 - `GET /v1/sessions/{id}`: committed history, status, and pending requests.
 - `GET /v1/sessions/{id}/stream`: live SSE events, no replay.
 - `POST /v1/sessions/{id}/events`: message and interrupt events.
+- `GET /v1/sessions/{id}/journal`: the session's plan and step statuses.
 - `omnigent-transport-get-session`, `omnigent-transport-start-session-stream`,
   `omnigent-transport-stop-session-stream`, and `omnigent-transport-post-session-event`
   provide the existing transport interface. Opening or reusing a conversation buffer
@@ -155,14 +163,95 @@ pending messages. Keep the target session clear in each buffer. See
 [composer.md](composer.md) for the composer and
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
 
-When a Codex session has a goal, show its status above the background
-processes and the composer. Use the same fold and heading format as the
-background process count. Open the fold to read the objective. Close the
-fold when the objective changes. Hide the block when the goal clears.
+### Status blocks
 
-While background processes run, show a block between the pending messages
-and the composer. Format it like a tool group, with the same indentation,
-blank lines, and heading face:
+Show up to four status blocks between the pending messages and the
+composer, in this order: the goal, the plan, tasks, and background
+processes. Format each block like a tool group, with the same indentation
+and blank lines. Close each block by default. Show each heading in the
+`omnigent-session-archived` face, except where this section names another
+face. Show the text inside an open block in the default face. Keep point
+on a block when a fold in it opens or closes. While a block is busy, show
+the spinner in the two columns before its heading's fold marker. Animate
+all spinners with the same frame.
+
+When a Codex session has a goal, show `Goal: STATUS` as its heading. Open
+the fold to read the objective. Close the fold when the objective changes.
+Hide the block when the goal clears. The goal is busy while it is active
+and the conversation shows its busy indicator.
+
+The plan block shows the session journal's plan. The tasks block shows
+the harness's own to-do list. Each block has its own data, fold, and hide
+rule, and the two can show at the same time. Both use this format, with
+`Plan` or `Tasks` as the heading's label:
+
+```
+[spinner] ▶ Plan: 2/5 done
+
+    ▶ [status] step name
+
+```
+
+The heading counts done steps out of all steps. Append `, N needs input`
+and `, N failed` when those counts are not zero. Show the heading in the
+`omnigent-conversation-error` face when a step failed. Otherwise, show it
+in the `omnigent-status-attention` face when a step needs input. Opening
+the block lists the steps in order, each with a status icon and its name.
+Use the tool call icons and faces for `started`, `done`, and `failed`.
+Show `[pending]` and `[needs_input]` for the other states. Show the name
+line of a failed step in the error face and of a step that needs input in
+the attention face. A block is busy while one of its steps is `started`
+and the conversation shows its busy indicator.
+
+Hide a block when it has no steps or when every step is `done`. Keep it
+while a step is pending, started, waiting for input, or failed, including
+after the turn ends and after the user stops the run.
+
+#### Plan block
+
+Show each plan step as a fold. A step fold opens to show the step's latest
+status text, then its goal as Markdown. Key the step folds by step ID, so
+they keep their state across status updates and replans. Take the plan and
+statuses from the session journal, as the web UI does:
+
+- Use the journal only when `GET /v1/info` reports `session_journal` as
+  true. The server reports false when it disables workflows.
+- Read the newest plan with
+  `GET /v1/sessions/{id}/journal?kind=plan&order=desc&limit=1`. Its
+  `content.steps` lists each step's `id`, `name`, `goal`, and
+  `depends_on`.
+- Read the statuses with `kind=status&order=asc`, one page after another.
+  The newest status for a step ID wins. A step without a status is
+  pending. Show only the steps of the newest plan.
+- Load the journal after each snapshot.
+- The server records each journal change as a `resource_event` transcript
+  item with `resource_type` `journal`, and publishes it with
+  `response.output_item.done`. For a status, `event_type` is
+  `session.journal.task`, `resource_id` is the step ID, and `resource`
+  carries `status`, `text`, and `native`. Apply a task event whose `native`
+  is false to its step without a request. Load the journal again on a
+  `session.journal.plan` event. Ignore task events whose `native` is true:
+  the tasks block takes them from the to-do list. Do not render journal
+  events in the transcript.
+- Keep at most one journal load in flight per buffer. If a plan event
+  arrives during a load, load once more after it finishes.
+- Report load failures and keep the last plan.
+
+#### Tasks block
+
+Claude and Codex sessions report the harness's own to-do list. Take it
+from the `todos` field of the session snapshot. A `session.todos` event
+replaces the list with its `todos`. The server does not persist the event,
+so the next snapshot restores the list. Each to-do has `content`, `status`,
+and `activeForm`, and can have an `id`:
+
+- `completed` shows as `done`, `in_progress` as `started`, and `pending` as
+  pending. To-dos never fail or need input.
+- Show `content` as the name. While a to-do is in progress, show its
+  `activeForm` instead, such as `Fixing the bug` for `Fix the bug`.
+- Show to-dos without folds. They have no further text to show.
+
+While background processes run, show a block with this heading format:
 
 ```
 [spinner] ▶ N background processes
@@ -171,17 +260,17 @@ blank lines, and heading face:
 
 ```
 
-The block is closed by default. Opening it lists a fold for each process
-with a status icon and the description, or the command when there is no
-description. A process fold opens to show its command. Show the spinner in
-the two columns before the count line's fold marker, and animate it while
-the block shows. Keep point on the block when a fold in it
-opens or closes. Hide the block when no process runs. Take the processes
-from the server, as the web UI does: `background_task_count` and
-`background_tasks` in the session snapshot, a `session.status` event that
-carries the count, and the `session.background_tasks` event. A
-`session.status` event without a count keeps the processes. A failed status
-clears them. Do not detect background processes in the client.
+Opening the block lists a fold for each process with a status icon and the
+description, or the command when there is no description. A process fold
+opens to show its command. The block is busy while it shows. Hide the
+block when no process runs. Take the processes from the server, as the web
+UI does: `background_task_count` and `background_tasks` in the session
+snapshot, a `session.status` event that carries the count, and the
+`session.background_tasks` event. A `session.status` event without a count
+keeps the processes. A failed status clears them. Do not detect background
+processes in the client.
+
+### Header
 
 Draw the header as an SVG image with these rows:
 
@@ -200,8 +289,11 @@ harness and session name from the header. Show
 unknown values when they are unavailable.  Update the header from session
 snapshots and stream events.
 
+### Boundaries
+
 The conversation implementation must keep separate boundaries for transcript,
-request blocks, pending messages, the goal, background processes, and composer.
+request blocks, pending messages, the goal, the plan, tasks, background
+processes, and composer.
 Place request blocks above pending messages. Stream insertion and transcript
 refresh must not overwrite request drafts or composer text. Incoming output
 must not move point from the composer or interrupt typing. Follow incoming
