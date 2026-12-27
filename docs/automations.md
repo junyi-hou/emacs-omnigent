@@ -1,7 +1,9 @@
 # Automation design
 
-**Status:** Implemented for
-[#64](https://github.com/junyi-hou/emacs-omnigent/issues/64).  The API
+Scheduled prompts are implemented for
+[#64](https://github.com/junyi-hou/emacs-omnigent/issues/64). The event
+editor and revised Transient are proposed for
+[#274](https://github.com/junyi-hou/emacs-omnigent/issues/274). The API
 baseline is [Omnigent v0.26.0][upstream]. The server schedules and runs the
 work even when Emacs is closed. Emacs lets users write instructions, choose
 when and where to run them, and inspect the resulting sessions.
@@ -109,14 +111,52 @@ Updating the summary must preserve the prompt, point, and editing history.
 menu](session-tree.md#creation-menu) for asynchronous choice loading and
 completion. Show current values next to each command.
 
-| Group | Settings |
-|---|---|
-| General | Name, trigger, schedule, time zone |
-| Session | New, continue, or copy and the applicable source session |
-| Execution | Agent, model, reasoning effort, permission mode |
-| Workspace | Execution target, connected host and workspace, or managed repository |
+Keep Automation, Execution, and Finish in the first column. Give each
+trigger type its own column. This example shows Event selected.
 
-Offer scheduled prompts first. Support common recurrence choices and direct
+```text
+Automation                       Schedule              Event
+ n Name        Review changes     s Schedule  Daily     E Events          Turn completed
+ T Trigger     Event              z Time zone UTC       P From projects   backend, frontend
+ S Session     New session                              A From agents     Codex
+ a Agent       Codex                                    s From sessions   All
+                                                        C Created by      Any
+Execution                                               L Labels          None
+ t Host type   External                                 f Title contains  Any
+ h Host        dev-server                               M Muted sessions  None
+ w Workspace   ~/projects/review                        O Include own     No
+ m Model       gpt-5.5
+ e Effort      Medium
+ p Permission  Read-only
+
+Finish
+ RET Back to prompt
+```
+
+- Press `T` to cycle through the visible trigger types. Keep each column's
+  draft values. Submit only the active trigger.
+- Trigger columns can reuse keys. For example, `s` opens Schedule when
+  Schedule is active and From sessions when Event is active. Reserve all
+  first-column keys across trigger types.
+- Bind commands only for the active trigger column. Show inactive headings,
+  keys, and values with the `shadow` face. Refresh the bindings when the
+  trigger changes. Inactive columns must never intercept a shared key.
+- Press `t` to cycle between External and Managed sandbox. Only Execution
+  changes. Replace Host and Workspace with `r` Repository and `b` Base branch
+  for a sandbox. Restore prior choices on return. Send only the active
+  location. Keep inherited execution settings fixed for a bound session.
+- Show every trigger type that Emacs implements by default. Define
+  `omnigent-automation-trigger-types` in `omnigent-options.el`. Use `all`
+  by default or a nonempty list of types such as `(schedule event)`.
+  Use the same selection for columns and cycling. Always show the current
+  type when editing a saved automation. This preference never changes
+  which automations appear in the list or run on the server.
+- Apply the same rule to future provider columns. Do not infer availability
+  from installed tools or hide columns based on server flags.
+
+### Schedule
+
+Support common recurrence choices and direct
 RRULE entry. Preserve the exact rule when the menu cannot represent it.  Show
 the effective IANA time zone. Omission uses UTC. Keep scheduling on the server
 and show its next run time after save.
@@ -126,6 +166,86 @@ remote choices through the API. A connected workspace needs a host.  A fresh
 managed sandbox cannot take a pinned host. Offer only compatible
 settings. Keep the agent's permission default unless the user overrides it.
 Warn that an unattended run can wait for approval.
+
+### Event sources and filters
+
+Use **Events from** to identify the source. Explain the filters above the
+execution settings. Omit filters that have no effect.
+
+```text
+Automation:   Review changes
+Trigger:      Event · Turn completed
+Events from:  Projects: backend, frontend
+              Agents: Codex
+              Only events that match all these filters start a run.
+
+Execution:    Codex · gpt-5.5 · Medium · Read-only
+Session:      New session
+Host:         dev-server
+Workspace:    ~/projects/review
+```
+
+Either project matches in this example. The source agent must also be
+Codex. The execution workspace determines where the review runs. With no
+source filters, show “All accessible sources” subject to server scope.
+
+Use `completing-read-multiple` for events, projects, agents, sessions, and
+muted sessions. Prefill existing selections. Resolve names to server IDs.
+Include “separate with commas” in each prompt. For optional source filters,
+add “empty for all”. For muted sessions, use “empty for none”.
+
+A label is a key and value on a session or ticket. For example, the filter
+`team=infra,priority=high` requires both labels. Prompt separately for
+comma-separated `key=value` pairs. This filter reads existing labels.
+It does not add labels to the automation or its runs.
+
+| Control | Field in `trigger_config` | Meaning |
+|---|---|---|
+| Events | `events` | Any selected event starts a run if the filters match |
+| From projects | `project_ids` | Source projects for sessions or tickets |
+| From agents | `agent_ids` | Agents of source sessions |
+| From sessions | `session_ids` | Specific source sessions |
+| Created by | `created_by_session_id` | Sessions descended from the selected session |
+| Labels | `labels` | All specified pairs must match |
+| Title contains | `title_contains` | Match part of the title, ignoring case |
+| Muted sessions | `muted_session_ids` | Suppress routine events from these sessions |
+| Include own | `include_own_sessions` | Include this automation's sessions and their subagents |
+
+Keep Include own off by default. Explain that enabling it can cause the
+automation to trigger itself. Muting never suppresses `input.requested`,
+`turn.failed`, or `ticket.ask`.
+
+### Event catalog
+
+Keep one ordered list of event IDs and display names in
+`omnigent-automations.el`. Use it for completion, summaries, and list rows.
+Adding an event with existing filter semantics requires one entry. Preserve
+unknown IDs and filters when editing an existing record.
+
+| Category | [v0.26.0 event IDs][events] |
+|---|---|
+| Session | `session.created`, `session.renamed`, `session.archived`, `session.unarchived` |
+| Turn | `turn.completed`, `turn.failed` |
+| Input | `input.requested`, `input.resolved` |
+| Comment | `comment.created` |
+| Ticket | `ticket.created`, `ticket.updated`, `ticket.ask`, `ticket.comment` |
+
+The server does not publish an automation event catalog. The
+`session_event_types` field in `/v1/info` describes the session protocol.
+Use `scheduled_task_session_triggers` to explain an explicit server
+restriction on save. If the flag is absent, let the server validate the
+request.
+
+### Validation
+
+Use `user-error` for local validation on save. Keep the draft open and
+preserve the prompt. Give the user a specific correction.
+
+- “Select at least one event with E.”
+- “Use S to select Continue or t to select an external host. Managed
+  sandboxes require Continue for event triggers.”
+- “Enter each label as key=value. Separate labels with commas.”
+- “This server has event triggers disabled. Use T to select Schedule.”
 
 ### Draft lifetime
 
@@ -183,6 +303,12 @@ Preserve expanded groups, loaded depth, and point by automation and run ID on
 refresh. Ignore late replies for folded rows. Restrict edit, run, pause, and
 delete actions to automation rows. Start with manual refresh.
 
+For event triggers, show the server run status and the scheduled, fired,
+and finished times when available. Open the continued conversation to
+inspect delivered event details. The v0.26.0 run response has no per-event
+match or delivery log. Do not infer individual deliveries from a batch
+or from the conversation status.
+
 ## Server contract
 
 Use the [transport callback
@@ -194,7 +320,7 @@ in `omnigent.el` and automation state and rendering in
 |---|---|
 | `GET /info` | Discover capabilities for the connected server |
 | `GET /scheduled-tasks` | List owned automations with their latest results |
-| `POST /scheduled-tasks` | Create a scheduled prompt |
+| `POST /scheduled-tasks` | Create a scheduled or event-triggered prompt |
 | `GET /scheduled-tasks/{id}` | Load the full record for editing |
 | `PATCH /scheduled-tasks/{id}` | Save changed fields or change state |
 | `DELETE /scheduled-tasks/{id}` | Delete after confirmation |
@@ -207,9 +333,14 @@ why the command cannot run. Check `scheduled_task_source_sessions`,
 server's internal `automations_v2` flag alone cannot establish availability.
 
 Send `name`, `agent_id`, `prompt`, `rrule`, and `timezone` for a scheduled
-prompt, with applicable execution and session fields. A manual run returns
-HTTP 202. Report acceptance and refresh history. Each request can start a
-separate run, so never retry it automatically.
+prompt, with applicable execution and session fields. For an event trigger,
+send `trigger_config` with `provider` set to `omnigent`, the event IDs, and
+applicable filters. Omit `rrule` on creation. The server matches events
+without a polling agent. Show the event name and “On event” in the Trigger
+and Next run columns. Use the same inline history for both trigger types.
+
+A manual run returns HTTP 202. Report acceptance and refresh history. Each
+request can start a separate run, so never retry it automatically.
 
 ## Delivery and verification
 
@@ -224,14 +355,14 @@ Exclude workflow creation, selection, and editing. Existing workflow and
 provider automations remain visible, runnable, and inspectable. Protect
 generated prompts and embedded metadata by disabling unsupported editors.
 
-Future trigger menus should show only supported choices and explain missing
-connections. A missing MCP catalog entry alone cannot rule out GitHub CLI
-access or tools supplied by a managed sandbox. Keep provider filters and
-polling settings separate from worker instructions (#126, #171, #173).
-Session events use a separate trigger configuration (#274). Retry and overlap
-controls (#172) and policy inspection (#406) remain separate work.
-Conversation loops (#189) belong to the current session. Sharing and a
-separate inbox are outside the client scope.
+Explain missing provider connections when known. A missing MCP catalog entry
+alone cannot rule out GitHub CLI access or tools supplied by a managed
+sandbox. Keep provider filters and polling settings separate from worker
+instructions (#126, #171, #173).  Retry and overlap controls (#172) and
+policy inspection (#406) remain separate work.  Conversation loops (#189)
+belong to the current session. Sharing and a separate inbox are outside the
+client scope.
 
 [upstream]: https://github.com/omnigent-ai/omnigent/blob/v0.26.0/docs/AUTOMATIONS.md
 [routes]: https://github.com/omnigent-ai/omnigent/blob/v0.26.0/omnigent/server/routes/scheduled_tasks.py
+[events]: https://github.com/omnigent-ai/omnigent/blob/v0.26.0/omnigent/server/scheduled/session_triggers.py
