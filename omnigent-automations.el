@@ -382,19 +382,13 @@
            omnigent-automation-trigger-types)))
     (unless types
       (user-error "Select at least one automation trigger type"))
-    (if omnigent-automations--original
-        (cons
-         (if (alist-get
-              'trigger_config omnigent-automations--original)
-             'event
-           'schedule)
-         (remove
-          (if (alist-get
-               'trigger_config omnigent-automations--original)
-              'event
-            'schedule)
-          types))
-      types)))
+    (when omnigent-automations--original
+      (cl-pushnew
+       (if (alist-get 'trigger_config omnigent-automations--original)
+           'event
+         'schedule)
+       types))
+    types))
 
 (defun omnigent-automations--managed-p ()
   "Return non-nil when this draft uses a sandbox."

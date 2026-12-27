@@ -115,7 +115,7 @@
       (should-not (assq 'rrule payload))
       (should-not (assq 'timezone payload))
       (should (omnigent-automations--editable-p payload))
-      (let ((omnigent-automations--original payload))
+      (let ((omnigent-automations--original (copy-tree payload)))
         (should-not (omnigent-automations--payload))
         (omnigent-automation--filter 'title_contains "Bug")
         (should
