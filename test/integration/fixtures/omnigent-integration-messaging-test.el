@@ -117,7 +117,9 @@
      ("Jump forward to the agent and stop at the last prompt")
      (omnigent-integration-press "M-n")
      (should (looking-at "codex-native-ui:\n"))
-     (should-error (omnigent-integration-press "M-n") :type 'user-error))
+     (should-error
+      (omnigent-integration-press "M-n")
+      :type 'user-error))
     (goto-char (point-max))
     (insert follow-up)
     (backward-char 2)
@@ -535,15 +537,17 @@ Journeys, in order:
           (omnigent-open-session-list-on-connect t)
           (workspace
            (file-name-as-directory
-            (expand-file-name
-             "image-workspace" (omnigent-integration-run-root run))))
+            (expand-file-name "image-workspace"
+                              (omnigent-integration-run-root run))))
           (shown "![Build chart](chart.png)")
           (missing "![Old chart](missing.png)"))
      (make-directory workspace t)
      (let ((coding-system-for-write 'no-conversion))
-       (write-region omnigent-integration--workspace-image-png nil
+       (write-region omnigent-integration--workspace-image-png
+                     nil
                      (expand-file-name "chart.png" workspace)
-                     nil 'silent))
+                     nil
+                     'silent))
      (save-window-excursion
        (unwind-protect
            (progn
@@ -556,9 +560,13 @@ Journeys, in order:
                (with-current-buffer buffer
                  (omnigent-integration-mock-reply
                   run "Workspace image fixture"
-                  `(((text . ,(concat "Here is the chart:\n\n" shown
-                                      "\n\nThe old one is gone:\n\n"
-                                      missing))
+                  `(((text
+                      .
+                      ,(concat
+                        "Here is the chart:\n\n"
+                        shown
+                        "\n\nThe old one is gone:\n\n"
+                        missing))
                      (stream . t))))
                  (goto-char (point-max))
                  (insert "Workspace image fixture: show the chart")
@@ -566,7 +574,8 @@ Journeys, in order:
                  (ert-info
                   ("See the workspace image inline in the reply")
                   (let ((image
-                         (omnigent-integration--wait-for-chart shown)))
+                         (omnigent-integration--wait-for-chart
+                          shown)))
                     (should (eq (image-property image :type) 'png))
                     ;; Emacs may scale the image for the display.
                     (let ((width (car (image-size image t nil))))
@@ -584,9 +593,11 @@ Journeys, in order:
                             (omnigent-integration--message-position
                              missing)))
                        (and start
-                            (eq (gethash "missing.png"
-                                         omnigent-conversation--images)
-                                'failed)))))
+                            (eq
+                             (gethash
+                              "missing.png"
+                              omnigent-conversation--images)
+                             'failed)))))
                   (should-not
                    (omnigent-integration--rendered-image missing)))
                  (ert-info
@@ -603,15 +614,20 @@ Journeys, in order:
                                 (buffer-local-value
                                  'omnigent--workspace-file-source
                                  candidate)
-                                (list omnigent-transport--generation
-                                      id "chart.png")))
+                                (list
+                                 omnigent-transport--generation
+                                 id
+                                 "chart.png")))
                              (buffer-list))))))
                     (unwind-protect
                         (with-current-buffer preview
                           (should buffer-read-only)
                           (should (derived-mode-p 'image-mode))
-                          (should (eq (window-buffer (selected-window))
-                                      preview)))
+                          (should
+                           (eq
+                            (window-buffer
+                             (selected-window))
+                            preview)))
                       (kill-buffer preview))))
                  (ert-info
                   ("Render a later image message below the reply")
@@ -620,12 +636,12 @@ Journeys, in order:
                   (goto-char
                    (omnigent-integration--message-position shown))
                   (set-window-point
-                   (get-buffer-window buffer)
-                   (point))
+                   (get-buffer-window buffer) (point))
                   (omnigent-integration--wait
                    (lambda ()
-                     (and (omnigent-conversation-ready-p)
-                          (equal omnigent-conversation--status "idle"))))
+                     (and
+                      (omnigent-conversation-ready-p)
+                      (equal omnigent-conversation--status "idle"))))
                   (omnigent-integration--post-assistant-image id)
                   (omnigent-integration--check-assistant-image)
                   (let ((reply
@@ -638,11 +654,13 @@ Journeys, in order:
                     (should (< reply later))
                     (should
                      (= (how-many "Before the screenshot\\."
-                                  (point-min) (point-max))
+                                  (point-min)
+                                  (point-max))
                         1))
                     (should
                      (= (how-many "After the screenshot\\."
-                                  (point-min) (point-max))
+                                  (point-min)
+                                  (point-max))
                         1)))))
                (kill-buffer buffer)
                (ert-info
@@ -1385,8 +1403,9 @@ Submit a text field, then pick one dropdown and leave another unanswered."
               ((type . "string")
                (title . "Environment")
                (oneOf
-                . [((const . "prod") (title . "Production"))
-                   ((const . "") (title . "No environment"))])))
+                .
+                [((const . "prod") (title . "Production"))
+                 ((const . "") (title . "No environment"))])))
              (regions
               .
               ((type . "array")
@@ -1394,14 +1413,15 @@ Submit a text field, then pick one dropdown and leave another unanswered."
                (items
                 .
                 ((anyOf
-                  . [((const . "us") (title . "United States"))
-                     ((const . "eu") (title . "Europe"))]))))))))))
+                  .
+                  [((const . "us") (title . "United States"))
+                   ((const . "eu") (title . "Europe"))]))))))))))
        "Submit"
        '((action . "accept")
-         (content
-          . ((env . "") (regions . ["us" "eu"]))))
+         (content . ((env . "") (regions . ["us" "eu"]))))
        (lambda ()
-         (let ((env (omnigent-integration--elicitation-field "env"))
+         (let ((env
+                (omnigent-integration--elicitation-field "env"))
                (regions
                 (omnigent-integration--elicitation-field "regions")))
            (widget-value-set env "")
@@ -1409,14 +1429,17 @@ Submit a text field, then pick one dropdown and leave another unanswered."
            (ert-info
             ("The form shows choice titles instead of raw values")
             (should
-             (omnigent-integration--message-position "No environment"))
+             (omnigent-integration--message-position
+              "No environment"))
             (should
-             (omnigent-integration--message-position "United States")))
+             (omnigent-integration--message-position
+              "United States")))
            (widget-value-set regions '("us" "eu"))
            (widget-apply regions :notify regions)))))
      (ert-info
       ("Allow and decline Claude MCP link requests in the buffer")
-      (dolist (entry '(("Allow link" . "accept") ("Decline" . "decline")))
+      (dolist (entry
+               '(("Allow link" . "accept") ("Decline" . "decline")))
         (omnigent-integration--answer-request
          id
          (concat "elicit_integration_link_" (cdr entry))
@@ -1944,7 +1967,8 @@ Search for the opening bracket so that LABEL in the prompt does not match."
   (ert-info
    ("RET follows the link at point")
    (should
-    (eq (key-binding (kbd "RET")) #'omnigent-conversation-follow-link)))
+    (eq
+     (key-binding (kbd "RET")) #'omnigent-conversation-follow-link)))
   (omnigent-integration-press "RET"))
 
 (ert-deftest omnigent-integration-messaging-linked-file ()
@@ -1952,17 +1976,20 @@ Search for the opening bracket so that LABEL in the prompt does not match."
   (omnigent-integration-with-session
    (run id "Linked file")
    (let* ((root (file-truename (omnigent-integration-run-root run)))
-          (directory (make-temp-file (expand-file-name "notes-" root) t))
+          (directory
+           (make-temp-file (expand-file-name "notes-" root) t))
           (relative
-           (file-relative-name
-            (expand-file-name "plan.md" directory) root))
+           (file-relative-name (expand-file-name "plan.md" directory)
+                               root))
           (missing
-           (file-relative-name
-            (expand-file-name "absent.md" directory) root))
+           (file-relative-name (expand-file-name "absent.md"
+                                                 directory)
+                               root))
           (prompt "Point me to the plan and the missing notes")
           (reply
            (format "See [the plan](%s:3) and [the notes](%s)."
-                   relative missing))
+                   relative
+                   missing))
           preview)
      (with-temp-file (expand-file-name "plan.md" directory)
        (insert "# Plan\n\nShip the linked file journey\n"))
@@ -1988,8 +2015,10 @@ Search for the opening bracket so that LABEL in the prompt does not match."
                         (equal
                          (buffer-local-value
                           'omnigent--workspace-file-source b)
-                         (list omnigent-transport--generation
-                               id relative)))
+                         (list
+                          omnigent-transport--generation
+                          id
+                          relative)))
                       (buffer-list)))))
             (with-current-buffer preview
               (should buffer-read-only)
@@ -2025,12 +2054,13 @@ Journeys, in order:
 1. See every row of the table drawn at the same width."
   (omnigent-integration-with-session
    (run id "Table journey")
-   (let ((prompt "Show device access as a table")
-         (reply
-          (concat
-           "| Device | Shell | Web |\n| --- | --- | --- |\n"
-           "| Laptop | \u2713 | \u2713 |\n| Phone | \u2717 | \u2713 |\n"
-           "| Unknown device | \u2717 | \u2717 |\n")))
+   (let
+       ((prompt "Show device access as a table")
+        (reply
+         (concat
+          "| Device | Shell | Web |\n| --- | --- | --- |\n"
+          "| Laptop | \u2713 | \u2713 |\n| Phone | \u2717 | \u2713 |\n"
+          "| Unknown device | \u2717 | \u2717 |\n")))
      (omnigent-integration-mock-reply run prompt `(((text . ,reply))))
      (omnigent-integration-send id prompt)
      (ert-info
@@ -2042,8 +2072,7 @@ Journeys, in order:
               (let ((start
                      (omnigent-integration--message-position
                       "| Device")))
-                (and start
-                     (get-text-property start 'display))))))
+                (and start (get-text-property start 'display))))))
       (let ((window (get-buffer-window (current-buffer) t))
             widths)
         (should window)
@@ -2059,24 +2088,25 @@ Journeys, in order:
                   widths)
             (forward-line 1)))
         (ert-info
-         ((format
-           "Rows %S, column %S, glyphs %S"
-           (reverse widths) (frame-char-width)
-           (mapcar
-            (lambda (glyph)
-              (save-excursion
-                (goto-char (point-min))
-                (search-forward glyph)
-                (list
-                 glyph (string-pixel-width glyph)
-                 (let ((inhibit-read-only t))
-                   (string-pixel-width
-                    (buffer-substring (1- (point)) (point))))
-                 (get-text-property (1- (point)) 'face)
-                 (get-text-property (1- (point)) 'display)
-                 (font-at (1- (point)) window))))
-            '("\u2713" "\u2717"))))
-         (should (= (length (delete-dups (copy-sequence widths))) 1))))))))
+         ((format "Rows %S, column %S, glyphs %S"
+                  (reverse widths) (frame-char-width)
+                  (mapcar
+                   (lambda (glyph)
+                     (save-excursion
+                       (goto-char (point-min))
+                       (search-forward glyph)
+                       (list
+                        glyph
+                        (string-pixel-width glyph)
+                        (let ((inhibit-read-only t))
+                          (string-pixel-width
+                           (buffer-substring (1- (point)) (point))))
+                        (get-text-property (1- (point)) 'face)
+                        (get-text-property (1- (point)) 'display)
+                        (font-at (1- (point)) window))))
+                   '("\u2713" "\u2717"))))
+         (should
+          (= (length (delete-dups (copy-sequence widths))) 1))))))))
 
 (ert-deftest omnigent-integration-messaging-new ()
   "Start a new conversation in the same workspace with /new."
@@ -2705,9 +2735,11 @@ Journeys, in order:
       "Quote fixture"
       `(((text . ,(concat first "\n\n" second)) (stream . t))))
      (omnigent-integration-mock-reply
-      run "Please fix both." '(((text . "Fixing both now."))))
+      run "Please fix both."
+      '(((text . "Fixing both now."))))
      (omnigent-integration-mock-reply
-      run "Side quote check." '(((text . "Side chat answered."))))
+      run "Side quote check."
+      '(((text . "Side chat answered."))))
      (goto-char (point-max))
      (insert "Quote fixture: review the parser")
      (omnigent-integration-press "C-c C-c")
@@ -2767,12 +2799,11 @@ Journeys, in order:
        ("The agent answers the sent quotes")
        (omnigent-integration--wait
         (lambda ()
-          (and (equal (omnigent-integration--composer-text) "")
-               (omnigent-integration--message-position
-                "Please fix both.")
-               (omnigent-integration--message-position
-                "Fixing both now.")
-               (equal omnigent-conversation--status "idle"))))))
+          (and
+           (equal (omnigent-integration--composer-text) "")
+           (omnigent-integration--message-position "Please fix both.")
+           (omnigent-integration--message-position "Fixing both now.")
+           (equal omnigent-conversation--status "idle"))))))
      (ert-info
       ("Collect a quote and discard it")
       (let ((before (omnigent-integration--composer-text)))
@@ -2801,16 +2832,17 @@ Journeys, in order:
                     (lambda ()
                       (seq-find
                        (lambda (candidate)
-                         (and (not (eq candidate buffer))
-                              (with-current-buffer candidate
-                                (derived-mode-p
-                                 'omnigent-conversation-mode))
-                              (with-current-buffer candidate
-                                (and
-                                 (omnigent-integration--message-position
-                                  "Side quote check.")
-                                 (omnigent-integration--message-position
-                                  "Side chat answered.")))))
+                         (and
+                          (not (eq candidate buffer))
+                          (with-current-buffer candidate
+                            (derived-mode-p
+                             'omnigent-conversation-mode))
+                          (with-current-buffer candidate
+                            (and
+                             (omnigent-integration--message-position
+                              "Side quote check.")
+                             (omnigent-integration--message-position
+                              "Side chat answered.")))))
                        (buffer-list))))
                  (ert-test-failed
                   ;; Show where the quote went.
@@ -2843,7 +2875,8 @@ Journeys, in order:
 (defun omnigent-integration--queue-entry (text)
   "Return the start of the queued message whose text is TEXT, or nil.
 Return nil unless the message carries a queue entry."
-  (when-let* ((position (omnigent-integration--message-position text)))
+  (when-let* ((position
+               (omnigent-integration--message-position text)))
     (and (get-text-property
           position 'omnigent-conversation-queue-entry)
          position)))
@@ -2853,7 +2886,8 @@ Return nil unless the message carries a queue entry."
   (when-let* ((position (omnigent-integration--queue-entry text)))
     (save-excursion
       (goto-char position)
-      (and (looking-back "\\[\\([a-z]+\\)\\] > " (line-beginning-position))
+      (and (looking-back "\\[\\([a-z]+\\)\\] > "
+                         (line-beginning-position))
            (match-string-no-properties 1)))))
 
 (ert-deftest omnigent-integration-messaging-queue ()
@@ -2994,20 +3028,23 @@ command, and see the block disappear when the processes finish."
        (search-forward "▶ 2 background processes" nil t)))
     (beginning-of-line)
     (should (< (point) omnigent-conversation--prompt-start))
-    (should (eq (get-text-property (point) 'face)
-                'omnigent-session-archived))
+    (should
+     (eq
+      (get-text-property (point) 'face) 'omnigent-session-archived))
     (let ((prefix
            (overlay-get
             omnigent-conversation--background-overlay 'line-prefix)))
-      (should (eq (get-text-property 0 'face prefix)
-                  'omnigent-status-running)))
+      (should
+       (eq
+        (get-text-property 0 'face prefix) 'omnigent-status-running)))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
     (ert-info
      ("The composer keeps its position below the closed block")
      (should-not
       (invisible-p (1- omnigent-conversation--composer-label)))
-     (should-not (save-excursion (search-forward "Wait for CI" nil t)))))
+     (should-not
+      (save-excursion (search-forward "Wait for CI" nil t)))))
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening the block lists each process with its status")

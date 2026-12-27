@@ -6,17 +6,19 @@
 (ert-deftest omnigent-conversation-navigate-prompts ()
   "Count only speaker headings and preserve point on a failed jump."
   (with-temp-buffer
-    (insert (propertize "You:\n" 'omnigent-conversation-heading t)
-            "Example:\nYou:\n"
-            (propertize "Agent:\n" 'omnigent-conversation-heading t)
-            "Answer\n> ")
+    (insert
+     (propertize "You:\n" 'omnigent-conversation-heading t)
+     "Example:\nYou:\n"
+     (propertize "Agent:\n" 'omnigent-conversation-heading t)
+     "Answer\n> ")
     (omnigent-conversation-previous-prompt 2)
     (should (= (point) (point-min)))
     (omnigent-conversation-next-prompt 1)
     (should (looking-at "Agent:"))
     (let ((start (point)))
-      (should-error (omnigent-conversation-previous-prompt 2)
-                    :type 'user-error)
+      (should-error
+       (omnigent-conversation-previous-prompt 2)
+       :type 'user-error)
       (should (= start (point)))
       (forward-char 2)
       (omnigent-conversation-next-prompt -1)
@@ -605,7 +607,8 @@
        (omnigent-conversation-elicitation-submit "other" 'accept nil)
        :type 'user-error))))
 
-(ert-deftest omnigent-conversation-elicitation-titled-and-multi-choices
+(ert-deftest
+    omnigent-conversation-elicitation-titled-and-multi-choices
     ()
   "Label titled choices and validate multiple selections and empty values."
   (with-temp-buffer
@@ -617,8 +620,10 @@
     (should
      (equal
       (omnigent-conversation--schema-choices
-       '((oneOf . [((const . "prod") (title . "Production"))
-                   ((const . "") (title . "None"))])))
+       '((oneOf
+          .
+          [((const . "prod") (title . "Production"))
+           ((const . "") (title . "None"))])))
       '(("prod" . "Production") ("" . "None"))))
     (should
      (equal
@@ -639,19 +644,20 @@
               .
               ((type . "string")
                (oneOf
-                . [((const . "prod") (title . "Production"))
-                   ((const . "") (title . "None"))])))
+                .
+                [((const . "prod") (title . "Production"))
+                 ((const . "") (title . "None"))])))
              (regions
               .
               ((type . "array")
-               (minItems . 1)
-               (maxItems . 2)
+               (minItems . 1) (maxItems . 2)
                (items
                 .
                 ((anyOf
-                  . [((const . "us") (title . "US"))
-                     ((const . "eu") (title . "EU"))
-                     ((const . "ap") (title . "Asia"))])))
+                  .
+                  [((const . "us") (title . "US"))
+                   ((const . "eu") (title . "EU"))
+                   ((const . "ap") (title . "Asia"))])))
                (default . ["us"])))
              (count . ((type . "integer")))))))))))
     (let ((draft (omnigent-conversation-elicitation-draft "id"))
@@ -660,13 +666,15 @@
       (puthash "env" "staging" draft)
       (puthash "regions" ["us" "eu" "ap"] draft)
       (omnigent-conversation-elicitation-set-draft "id" draft)
-      (let ((errors (omnigent-conversation-elicitation-validate "id")))
+      (let ((errors
+             (omnigent-conversation-elicitation-validate "id")))
         (should (assoc "env" errors))
         (should (assoc "regions" errors)))
       (puthash "regions" ["us" "mars"] draft)
       (omnigent-conversation-elicitation-set-draft "id" draft)
       (should
-       (assoc "regions" (omnigent-conversation-elicitation-validate "id")))
+       (assoc
+        "regions" (omnigent-conversation-elicitation-validate "id")))
       ;; An explicit empty choice and zero are answers, not omissions.
       (puthash "env" "" draft)
       (puthash "regions" ["eu"] draft)
@@ -680,8 +688,9 @@
       (let ((content
              (gethash
               "content"
-              (json-parse-string (json-encode payload)
-                                 :object-type 'hash-table))))
+              (json-parse-string
+               (json-encode payload)
+               :object-type 'hash-table))))
         (should (equal (gethash "env" content) ""))
         (should (equal (gethash "regions" content) ["eu"]))
         (should (equal (gethash "count" content) 0))))))

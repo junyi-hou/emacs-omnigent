@@ -151,9 +151,11 @@
 
 (ert-deftest omnigent-move-from-session-row ()
   "Open the session at point before reading its host options."
-  (let (opened read)
+  (let (opened
+        read)
     (with-temp-buffer
-      (cl-letf (((symbol-function 'omnigent-session--session-id-at-point)
+      (cl-letf (((symbol-function
+                  'omnigent-session--session-id-at-point)
                  (lambda () "conv_a"))
                 ((symbol-function 'omnigent-sessions-row)
                  (lambda (id) `((id . ,id) (title . "Title"))))
@@ -171,8 +173,11 @@
 (ert-deftest omnigent-move-without-session ()
   "Reject the command outside conversations and session rows."
   (with-temp-buffer
-    (cl-letf (((symbol-function 'omnigent-session--session-id-at-point)
+    (cl-letf (((symbol-function
+                'omnigent-session--session-id-at-point)
                #'ignore))
-      (should-error (omnigent-session-move-to-host) :type 'user-error))))
+      (should-error
+       (omnigent-session-move-to-host)
+       :type 'user-error))))
 
 ;;; omnigent-move-test.el ends here
