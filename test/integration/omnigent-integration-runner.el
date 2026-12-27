@@ -27,7 +27,8 @@ Batch mode rejects a prompt at once, but a graphical frame waits for the
 user.  Report the prompt so the log names what the test did not answer."
   (let ((prompt (minibuffer-prompt)))
     (omnigent-integration-runner--print
-     "Unexpected minibuffer prompt: %S" prompt)
+     "Unexpected minibuffer prompt: %S"
+     prompt)
     (error "Unexpected minibuffer prompt: %s" prompt)))
 
 (defun omnigent-integration-runner--timeout ()
@@ -70,27 +71,37 @@ Exit with status 0 if all tests pass, 1 if a test fails, and 2 on an error."
         (when (boundp (quote native-comp-enable-subr-trampolines))
           (set (quote native-comp-enable-subr-trampolines) nil))
         ;; Print whole failure details, which batch ERT shortens.
-        (setq ert-batch-print-length nil
-              ert-batch-print-level nil)
+        (setq
+         ert-batch-print-length nil
+         ert-batch-print-level nil)
         (unless (display-graphic-p)
           (error "Integration tests need a graphical frame"))
         ;; Give session list and conversation windows room for full rows.
         (set-frame-size (selected-frame) 200 60)
-        (advice-add 'message :before #'omnigent-integration-runner--print)
+        (advice-add
+         'message
+         :before #'omnigent-integration-runner--print)
         ;; Match batch mode: ignore unsafe directory-local variables and
         ;; kill conversation buffers without asking during cleanup.
         (setq enable-local-variables :safe)
-        (advice-add 'omnigent--conversation-kill-query :override
-                    #'omnigent-integration-runner--kill-without-query)
-        (add-hook 'minibuffer-setup-hook
-                  #'omnigent-integration-runner--reject-minibuffer)
-        (run-with-timer omnigent-integration-runner-timeout nil
-                        #'omnigent-integration-runner--timeout)
+        (advice-add
+         'omnigent--conversation-kill-query
+         :override #'omnigent-integration-runner--kill-without-query)
+        (add-hook
+         'minibuffer-setup-hook
+         #'omnigent-integration-runner--reject-minibuffer)
+        (run-with-timer
+         omnigent-integration-runner-timeout
+         nil
+         #'omnigent-integration-runner--timeout)
         (kill-emacs
-         (if (zerop (omnigent-integration-run-fixtures selector)) 0 1)))
+         (if (zerop (omnigent-integration-run-fixtures selector))
+             0
+           1)))
     (error
      (omnigent-integration-runner--print
-      "Integration test runner failed: %s" (error-message-string err))
+      "Integration test runner failed: %s"
+      (error-message-string err))
      (kill-emacs 2))))
 
 (provide 'omnigent-integration-runner)

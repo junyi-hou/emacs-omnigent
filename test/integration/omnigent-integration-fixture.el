@@ -66,7 +66,8 @@ and explicitly configured test values are inherited from the parent."
         (setenv "LC_ALL" lc-all))
       (setenv "HOME" (expand-file-name "home" root))
       (setenv "OMNIGENT_CONFIG_HOME" (expand-file-name "config" root))
-      (setenv "OMNIGENT_FEATURES" "workspace_api_server_access,working_copy_snapshot")
+      (setenv "OMNIGENT_FEATURES"
+              "workspace_api_server_access,working_copy_snapshot")
       (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
       (setenv "XDG_DATA_HOME" (expand-file-name "data" root))
       (setenv "XDG_CACHE_HOME" (expand-file-name "cache" root))
@@ -84,7 +85,8 @@ and explicitly configured test values are inherited from the parent."
         (setenv "ANTHROPIC_BASE_URL" mock-url))
       ;; Claude Code otherwise clones its plugin marketplace into the
       ;; fixture HOME in the background, which can outlive the host.
-      (setenv "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL" "1")
+      (setenv "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"
+              "1")
       (setenv "NO_COLOR" "1")
       (copy-sequence process-environment))))
 
@@ -176,7 +178,8 @@ and explicitly configured test values are inherited from the parent."
 Match the port in the process command.  If no command names the port,
 return the only integration server process."
   (let* ((port
-          (number-to-string (url-port (url-generic-parse-url server-url))))
+          (number-to-string
+           (url-port (url-generic-parse-url server-url))))
          (servers
           (seq-filter
            (lambda (process)
@@ -193,8 +196,8 @@ return the only integration server process."
   "Return the HTTP status of a short health check of SERVER-URL, or nil."
   (condition-case nil
       (let ((response
-             (url-retrieve-synchronously
-              (concat server-url "/health") t t 2)))
+             (url-retrieve-synchronously (concat server-url "/health")
+                                         t t 2)))
         (when response
           (unwind-protect
               (buffer-local-value 'url-http-response-status response)
@@ -209,22 +212,23 @@ STARTED is the request start time, TIMEOUT its limit in seconds, and
 POOLED the list of pooled connection statuses when it started."
   (let ((process
          (omnigent-integration--server-process omnigent-server-url)))
-    (format
-     (concat
-      "GET %s got no response after %.1f s (timeout %.1f s)\n"
-      "Pooled connections at start: %S\n"
-      "Health check: %s\n"
-      "Server process: %s\n"
-      "Server log tail:\n%s")
-     path (- (float-time) started) timeout pooled
-     (or (omnigent-integration--health-status omnigent-server-url)
-         "no response")
-     (if process
-         (process-status process)
-       "not found")
-     (if (and process (buffer-live-p (process-buffer process)))
-         (omnigent-integration--log-text (process-buffer process))
-       ""))))
+    (format (concat
+             "GET %s got no response after %.1f s (timeout %.1f s)\n"
+             "Pooled connections at start: %S\n"
+             "Health check: %s\n"
+             "Server process: %s\n"
+             "Server log tail:\n%s")
+            path (- (float-time) started) timeout pooled
+            (or (omnigent-integration--health-status
+                 omnigent-server-url)
+                "no response")
+            (if process
+                (process-status process)
+              "not found")
+            (if (and process (buffer-live-p (process-buffer process)))
+                (omnigent-integration--log-text
+                 (process-buffer process))
+              ""))))
 
 (defun omnigent-integration--get-json (path)
   "Read a JSON object from PATH on the test server.
@@ -236,7 +240,8 @@ When the server does not answer, report diagnostics with the failure."
          (pooled
           (mapcar
            #'process-status
-           (omnigent-transport--server-connections omnigent-server-url)))
+           (omnigent-transport--server-connections
+            omnigent-server-url)))
          (started (float-time))
          (response
           (omnigent-integration--retrieve
@@ -609,12 +614,11 @@ Read it from procfs, so return nil on systems without it."
      ;; App servers and MCP bridges retain the session directory in their
      ;; arguments even after the runner exits and they are reparented.
      (and (string-search directory args)
-          (or
-           (and (string-search "mcp_servers.omnigent.args=" args)
-                (string-search " app-server --listen " args))
-           (string-search
-            "codex_native.mcp_bridge serve-mcp --bridge-dir "
-            args))))))
+          (or (and (string-search "mcp_servers.omnigent.args=" args)
+                   (string-search " app-server --listen " args))
+              (string-search
+               "codex_native.mcp_bridge serve-mcp --bridge-dir "
+               args))))))
 
 (defvar omnigent-integration--kill-delay 10
   "Seconds a detached fixture process gets to exit after `SIGTERM'.
@@ -645,7 +649,8 @@ Send `SIGKILL' to a process that outlives `SIGTERM' by
             (cond
              ((not (memq pid previous))
               (message "Stopping fixture process %d: %s" pid args)
-              (puthash pid (float-time) omnigent-integration--terminated)
+              (puthash
+               pid (float-time) omnigent-integration--terminated)
               (signal-process pid 'SIGTERM))
              ((and (numberp sent)
                    (> (- (float-time) sent)
@@ -1059,7 +1064,8 @@ A full PR diff names its base and head commits after TARGET."
     (seq-find
      (lambda (buffer)
        (string-match-p
-        (concat "\\`" (regexp-quote name) "\\(?:@[^*]*\\)?\\*\\'")
+        (concat
+         "\\`" (regexp-quote name) "\\(?:@[^*]*\\)?\\*\\'")
         (buffer-name buffer)))
      (buffer-list))))
 
@@ -1133,7 +1139,11 @@ terminal, and the harness reports these processes outside a model turn."
     (omnigent-transport--session-path id "/events"))
    `((type . "external_background_work")
      (data
-      (running . ,(if tasks t :json-false))
+      (running
+       .
+       ,(if tasks
+            t
+          :json-false))
       (background_task_count . ,(length tasks))
       (background_tasks . ,(vconcat tasks))))))
 

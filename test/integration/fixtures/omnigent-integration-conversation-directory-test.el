@@ -216,8 +216,7 @@
                               (goto-char (point-max))
                               (search-backward
                                "Fetch commit diff 4b825dc..ddddddd: "
-                               nil
-                                               t)))))))
+                               nil t)))))))
                      (should
                       (equal
                        comparison

@@ -200,10 +200,9 @@ STATUS is \"in_progress\", \"completed\", or \"failed\"."
      ((equal status "failed")
       (when id
         (remhash id omnigent-conversation--items)
-        (setq omnigent-conversation--order
-              (delete id omnigent-conversation--order)
-              omnigent-conversation--order-tail
-              (last omnigent-conversation--order))))
+        (setq
+         omnigent-conversation--order (delete id omnigent-conversation--order)
+         omnigent-conversation--order-tail (last omnigent-conversation--order))))
      ((and id (equal status "in_progress")))
      (t
       (setq id (or id (format "compaction-%s" (float-time))))
@@ -1285,22 +1284,23 @@ labels come from `enumNames' when present."
       (mapcar
        (lambda (choice)
          (let ((value (alist-get 'const choice)))
-           (cons value
-                 (format "%s" (or (alist-get 'title choice) value)))))
+           (cons
+            value
+            (format "%s" (or (alist-get 'title choice) value)))))
        (append titled nil)))
      ((vectorp enum)
       (let ((index -1))
         (mapcar
          (lambda (value)
            (setq index (1+ index))
-           (cons (if (null value)
-                     :null value)
-                 (format "%s"
-                         (or (and (vectorp names)
-                                  (< index (length names))
-                                  (aref names index))
-                             value
-                             "null"))))
+           (cons
+            (if (null value)
+                :null value)
+            (format "%s"
+                    (or (and (vectorp names)
+                             (< index (length names))
+                             (aref names index))
+                        value "null"))))
          (append enum nil)))))))
 
 (defun omnigent-conversation--titled-choices-valid-p (choices)
@@ -1316,7 +1316,8 @@ labels come from `enumNames' when present."
 Such a request is answered with a plain accept, decline or cancel."
   (and (member
         (alist-get 'policy_name params)
-        '("claude_native_mcp_elicitation" "claude_sdk_mcp_elicitation"))
+        '("claude_native_mcp_elicitation"
+          "claude_sdk_mcp_elicitation"))
        (stringp (alist-get 'url params))
        (string-match-p "\\`https?://" (alist-get 'url params))))
 
@@ -1400,10 +1401,14 @@ minimum, maximum, minLength, maxLength, minItems and maxItems."
                        (equal (alist-get 'format spec) "password")))
              (problem name "Unsupported string format"))
            (dolist (key
-                    '(minimum maximum minLength maxLength minItems maxItems))
+                    '(minimum
+                      maximum minLength maxLength minItems maxItems))
              (when (and (assq key spec)
                         (not
-                         (if (memq key '(minLength maxLength minItems maxItems))
+                         (if (memq
+                              key
+                              '(minLength
+                                maxLength minItems maxItems))
                              (and (integerp (alist-get key spec))
                                   (>= (alist-get key spec) 0))
                            (numberp (alist-get key spec)))))
@@ -1411,23 +1416,30 @@ minimum, maximum, minLength, maxLength, minItems and maxItems."
            (when (and (assq 'enum spec) (not (vectorp enum)))
              (problem name "Invalid enum constraint"))
            (dolist (key '(oneOf anyOf))
-             (when (and (assq key spec)
-                        (not
-                         (omnigent-conversation--titled-choices-valid-p
-                          (alist-get key spec))))
+             (when (and
+                    (assq key spec)
+                    (not
+                     (omnigent-conversation--titled-choices-valid-p
+                      (alist-get key spec))))
                (problem name (format "Invalid %s constraint" key))))
            (when (member "array" types)
              (let ((items (alist-get 'items spec)))
-               (if (not (and (listp items)
-                             (omnigent-conversation--schema-choices items)))
+               (if (not
+                    (and (listp items)
+                         (omnigent-conversation--schema-choices
+                          items)))
                    (problem name "Unsupported array items")
-                 (unsupported items '(type enum enumNames anyOf oneOf) name)
+                 (unsupported
+                  items '(type enum enumNames anyOf oneOf) name)
                  (dolist (key '(oneOf anyOf))
-                   (when (and (assq key items)
-                              (not
-                               (omnigent-conversation--titled-choices-valid-p
-                                (alist-get key items))))
-                     (problem name (format "Invalid items %s" key)))))))
+                   (when
+                       (and
+                        (assq key items)
+                        (not
+                         (omnigent-conversation--titled-choices-valid-p
+                          (alist-get key items))))
+                     (problem
+                      name (format "Invalid items %s" key)))))))
            (unless (and type
                         (cl-every
                          (lambda (x)
@@ -1455,17 +1467,20 @@ minimum, maximum, minLength, maxLength, minItems and maxItems."
                (problem name "Invalid type"))
              (when (vectorp value)
                (let ((allowed
-                      (mapcar #'car
-                              (omnigent-conversation--schema-choices
-                               (alist-get 'items spec)))))
-                 (unless (cl-every (lambda (item) (member item allowed))
-                                   value)
+                      (mapcar
+                       #'car
+                       (omnigent-conversation--schema-choices
+                        (alist-get 'items spec)))))
+                 (unless (cl-every
+                          (lambda (item) (member item allowed)) value)
                    (problem name "Not an allowed value")))
                (when (and (integerp (alist-get 'minItems spec))
-                          (< (length value) (alist-get 'minItems spec)))
+                          (< (length value)
+                             (alist-get 'minItems spec)))
                  (problem name "Too few selections"))
                (when (and (integerp (alist-get 'maxItems spec))
-                          (> (length value) (alist-get 'maxItems spec)))
+                          (> (length value)
+                             (alist-get 'maxItems spec)))
                  (problem name "Too many selections")))
              (when (and (not (vectorp value))
                         (or (assq 'oneOf spec) (assq 'anyOf spec))
@@ -1474,7 +1489,8 @@ minimum, maximum, minLength, maxLength, minItems and maxItems."
                           value
                           (mapcar
                            #'car
-                           (omnigent-conversation--schema-choices spec)))))
+                           (omnigent-conversation--schema-choices
+                            spec)))))
                (problem name "Not an allowed value"))
              (when (and enum
                         (not
@@ -2578,7 +2594,8 @@ GROUPED displays reasoning text directly in its parent fold."
                                  :test #'equal))
                                "Agent")
                            ":\n"))
-                        'omnigent-conversation-heading t
+                        'omnigent-conversation-heading
+                        t
                         'face
                         'omnigent-conversation-prompt
                         'font-lock-face
@@ -2639,10 +2656,12 @@ font with a different glyph width."
           (pos 0))
       (while (< pos (length string))
         (let ((next
-               (next-single-property-change
-                pos 'face string (length string))))
+               (next-single-property-change pos 'face
+                                            string
+                                            (length string))))
           (put-text-property
-           pos next 'face (get-text-property pos 'face string) plain)
+           pos next 'face (get-text-property pos 'face string)
+           plain)
           (setq pos next)))
       (ceiling (string-pixel-width plain) (frame-char-width)))))
 
@@ -2760,27 +2779,29 @@ font with a different glyph width."
     (while (or (null lines) (seq-some #'identity cells))
       (push (concat
              "|"
-             (mapconcat #'identity
-                        (cl-mapcar
-                         (lambda (lines width alignment)
-                           (let* ((text (or (car lines) ""))
-                                  (extra
-                                   (max 0
-                                        (- width
-                                           (omnigent-conversation--string-columns
-                                            text))))
-                                  (left
-                                   (pcase alignment
-                                     ('r extra)
-                                     ('c (/ extra 2))
-                                     (_ 0))))
-                             (concat
-                              (make-string (1+ left) ?\s)
-                              text
-                              (make-string (1+ (- extra left)) ?\s)
-                              "|")))
-                         cells (append widths nil) alignments)
-                        ""))
+             (mapconcat
+              #'identity
+              (cl-mapcar
+               (lambda (lines width alignment)
+                 (let*
+                     ((text (or (car lines) ""))
+                      (extra
+                       (max 0
+                            (- width
+                               (omnigent-conversation--string-columns
+                                text))))
+                      (left
+                       (pcase alignment
+                         ('r extra)
+                         ('c (/ extra 2))
+                         (_ 0))))
+                   (concat
+                    (make-string (1+ left) ?\s)
+                    text
+                    (make-string (1+ (- extra left)) ?\s)
+                    "|")))
+               cells (append widths nil) alignments)
+              ""))
             lines)
       (setq cells (mapcar #'cdr cells)))
     (put-text-property
@@ -3491,9 +3512,10 @@ fetch the session once and return SENDER until the title arrives."
                  (window-point window))))
              (get-buffer-window-list (current-buffer) nil t)))
            (locations
-            (append (list location selection)
-                    (mapcan (lambda (entry) (copy-sequence (cdr entry)))
-                            windows)))
+            (append
+             (list location selection)
+             (mapcan
+              (lambda (entry) (copy-sequence (cdr entry))) windows)))
            (inhibit-read-only t)
            (buffer-undo-list t)
            (outputs (make-hash-table :test 'equal))
@@ -3647,7 +3669,8 @@ fetch the session once and return SENDER until the title arrives."
                                   item))
                        (clrhash headed-responses))
                      nil)
-                    ("assistant" (when response-id
+                    ("assistant"
+                     (when response-id
                        (prog1 (gethash response-id headed-responses)
                          (puthash
                           response-id t headed-responses)))))))
@@ -3699,7 +3722,8 @@ fetch the session once and return SENDER until the title arrives."
                         (cdr peer))))
                   (insert
                    (propertize "Peer Agent:\n"
-                               'omnigent-conversation-heading t
+                               'omnigent-conversation-heading
+                               t
                                'face
                                'omnigent-conversation-prompt
                                'font-lock-face
@@ -4082,8 +4106,7 @@ The graphical header shows only an image, so searches use this text.")
     ;; index 3, and the ascent and descent at indexes 8 and 9.
     (if info
         (list
-         (aref info 2)
-         (aref info 8)
+         (aref info 2) (aref info 8)
          (max height (aref info 3) (+ (aref info 8) (aref info 9))))
       (list height (round (* height 0.8)) height))))
 
@@ -4104,7 +4127,8 @@ renders the image again only when its content changes."
          (family (face-attribute 'default :family nil t))
          (font (omnigent-conversation--header-font))
          (char-width (frame-char-width))
-         (key (list rows foreground background family font char-width)))
+         (key
+          (list rows foreground background family font char-width)))
     (unless (equal key omnigent-conversation--header-image-key)
       (pcase-let* ((`(,size ,ascent ,height) font)
                    (padding 2)
@@ -4133,9 +4157,10 @@ renders the image again only when its content changes."
          omnigent-conversation--header-image
          ;; Put the first row on the header baseline, so the image
          ;; starts at the top of the header line.
-         (svg-image svg
-                    :ascent (min 100 (ceiling (* 100.0 baseline) total))
-                    :scale 1.0)
+         (svg-image
+          svg
+          :ascent (min 100 (ceiling (* 100.0 baseline) total))
+          :scale 1.0)
          omnigent-conversation--header-image-key key)))
     omnigent-conversation--header-image))
 
@@ -4146,22 +4171,23 @@ the text area.  Keep the rows, joined by newlines, in
 `omnigent-conversation-header-text' so that searches find the values."
   (let ((rows (omnigent-conversation--header-rows)))
     (setq omnigent-conversation-header-text (string-join rows "\n"))
-    (setq header-line-format
-          ;; Batch Emacs, which runs the unit tests, cannot create images.
-          (if (display-images-p)
-              ;; The image string contains no `%', so the mode line
-              ;; does not split it.  Escaped `%' signs would lose the
-              ;; display property and show as text beside the image.
-              (list
-               (propertize " " 'display '(space :align-to 0))
-               (propertize " "
-                           'display
-                           (omnigent-conversation--header-image-for rows)
-                           'help-echo
-                           omnigent-conversation-header-text))
-            (propertize (replace-regexp-in-string
-                         "%" "%%" omnigent-conversation-header-text)
-                        'face 'diff-header)))
+    (setq
+     header-line-format
+     ;; Batch Emacs, which runs the unit tests, cannot create images.
+     (if (display-images-p)
+         ;; The image string contains no `%', so the mode line
+         ;; does not split it.  Escaped `%' signs would lose the
+         ;; display property and show as text beside the image.
+         (list
+          (propertize " " 'display '(space :align-to 0))
+          (propertize " "
+                      'display
+                      (omnigent-conversation--header-image-for rows)
+                      'help-echo
+                      omnigent-conversation-header-text))
+       (propertize (replace-regexp-in-string
+                    "%" "%%" omnigent-conversation-header-text)
+                   'face 'diff-header)))
     (force-mode-line-update)))
 
 (defun omnigent-conversation--refresh-headers (&rest _)
@@ -4258,15 +4284,14 @@ The detail list goes with the count, so a count without detail clears
 the detail."
   (let ((count (alist-get 'background_task_count data))
         (tasks (alist-get 'background_tasks data)))
-    (setq
-     omnigent-conversation--background-count
-     (if (natnump count)
-         count
-       0)
-     omnigent-conversation--background-tasks
-     (and (natnump count)
-          (> count 0)
-          (seq-filter #'consp (append tasks nil))))))
+    (setq omnigent-conversation--background-count
+          (if (natnump count)
+              count
+            0)
+          omnigent-conversation--background-tasks
+          (and (natnump count)
+               (> count 0)
+               (seq-filter #'consp (append tasks nil))))))
 
 (defun omnigent-conversation--background-running-p ()
   "Return non-nil while the server reports running background processes."
@@ -4311,7 +4336,8 @@ load."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (condition-case err
-            (if (and (omnigent-transport-success-p status) (listp body))
+            (if (and (omnigent-transport-success-p status)
+                     (listp body))
                 (funcall callback body)
               (message "%s"
                        (omnigent-transport-error-message
@@ -4762,7 +4788,8 @@ its command.  The spinner takes the place of the count line's prefix."
       ;; Insert the processes only while the block is open.  Hidden
       ;; processes would end the block with invisible text, and the
       ;; composer line would take the line prefix of that text.
-      (dolist (task (and open omnigent-conversation--background-tasks))
+      (dolist (task
+               (and open omnigent-conversation--background-tasks))
         (let* ((begin (point))
                (status (alist-get 'status task))
                (command
@@ -4792,13 +4819,14 @@ its command.  The spinner takes the place of the count line's prefix."
                            'face
                            'omnigent-status-succeeded))
               (_ (format "[%s] " status)))
-            (truncate-string-to-width
-             (replace-regexp-in-string "\n" " " label)
-             80
-             nil nil "…"))
+            (truncate-string-to-width (replace-regexp-in-string
+                                       "\n" " " label)
+                                      80
+                                      nil nil "…"))
            (or command ""))
           (add-text-properties
-           begin (point) '(line-prefix "     " wrap-prefix "     "))
+           begin (point)
+           '(line-prefix "     " wrap-prefix "     "))
           (put-text-property begin (1+ begin) 'line-prefix "    ")
           (setq index (1+ index))))
       (add-text-properties
@@ -5157,9 +5185,7 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
         (when (and choices (not multi))
           (push '(const :tag "Unanswered" :unanswered) choices))
         (omnigent-conversation--field
-         id
-         key
-         (or (alist-get 'title spec) key)
+         id key (or (alist-get 'title spec) key)
          (if multi
              "multi"
            kind)
@@ -5167,8 +5193,7 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                   (if multi
                       []
                     :unanswered))
-         choices
-         (member key required)
+         choices (member key required)
          (or (eq (alist-get 'secret spec) t)
              (equal (alist-get 'format spec) "password")))
         (when (alist-get 'description spec)
@@ -5256,7 +5281,8 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
          (url (alist-get 'url params))
          (external (and url (not (string-prefix-p "/approve/" url))))
          (consent
-          (and external (omnigent-conversation-mcp-url-consent-p params)))
+          (and external
+               (omnigent-conversation-mcp-url-consent-p params)))
          (questions (omnigent-conversation-elicitation-questions id))
          (approval
           (and (not external)

@@ -85,27 +85,27 @@ Cancel the comparison at the base prompt."
                         "Nested change" (buffer-string))))
                     (kill-buffer diff)))
                  (when snapshots
-                  (ert-info
-                  (
-                   "Reopening the commit picker lists uncommitted changes \
+                   (ert-info
+                    (
+                     "Reopening the commit picker lists uncommitted changes \
 once the host finishes its snapshot")
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (let (first)
-                       (omnigent-integration-answering
-                        (list
-                         (cons "Repository" "nested")
-                         (cons
-                          "Workspace commit"
-                          (lambda (_ choices)
-                            (setq first (caar choices))
-                            (signal 'quit nil))))
-                        (omnigent-integration-run-command
-                         #'omnigent-workspace-commit-diff '(4))
-                        (omnigent-integration--wait
-                         (lambda () first)))
-                       (string-suffix-p
-                        " Uncommitted changes" first))))))
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (let (first)
+                         (omnigent-integration-answering
+                          (list
+                           (cons "Repository" "nested")
+                           (cons
+                            "Workspace commit"
+                            (lambda (_ choices)
+                              (setq first (caar choices))
+                              (signal 'quit nil))))
+                          (omnigent-integration-run-command
+                           #'omnigent-workspace-commit-diff '(4))
+                          (omnigent-integration--wait
+                           (lambda () first)))
+                         (string-suffix-p
+                          " Uncommitted changes" first))))))
                  (omnigent-integration-answering
                   (list
                    (cons "Repository" "nested")
@@ -113,9 +113,10 @@ once the host finishes its snapshot")
                     "Workspace commit"
                     (lambda (_ choices)
                       (should
-                       (eq snapshots
-                           (string-suffix-p
-                            " Uncommitted changes" (caar choices))))
+                       (eq
+                        snapshots
+                        (string-suffix-p
+                         " Uncommitted changes" (caar choices))))
                       (let ((latest
                              (car
                               (if snapshots
