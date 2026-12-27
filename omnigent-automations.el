@@ -3,27 +3,11 @@
 ;;; Code:
 
 (require 'omnigent-transport)
+(require 'omnigent-faces)
 (require 'omnigent-sessions)
 (require 'tabulated-list)
 (require 'seq)
 (require 'subr-x)
-
-(defface omnigent-automation-running
-  '((t :inherit omnigent-status-running))
-  "Active automation runs."
-  :group 'omnigent)
-(defface omnigent-automation-succeeded
-  '((t :inherit omnigent-status-succeeded))
-  "Successful automation runs."
-  :group 'omnigent)
-(defface omnigent-automation-failed
-  '((t :inherit omnigent-status-failed))
-  "Failed automation runs."
-  :group 'omnigent)
-(defface omnigent-automation-inactive
-  '((t :inherit omnigent-status-inactive))
-  "Inactive automations and skipped runs."
-  :group 'omnigent)
 
 (defconst omnigent-automations--path "/v1/scheduled-tasks")
 (defvar-local omnigent-automations--server nil)
