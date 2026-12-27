@@ -83,13 +83,18 @@
                   'help-echo label)
       (cond
        ((alist-get 'trigger_config task)
-        "Session event")
+        (let ((config (alist-get 'trigger_config task)))
+          (if (length> (alist-get 'events config) 0)
+              (omnigent-automations--event-text config 'events)
+            "Event")))
        ((string-match-p
          "omnigent-trigger" (or (alist-get 'prompt task) ""))
         "Provider")
        (t
         (or (alist-get 'rrule task) "Trigger")))
-      (omnigent-automations--time (alist-get 'next_run_at task))
+      (if (alist-get 'trigger_config task)
+          "On event"
+        (omnigent-automations--time (alist-get 'next_run_at task)))
       (propertize last
                   'face
                   (omnigent-automations--face status)
@@ -323,6 +328,7 @@
 (defconst omnigent-automations--draft-fields
   '(name
     agent_id
+    trigger_config
     rrule
     timezone
     session_id
@@ -344,6 +350,136 @@
 (defvar-local omnigent-automations--list-buffer nil)
 (defvar-local omnigent-automations--agent-name nil)
 
+(defconst omnigent-automations--events
+  '(("Turn completed" . "turn.completed")
+    ("Turn failed" . "turn.failed")
+    ("Session created" . "session.created")
+    ("Session renamed" . "session.renamed")
+    ("Session archived" . "session.archived")
+    ("Session unarchived" . "session.unarchived")
+    ("Input requested" . "input.requested")
+    ("Input resolved" . "input.resolved")
+    ("Comment created" . "comment.created")
+    ("Ticket created" . "ticket.created")
+    ("Ticket updated" . "ticket.updated")
+    ("Ticket ask" . "ticket.ask")
+    ("Ticket comment" . "ticket.comment"))
+  "Display names and IDs of native automation events.")
+
+(defvar-local omnigent-automations--inactive-trigger nil)
+(defvar-local omnigent-automations--inactive-location nil)
+(defvar-local omnigent-automations--source-names nil)
+
+(defun omnigent-automations--config ()
+  "Return the active event configuration."
+  (alist-get 'trigger_config omnigent-automations--draft))
+
+(defun omnigent-automations--types ()
+  "Return selected trigger types, including the saved type during edits."
+  (let ((types
+         (if (eq omnigent-automation-trigger-types 'all)
+             '(schedule event)
+           omnigent-automation-trigger-types)))
+    (unless types
+      (user-error "Select at least one automation trigger type"))
+    (if omnigent-automations--original
+        (cons
+         (if (alist-get
+              'trigger_config omnigent-automations--original)
+             'event
+           'schedule)
+         (remove
+          (if (alist-get
+               'trigger_config omnigent-automations--original)
+              'event
+            'schedule)
+          types))
+      types)))
+
+(defun omnigent-automations--managed-p ()
+  "Return non-nil when this draft uses a sandbox."
+  (equal
+   "managed_sandbox"
+   (alist-get 'execution_target omnigent-automations--draft)))
+
+(defun omnigent-automations--event-text (config key)
+  "Describe KEY in CONFIG, retaining unknown event and source IDs."
+  (let ((value (alist-get key config)))
+    (pcase key
+      ('include_own_sessions
+       (if (eq value t)
+           "Yes"
+         "No"))
+      ('labels
+       (mapconcat (lambda (pair)
+                    (format "%s=%s" (car pair) (cdr pair)))
+                  value
+                  ","))
+      (_
+       (mapconcat (lambda (id)
+                    (or (if (eq key 'events)
+                            (car
+                             (rassoc id omnigent-automations--events))
+                          (cdr
+                           (assoc
+                            id omnigent-automations--source-names)))
+                        id))
+                  (if (stringp value)
+                      (list value)
+                    value)
+                  ", ")))))
+
+(defun omnigent-automations--event-summary (config)
+  "Describe events and their sources in CONFIG."
+  (let (filters)
+    (dolist (pair
+             '((project_ids . "Projects")
+               (project_id . "Project")
+               (agent_ids . "Agents")
+               (agent_id . "Agent")
+               (session_ids . "Sessions")
+               (created_by_session_id . "Created by")
+               (labels . "Labels")
+               (title_contains . "Title contains")
+               (muted_session_ids . "Muted sessions")))
+      (when (alist-get (car pair) config)
+        (push (concat
+               (cdr pair) ": "
+               (omnigent-automations--event-text config (car pair)))
+              filters)))
+    (concat
+     "Trigger    Event · "
+     (if (length> (alist-get 'events config) 0)
+         (omnigent-automations--event-text config 'events)
+       "Choose events with E")
+     "\nEvents from: "
+     (if filters
+         (string-join (nreverse filters) "\n             ")
+       "All accessible sources")
+     "\nOnly events that match all these filters start a run.\n"
+     (when (eq t (alist-get 'include_own_sessions config))
+       "Includes own sessions. This automation can trigger itself.\n"))))
+
+(defun omnigent-automations--validate-event (config)
+  "Check CONFIG before sending an automation request."
+  (when (eq
+         :json-false
+         (alist-get
+          'scheduled_task_session_triggers
+          omnigent-automations--info))
+    (user-error
+     "This server has event triggers disabled. Use T to select Schedule"))
+  (unless (length> (alist-get 'events config) 0)
+    (user-error "Select at least one event with E"))
+  (when (and (omnigent-automations--managed-p)
+             (not
+              (equal
+               "continue"
+               (alist-get
+                'session_mode omnigent-automations--draft))))
+    (user-error
+     "Managed event triggers require Continue. Use S or select an external host with t")))
+
 (defun omnigent-automations--describe ()
   "Display settings above the prompt without inserting them into its text."
   (let ((draft omnigent-automations--draft))
@@ -351,10 +487,15 @@
      omnigent-automations--summary 'before-string
      (propertize
       (concat
-       (format "Name       %s\nSchedule   %s (%s)\nAgent      %s\n"
+       (format "Name       %s\n%sAgent      %s\n"
                (or (alist-get 'name draft) "Untitled")
-               (or (alist-get 'rrule draft) "Choose a schedule")
-               (alist-get 'timezone draft)
+               (if (omnigent-automations--config)
+                   (omnigent-automations--event-summary
+                    (omnigent-automations--config))
+                 (format "Schedule   %s (%s)\n"
+                         (or (alist-get 'rrule draft)
+                             "Choose a schedule")
+                         (alist-get 'timezone draft)))
                (or omnigent-automations--agent-name
                    (alist-get 'agent_id draft)
                    "Choose an agent"))
@@ -369,7 +510,7 @@
          "Session    New each run\n"))
        (unless (alist-get 'session_id draft)
          (format
-          "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
+          "Execution  %s  %s\nWorkspace  %s\nModel      %s  Effort: %s  Permissions: %s\n"
           (or (alist-get 'execution_target draft) "connected_host")
           (or (alist-get 'host_id draft) "")
           (or (alist-get 'workspace draft) "Default workspace")
@@ -421,11 +562,18 @@
   "Validate and collect the editable prompt and local settings."
   (let ((prompt
          (buffer-substring-no-properties (point-min) (point-max))))
-    (dolist (key '(name agent_id rrule timezone))
+    (when (omnigent-automations--config)
+      (omnigent-automations--validate-event
+       (omnigent-automations--config)))
+    (dolist (key
+             (if (omnigent-automations--config)
+                 '(name agent_id)
+               '(name agent_id rrule timezone)))
       (when (string-blank-p
              (or (alist-get key omnigent-automations--draft) ""))
         (user-error "Set %s in C-c C-o" key)))
-    (when (and (string-match-p
+    (when (and (not (omnigent-automations--config))
+               (string-match-p
                 "\\bCOUNT=1\\b"
                 (alist-get 'rrule omnigent-automations--draft))
                (not
@@ -442,7 +590,14 @@
                  omnigent-automations--draft)))
       (user-error "Enter automation instructions"))
     (let ((fields
-           (cons (cons 'prompt prompt) omnigent-automations--draft)))
+           (cons
+            (cons 'prompt prompt)
+            (if (omnigent-automations--config)
+                (seq-remove
+                 (lambda (pair)
+                   (memq (car pair) '(rrule timezone)))
+                 omnigent-automations--draft)
+              omnigent-automations--draft))))
       (if omnigent-automations--original
           (omnigent-automations--changes
            fields omnigent-automations--original)
@@ -506,12 +661,13 @@
 (defun omnigent-automations--editable-p (task)
   "Return non-nil for a scheduled TASK whose prompt is safe to edit."
   (and
-   (stringp (alist-get 'rrule task))
+   (if-let* ((config (alist-get 'trigger_config task)))
+       (equal "omnigent" (alist-get 'provider config))
+     (stringp (alist-get 'rrule task)))
    (stringp (alist-get 'prompt task))
    (not
     (or
      (alist-get 'workflow_id task)
-     (alist-get 'trigger_config task)
      (string-match-p
       "\\`[[:space:]]*\\(?:<!-- omnigent-\\(?:event-\\)?trigger\\|This automation watches .* and starts one Omnigent session\\|[/$]workflow Run the saved workflow\\)"
       (alist-get 'prompt task))))))
@@ -521,7 +677,11 @@
   (seq-filter
    (lambda (entry)
      (and (not (eq (car entry) 'source_session_id))
-          (not (equal (cdr entry) (alist-get (car entry) original)))))
+          (or (and (eq (car entry) 'rrule)
+                   (alist-get 'trigger_config original))
+              (not
+               (equal
+                (cdr entry) (alist-get (car entry) original))))))
    fields))
 
 (defun omnigent-automations--existing (id)

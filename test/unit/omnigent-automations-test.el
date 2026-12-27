@@ -95,5 +95,46 @@
       (should-not
        (omnigent-automations--editable-p (cons field task))))))
 
+(ert-deftest omnigent-automations-event-payload ()
+  "Omit schedule fields and retain unknown event filters on edit."
+  (with-temp-buffer
+    (omnigent-automation-edit-mode)
+    (insert "Review")
+    (let* ((config
+            '((provider . "omnigent")
+              (events . ["turn.completed" "new.event"])
+              (future . "value")))
+           (omnigent-automations--draft
+            `((name . "Review")
+              (agent_id . "a")
+              (rrule . "FREQ=DAILY;COUNT=1")
+              (timezone . "UTC")
+              (trigger_config . ,config)))
+           (payload (omnigent-automations--payload)))
+      (should (equal config (alist-get 'trigger_config payload)))
+      (should-not (assq 'rrule payload))
+      (should-not (assq 'timezone payload))
+      (should (omnigent-automations--editable-p payload))
+      (let ((omnigent-automations--original payload))
+        (should-not (omnigent-automations--payload))
+        (omnigent-automation--filter 'title_contains "Bug")
+        (should
+         (equal
+          "value"
+          (alist-get
+           'future
+           (alist-get
+            'trigger_config (omnigent-automations--payload)))))
+        (should-not (alist-get 'title_contains config))))))
+
+(ert-deftest omnigent-automations-event-replacement ()
+  "Include the replacement schedule even if it matches the fallback rule."
+  (let ((original
+         '((rrule . "FREQ=WEEKLY")
+           (trigger_config . ((provider . "omnigent")))))
+        (fields '((rrule . "FREQ=WEEKLY") (trigger_config . nil))))
+    (should
+     (equal fields (omnigent-automations--changes fields original)))))
+
 (provide 'omnigent-automations-test)
 ;;; omnigent-automations-test.el ends here
