@@ -15,7 +15,7 @@ and how to update this list.
 | Create and manage sessions, search archived messages, decline or confirm restoration and deletion of sessions, worktrees and local branches | `omnigent-integration-session-management-test.el` |
 | Select a parent session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-parent-session`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
-| Keep a selection while a reply streams | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
+| Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the muted spinner and fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |

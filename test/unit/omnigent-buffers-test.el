@@ -4062,6 +4062,32 @@ Pass the prefix argument through to choose steering or queueing."
        (point-min) omnigent-conversation--request-start)
       "You:\nHello\n\n"))))
 
+(ert-deftest omnigent-conversation-markdown-preserves-preview-point ()
+  "Keep point inside a streamed reply when its final item gets a new ID."
+  (omnigent-conversation-test--buffer
+    (setq omnigent-conversation--response-id "response")
+    (omnigent-conversation--event
+     "response.output_text.delta"
+     '((message_id . "preview") (delta . "**Reading here**")))
+    (omnigent-conversation--transcript-render)
+    (goto-char (point-min))
+    (search-forward "Reading ")
+    (let ((position (point)))
+      (omnigent-conversation--event
+       "response.output_item.done"
+       '((message_id . "preview")
+         (item
+          .
+          ((id . "final")
+           (type . "message")
+           (role . "assistant")
+           (content . "**Reading here**")))))
+      (omnigent-conversation--transcript-render)
+      (should (= (point) position))
+      (omnigent-conversation--markdown-fontify (point-min) (point-max))
+      (should (= (point) position))
+      (should (looking-at "here")))))
+
 (ert-deftest omnigent-conversation-transcript-renders-error-messages
     ()
   "Show committed diagnostic messages and live error text in the transcript."
