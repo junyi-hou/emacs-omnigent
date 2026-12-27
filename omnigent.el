@@ -7775,8 +7775,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    'kill-buffer-query-functions #'omnigent-automations--discard-p
    nil t))
 
-(defun omnigent-automation--edit (draft info)
-  "Open a Markdown editor for DRAFT with server INFO."
+(defun omnigent-automation--edit (draft info &optional original)
+  "Open DRAFT with server INFO and optional ORIGINAL record."
   (let ((origin
          (when (derived-mode-p 'omnigent-automations-mode)
            (current-buffer))))
@@ -7785,7 +7785,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (setq
      omnigent-automations--list-buffer origin
      omnigent-automations--info info
-     omnigent-automations--draft (copy-tree draft))
+     omnigent-automations--draft (copy-tree draft)
+     omnigent-automations--original original)
+    (when original
+      (insert (alist-get 'prompt original))
+      (goto-char (point-min))
+      (setq buffer-undo-list nil))
     (omnigent-automations--describe)
     (set-buffer-modified-p nil)))
 
@@ -7891,8 +7896,17 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   ("n" "Name" omnigent-automation-name)
   ("s" "Schedule" omnigent-automation-schedule)
   ("z" "Time zone" omnigent-automation-zone)
-  ("a" "Agent" omnigent-automation-agent)]
+  ("S"
+   "Session mode"
+   omnigent-automation-session
+   :if omnigent-automations--session-choice-p)
+  ("a"
+   "Agent"
+   omnigent-automation-agent
+   :inapt-if omnigent-automations--bound-p)]
  ["Execution"
+  :if-not
+  omnigent-automations--bound-p
   ("t" "Target" omnigent-automation-target)
   ("w" "Host and workspace" omnigent-automation-workspace)
   ("m" "Model" omnigent-automation-model)
@@ -7915,15 +7929,22 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (user-error "Saving automation"))
   (unless (derived-mode-p 'omnigent-automation-edit-mode)
     (user-error "Open an automation draft"))
-  (let ((data (omnigent-automations--payload)))
+  (let ((data (omnigent-automations--payload))
+        (id (alist-get 'id omnigent-automations--original)))
+    (unless data
+      (user-error "No automation changes to save"))
     (setq
      omnigent-automations--saving t
      buffer-read-only t)
     (omnigent-automations--request
-     "POST"
-     omnigent-automations--path
-     #'omnigent-automations--saved
-     data)))
+     (if id
+         "PATCH"
+       "POST")
+     (if id
+         (concat
+          omnigent-automations--path "/" (url-hexify-string id))
+       omnigent-automations--path)
+     #'omnigent-automations--saved data)))
 
 (defun omnigent-automation-cancel ()
   "Discard the current automation draft after confirmation."
@@ -8087,6 +8108,111 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                  (agent_id . ,(alist-get 'agent_id session))
                  (timezone . "UTC"))
                info)))))))))))
+
+(defun omnigent-automation-session ()
+  "Select fresh sessions, a new continuing session or an existing session."
+  (interactive)
+  (let ((mode
+         (condition-case nil
+             (completing-read "Session mode: "
+                              '("New each run"
+                                "Continue from first run"
+                                "Continue existing")
+                              nil t)
+           (quit
+            nil))))
+    (if (equal mode "Continue existing")
+        (omnigent-automations--request
+         "GET"
+         "/v1/sessions?limit=1000&sort_by=updated_at&order=desc&visibility=mine"
+         (lambda (status body)
+           (if (not
+                (and (omnigent-transport-success-p status)
+                     (listp body)
+                     (vectorp (alist-get 'data body))))
+               (message "%s"
+                        (omnigent-transport-error-message
+                         "Load sessions" status body))
+             (let* ((options
+                     (omnigent-automations--session-options
+                      (alist-get 'data body)))
+                    (session
+                     (and options
+                          (condition-case nil
+                              (cdr
+                               (assoc
+                                (completing-read
+                                 "Continue session: " options
+                                 nil t)
+                                options))
+                            (quit
+                             nil)))))
+               (unless options
+                 (message "No eligible sessions"))
+               (when session
+                 (setq omnigent-automations--agent-name nil)
+                 (omnigent-automations--set 'session_mode "continue")
+                 (omnigent-automations--set
+                  'session_id (alist-get 'id session))
+                 (omnigent-automations--set
+                  'agent_id (alist-get 'agent_id session))
+                 (omnigent-automations--set
+                  'execution_target "connected_host")
+                 (dolist (key
+                          '(model_override
+                            reasoning_effort
+                            permission_mode
+                            base_branch))
+                   (omnigent-automations--set key nil))
+                 (dolist (key '(host_id workspace))
+                   (omnigent-automations--set
+                    key (alist-get key session))))
+               (omnigent-automation--resume-menu)))))
+      (when mode
+        (omnigent-automations--set 'session_id nil)
+        (omnigent-automations--set
+         'session_mode
+         (if (equal mode "New each run")
+             "new"
+           "continue")))
+      (omnigent-automation--resume-menu))))
+
+(defun omnigent-automation-edit ()
+  "Resume an existing draft or load the selected automation for editing."
+  (interactive)
+  (omnigent-automations--check-server)
+  (let* ((id (alist-get 'id (omnigent-automations--at-point)))
+         (existing (omnigent-automations--existing id)))
+    (if existing
+        (pop-to-buffer existing)
+      (omnigent-automations--request
+       "GET"
+       (concat omnigent-automations--path "/" (url-hexify-string id))
+       (lambda (status task)
+         (cond
+          ((not
+            (and (omnigent-transport-success-p status)
+                 (listp task)
+                 (equal id (alist-get 'id task))))
+           (message "%s"
+                    (omnigent-transport-error-message
+                     "Load automation" status task)))
+          ((not (omnigent-automations--editable-p task))
+           (message
+            "Cannot edit generated workflow or trigger instructions"))
+          ((omnigent-automations--existing id)
+           (pop-to-buffer (omnigent-automations--existing id)))
+          (t
+           (omnigent-automation--edit
+            (seq-filter
+             (lambda (field)
+               (memq (car field) omnigent-automations--draft-fields))
+             task)
+            omnigent-automations--info
+            task))))))))
+
+(define-key
+ omnigent-automations-mode-map (kbd "e") #'omnigent-automation-edit)
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

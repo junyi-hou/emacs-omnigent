@@ -569,5 +569,85 @@
                    (string-search "Ignored revision" history)))))))
        (omnigent-integration-auto-request "DELETE" path)))))
 
+(ert-deftest omnigent-integration-automations-continue ()
+  "Deliver two manual runs into the same existing session."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (erase-buffer)
+    (insert "Automation check")
+    (omnigent-integration-answering
+     `((omnigent-automation-settings "S" "RET")
+       ("Session mode" . "Continue existing")
+       ("Continue session" .
+        ,(format "Automation fixture [%s]" source)))
+     (omnigent-integration-press "C-c C-o")
+     (ert-info
+      ("Bind the draft to the fixture session")
+      (omnigent-integration--wait
+       (lambda ()
+         (equal
+          source
+          (alist-get 'session_id omnigent-automations--draft))))))
+    (let* ((saved (omnigent-integration-auto-save "Review draft"))
+           (task-id (alist-get 'id saved))
+           (target (concat "/" task-id)))
+      (unwind-protect
+          (progn
+            (omnigent-integration-auto-open task-id)
+            (omnigent-integration-auto-fire run target 2)
+            (ert-info
+             ("Both deliveries have the initial conversation ID")
+             (omnigent-integration--wait
+              (lambda ()
+                (let ((records
+                       (alist-get
+                        'runs
+                        (omnigent-integration-auto-request
+                         "GET" (concat target "/runs")))))
+                  (and (= 2 (length records))
+                       (seq-every-p
+                        (lambda (item)
+                          (and (equal
+                                "succeeded"
+                                (alist-get 'status item))
+                               (equal
+                                source
+                                (alist-get 'conversation_id item))))
+                        records))))
+              120)))
+        (omnigent-integration-auto-request "DELETE" target)))))
+
+(ert-deftest omnigent-integration-automations-edit ()
+  "Reopen a draft, save only its prompt, and preserve the original schedule."
+  (omnigent-integration-auto-task
+    (let ((list-buffer (current-buffer)))
+      (omnigent-integration-press "e")
+      (let ((draft
+             (ert-info
+              ("The editor loads the complete automation")
+              (omnigent-integration--wait
+               (lambda () (omnigent-automations--existing id))))))
+        (pop-to-buffer draft)
+        (ert-info
+         ("The original prompt is editable")
+         (should (equal "Automation check" (buffer-string))))
+        (erase-buffer)
+        (insert "Edited check")
+        (pop-to-buffer list-buffer)
+        (omnigent-integration-press "e")
+        (ert-info
+         ("A second edit resumes the draft")
+         (should (eq draft (current-buffer))))
+        (omnigent-integration-press "C-c C-c")
+        (ert-info
+         ("PATCH changes the prompt and retains its recurrence")
+         (omnigent-integration--wait
+          (lambda () (not (buffer-live-p draft))))
+         (let ((saved (omnigent-integration-auto-request "GET" path)))
+           (should (equal "Edited check" (alist-get 'prompt saved)))
+           (should
+            (equal
+             (alist-get 'rrule task) (alist-get 'rrule saved)))))))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here

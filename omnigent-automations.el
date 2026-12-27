@@ -320,7 +320,25 @@
                :runs)))
         (user-error "Select a run"))))
 
+(defconst omnigent-automations--draft-fields
+  '(name
+    agent_id
+    rrule
+    timezone
+    session_id
+    session_mode
+    source_session_id
+    host_id
+    workspace
+    execution_target
+    base_branch
+    model_override
+    reasoning_effort
+    permission_mode)
+  "Structured fields copied from a saved record into the editor.")
+
 (defvar-local omnigent-automations--draft nil)
+(defvar-local omnigent-automations--original nil)
 (defvar-local omnigent-automations--summary nil)
 (defvar-local omnigent-automations--saving nil)
 (defvar-local omnigent-automations--list-buffer nil)
@@ -340,18 +358,30 @@
                (or omnigent-automations--agent-name
                    (alist-get 'agent_id draft)
                    "Choose an agent"))
-       (format
-        "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
-        (or (alist-get 'execution_target draft) "connected_host")
-        (or (alist-get 'host_id draft) "")
-        (or (alist-get 'workspace draft) "Default workspace")
-        (or (alist-get 'model_override draft) "Default")
-        (or (alist-get 'reasoning_effort draft) "Default")
-        (or (alist-get 'permission_mode draft) "Default"))
+       (cond
+        ((alist-get 'session_id draft)
+         (format
+          "Continue   %s (agent, location and permissions inherited)\n"
+          (alist-get 'session_id draft)))
+        ((equal "continue" (alist-get 'session_mode draft))
+         "Session    Continue from first run\n")
+        ((not (alist-get 'source_session_id draft))
+         "Session    New each run\n"))
+       (unless (alist-get 'session_id draft)
+         (format
+          "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
+          (or (alist-get 'execution_target draft) "connected_host")
+          (or (alist-get 'host_id draft) "")
+          (or (alist-get 'workspace draft) "Default workspace")
+          (or (alist-get 'model_override draft) "Default")
+          (or (alist-get 'reasoning_effort draft) "Default")
+          (or (alist-get 'permission_mode draft) "Default")))
        (when-let* ((source
                     (alist-get (quote source_session_id) draft)))
          (format
-          "Copy %s through its last finished reply at save time.\n"
+          (if omnigent-automations--original
+              "Saved snapshot: %s\n"
+            "Copy %s through its last finished reply at save time.\n")
           source))
        "Runs may wait for approval.\n"
        "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
@@ -411,7 +441,12 @@
                  (quote source_session_id)
                  omnigent-automations--draft)))
       (user-error "Enter automation instructions"))
-    (cons (cons 'prompt prompt) omnigent-automations--draft)))
+    (let ((fields
+           (cons (cons 'prompt prompt) omnigent-automations--draft)))
+      (if omnigent-automations--original
+          (omnigent-automations--changes
+           fields omnigent-automations--original)
+        (seq-filter #'cdr fields)))))
 
 (defun omnigent-automations--saved (status body)
   "Finish saving on HTTP STATUS and BODY, retaining rejected drafts."
@@ -431,6 +466,80 @@
     (message "%s"
              (omnigent-transport-error-message
               "Save automation" status body))))
+
+(defun omnigent-automations--session-choice-p ()
+  "Return whether this draft may change how runs use sessions."
+  (and (eq
+        t
+        (alist-get
+         'scheduled_task_session_modes omnigent-automations--info))
+       (not
+        (alist-get 'source_session_id omnigent-automations--draft))))
+
+(defun omnigent-automations--bound-p ()
+  "Return non-nil for an existing continued session."
+  (alist-get 'session_id omnigent-automations--draft))
+
+(defun omnigent-automations--session-options (rows)
+  "Offer only active top-level external sessions from ROWS."
+  (let (choices)
+    (mapc
+     (lambda (session)
+       (unless (or (alist-get 'parent_session_id session)
+                   (eq t (alist-get 'archived session))
+                   (eq
+                    t
+                    (alist-get
+                     'omnigent.side_chat (alist-get 'labels session)))
+                   (alist-get 'sandbox_provider session)
+                   (not (alist-get 'agent_id session)))
+         (push (cons
+                (format "%s [%s]"
+                        (or (alist-get 'title session)
+                            "Untitled")
+                        (alist-get 'id session))
+                session)
+               choices)))
+     rows)
+    (nreverse choices)))
+
+(defun omnigent-automations--editable-p (task)
+  "Return non-nil for a scheduled TASK whose prompt is safe to edit."
+  (and
+   (stringp (alist-get 'rrule task))
+   (stringp (alist-get 'prompt task))
+   (not
+    (or
+     (alist-get 'workflow_id task)
+     (alist-get 'trigger_config task)
+     (string-match-p
+      "\\`[[:space:]]*\\(?:<!-- omnigent-\\(?:event-\\)?trigger\\|This automation watches .* and starts one Omnigent session\\|[/$]workflow Run the saved workflow\\)"
+      (alist-get 'prompt task))))))
+
+(defun omnigent-automations--changes (fields original)
+  "Return changed FIELDS compared with ORIGINAL, preserving explicit clears."
+  (seq-filter
+   (lambda (entry)
+     (and (not (eq (car entry) 'source_session_id))
+          (not (equal (cdr entry) (alist-get (car entry) original)))))
+   fields))
+
+(defun omnigent-automations--existing (id)
+  "Find an editor for task ID on this server."
+  (let ((server omnigent-server-url))
+    (seq-find
+     (lambda (buffer)
+       (and (equal
+             server
+             (buffer-local-value
+              'omnigent-automations--server buffer))
+            (equal
+             id
+             (alist-get
+              'id
+              (buffer-local-value
+               'omnigent-automations--original buffer)))))
+     (buffer-list))))
 
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

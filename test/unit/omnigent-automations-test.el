@@ -64,5 +64,36 @@
       (alist-get 'prompt (omnigent-automations--payload))))
     (set-buffer-modified-p nil)))
 
+(ert-deftest omnigent-automations-session-options ()
+  "Exclude archived sessions and children from the continuation picker."
+  (let ((options
+         (omnigent-automations--session-options
+          '(((id . "1") (agent_id . "a") (archived . t))
+            ((id . "2") (agent_id . "a") (parent_session_id . "1"))
+            ((id . "3") (agent_id . "a") (title . "Review"))))))
+    (should (equal (mapcar #'car options) '("Review [3]")))))
+
+(ert-deftest omnigent-automations-preserve-fields ()
+  "Send changed fields, including explicit clears, and protect generated prompts."
+  (let ((task
+         '((id . "1")
+           (name . "Title")
+           (prompt . "Review")
+           (model_override . "large")
+           (rrule . "FREQ=HOURLY"))))
+    (should (omnigent-automations--editable-p task))
+    (should
+     (equal
+      '((model_override . nil))
+      (omnigent-automations--changes
+       '((name . "Title") (model_override . nil)) task)))
+    (dolist (field
+             '((workflow_id . "w")
+               (trigger_config . ((provider . "event")))
+               (prompt
+                . "<!-- omnigent-trigger v1 {} -->\nGenerated")))
+      (should-not
+       (omnigent-automations--editable-p (cons field task))))))
+
 (provide 'omnigent-automations-test)
 ;;; omnigent-automations-test.el ends here
