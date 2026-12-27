@@ -77,7 +77,7 @@ Each row names a separate ERT test.
 | Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | `omnigent-integration-automations-test.el` `omnigent-integration-automations-discard` |
 | Correct a rejected schedule and save again without losing the prompt or settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-save-retry` |
 | Edit only the prompt and verify that the original recurrence rule and other settings survive | `omnigent-integration-automations-test.el` `omnigent-integration-automations-edit` |
-| Choose a remote host, workspace and model and verify the saved settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-execution` |
+| Choose a remote host with `h`, workspace with `w`, and model with `m` and verify the saved settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-execution` |
 | Configure a managed repository without a connected host | `omnigent-integration-automations-test.el` `omnigent-integration-automations-managed` |
 | Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-conversation` |
 | Create an automation from a session row with empty instructions and verify the default replay prompt | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-row` |
@@ -113,4 +113,5 @@ a server with event triggers disabled.
 | Save both label filters and verify that the server excludes the automation’s own sessions by default | `omnigent-integration-automations-event-filters` |
 | Correct missing events, invalid labels, and an incompatible sandbox session mode without losing edits | `omnigent-integration-automations-event-validation` |
 | Keep Event visible on a server with events disabled. Explain the restriction on save and switch to Schedule | `omnigent-integration-automations-event-disabled` |
+| Select multiple projects, agent, creator, and muted sessions. Enable own sessions and check the warning and saved IDs | `omnigent-integration-automations-event-sources` |
 | Filter by source session, trigger a run, inspect its history, and open the continued conversation | `omnigent-integration-automations-event-history` |
