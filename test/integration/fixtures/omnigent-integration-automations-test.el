@@ -6,13 +6,14 @@
 
 (defun omnigent-integration-auto-request
     (method suffix &optional data)
-  "Send METHOD to the task collection plus SUFFIX with DATA and return its body."
+  "Send METHOD with DATA to a task SUFFIX or a full API path."
   (let (result)
     (omnigent-transport-request
      method
-     (concat "/v1/scheduled-tasks" suffix)
-     (lambda (status body) (setq result (cons status body)))
-     data)
+     (if (string-prefix-p "/v1/" suffix)
+         suffix
+       (concat "/v1/scheduled-tasks" suffix))
+     (lambda (status body) (setq result (cons status body))) data)
     (ert-info
      ((format "%s task %s succeeds" method suffix))
      (omnigent-integration--wait (lambda () result))
@@ -419,7 +420,7 @@
            (directory-file-name
             (file-truename (omnigent-integration-run-root run)))))
       (omnigent-integration-answering
-       `((omnigent-automation-settings "m" "w" "RET")
+       `((omnigent-automation-settings "m" "h" "w" "RET")
          ("Model ID" . "mock-model")
          ("Workspace on" . ,root))
        (omnigent-integration-press "C-c C-o")
@@ -857,6 +858,77 @@
              :json-false (alist-get 'include_own_sessions config))))
         (omnigent-integration-auto-request
          "DELETE" (concat "/" (alist-get 'id saved)))))))
+
+(ert-deftest omnigent-integration-automations-event-sources ()
+  "Select multiple source projects, agent, creator, mutes and own sessions."
+  (omnigent-integration-auto-task
+    (let ((session (format "Automation fixture [%s]" source))
+          (agent-id (alist-get 'id agent))
+          projects
+          saved)
+      (unwind-protect
+          (progn
+            (dolist (name '("Backend" "Frontend"))
+              (push (omnigent-integration-auto-request
+                     "POST" "/v1/projects"
+                     `((name . ,name)))
+                    projects))
+            (omnigent-integration-auto-draft "FREQ=DAILY")
+            (omnigent-integration-answering
+             `((omnigent-automation-settings
+                "T" "E" "P" "A" "C" "M" "O" "RET")
+               ("Events" . "Session renamed")
+               ("From projects (separate with commas" .
+                ,(mapcar
+                  (lambda (project)
+                    (format "%s [%s]"
+                            (alist-get 'name project)
+                            (alist-get 'id project)))
+                  projects))
+               ("From agents"
+                .
+                ,(format "codex-native-ui [%s]" agent-id))
+               ("Created by" . ,session) ("Mute sessions" . ,session))
+             (omnigent-integration-press "C-c C-o")
+             (ert-info
+              ("The last toggle warns about triggering this automation again")
+              (omnigent-integration--wait
+               (lambda ()
+                 (string-search
+                  "trigger itself"
+                  (overlay-get
+                   omnigent-automations--summary 'before-string))))))
+            (setq saved
+                  (omnigent-integration-auto-save "Review draft"))
+            (let ((config (alist-get 'trigger_config saved)))
+              (ert-info
+               ("The server stores source IDs and includes own sessions")
+               (should (= 2 (length (alist-get 'project_ids config))))
+               (dolist (project projects)
+                 (should
+                  (seq-contains-p
+                   (alist-get
+                    'project_ids config)
+                   (alist-get 'id project))))
+               (should
+                (equal
+                 (vector agent-id) (alist-get 'agent_ids config)))
+               (should
+                (equal
+                 source (alist-get 'created_by_session_id config)))
+               (should
+                (equal
+                 (vector source)
+                 (alist-get 'muted_session_ids config)))
+               (should
+                (eq t (alist-get 'include_own_sessions config))))))
+        (when saved
+          (omnigent-integration-auto-request
+           "DELETE" (concat "/" (alist-get 'id saved))))
+        (dolist (project projects)
+          (omnigent-integration-auto-request
+           "DELETE"
+           (concat "/v1/projects/" (alist-get 'id project))))))))
 
 (ert-deftest omnigent-integration-automations-event-history ()
   "Deliver a source turn to another session and inspect its run."
