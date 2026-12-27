@@ -1,6 +1,6 @@
 # Automation design
 
-**Status:** Proposed for
+**Status:** Implemented for
 [#64](https://github.com/junyi-hou/emacs-omnigent/issues/64).  The API
 baseline is [Omnigent v0.26.0][upstream]. The server schedules and runs the
 work even when Emacs is closed. Emacs lets users write instructions, choose
@@ -213,12 +213,10 @@ separate run, so never retry it automatically.
 
 ## Delivery and verification
 
-Start #64 with availability detection, the list, latest failure state, Run
-now, and creation from a session. Then add general editing, lifecycle
-commands, and paginated history. Cover draft changes, schedule preservation,
-and request payloads in unit tests. Add [user journeys](user-journeys.md) and
-integration tests with each user-visible change. Exercise both enabled and
-disabled servers, a failed save, and a failed run without a session.
+Cover draft changes, schedule preservation, and request payloads in unit
+tests. Add [user journeys](user-journeys.md) and integration tests with each
+user-visible change. Exercise both enabled and disabled servers, a failed
+save, and a failed run without a session.
 
 ## Scope boundaries
 

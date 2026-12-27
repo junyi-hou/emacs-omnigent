@@ -320,7 +320,25 @@
                :runs)))
         (user-error "Select a run"))))
 
+(defconst omnigent-automations--draft-fields
+  '(name
+    agent_id
+    rrule
+    timezone
+    session_id
+    session_mode
+    source_session_id
+    host_id
+    workspace
+    execution_target
+    base_branch
+    model_override
+    reasoning_effort
+    permission_mode)
+  "Structured fields copied from a saved record into the editor.")
+
 (defvar-local omnigent-automations--draft nil)
+(defvar-local omnigent-automations--original nil)
 (defvar-local omnigent-automations--summary nil)
 (defvar-local omnigent-automations--saving nil)
 (defvar-local omnigent-automations--list-buffer nil)
@@ -361,7 +379,9 @@
        (when-let* ((source
                     (alist-get (quote source_session_id) draft)))
          (format
-          "Copy %s through its last finished reply at save time.\n"
+          (if omnigent-automations--original
+              "Saved snapshot: %s\n"
+            "Copy %s through its last finished reply at save time.\n")
           source))
        "Runs may wait for approval.\n"
        "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
@@ -421,9 +441,12 @@
                  (quote source_session_id)
                  omnigent-automations--draft)))
       (user-error "Enter automation instructions"))
-    (cons
-     (cons 'prompt prompt)
-     (seq-filter #'cdr omnigent-automations--draft))))
+    (let ((fields
+           (cons (cons 'prompt prompt) omnigent-automations--draft)))
+      (if omnigent-automations--original
+          (omnigent-automations--changes
+           fields omnigent-automations--original)
+        (seq-filter #'cdr fields)))))
 
 (defun omnigent-automations--saved (status body)
   "Finish saving on HTTP STATUS and BODY, retaining rejected drafts."
@@ -479,6 +502,44 @@
                choices)))
      rows)
     (nreverse choices)))
+
+(defun omnigent-automations--editable-p (task)
+  "Return non-nil for a scheduled TASK whose prompt is safe to edit."
+  (and
+   (stringp (alist-get 'rrule task))
+   (stringp (alist-get 'prompt task))
+   (not
+    (or
+     (alist-get 'workflow_id task)
+     (alist-get 'trigger_config task)
+     (string-match-p
+      "\\`[[:space:]]*\\(?:<!-- omnigent-\\(?:event-\\)?trigger\\|This automation watches .* and starts one Omnigent session\\|[/$]workflow Run the saved workflow\\)"
+      (alist-get 'prompt task))))))
+
+(defun omnigent-automations--changes (fields original)
+  "Return changed FIELDS compared with ORIGINAL, preserving explicit clears."
+  (seq-filter
+   (lambda (entry)
+     (and (not (eq (car entry) 'source_session_id))
+          (not (equal (cdr entry) (alist-get (car entry) original)))))
+   fields))
+
+(defun omnigent-automations--existing (id)
+  "Find an editor for task ID on this server."
+  (let ((server omnigent-server-url))
+    (seq-find
+     (lambda (buffer)
+       (and (equal
+             server
+             (buffer-local-value
+              'omnigent-automations--server buffer))
+            (equal
+             id
+             (alist-get
+              'id
+              (buffer-local-value
+               'omnigent-automations--original buffer)))))
+     (buffer-list))))
 
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

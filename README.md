@@ -65,6 +65,18 @@ agents. This design gives you four benefits.
 - Create a session with your defaults or review its settings in a Transient menu. Start
   a session from a local or TRAMP file buffer.
 
+### Automations
+
+Run `M-x omnigent-automations` to list scheduled tasks. Press `TAB` to show
+recent runs and `RET` on a run to open its conversation. Press `r` on the
+automation to run it now, `t` to pause or resume it, or `k` to delete it.
+
+Press `c` to create a scheduled prompt or `e` to edit one. Write instructions
+in Markdown. Use `C-c C-o` for settings, `C-c C-c` to save, and `C-c C-k` to
+cancel. To start each run from a copy of an existing conversation, press `C-c
+C-o` in that conversation or choose **Create automation** from its session row
+menu. See the [automation design](docs/automations.md).
+
 ### Conversations
 
 - Follow streamed replies in separate buffers. Read Markdown, follow links, and

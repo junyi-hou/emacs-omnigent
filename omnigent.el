@@ -7775,8 +7775,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    'kill-buffer-query-functions #'omnigent-automations--discard-p
    nil t))
 
-(defun omnigent-automation--edit (draft info)
-  "Open a Markdown editor for DRAFT with server INFO."
+(defun omnigent-automation--edit (draft info &optional original)
+  "Open DRAFT with server INFO and optional ORIGINAL record."
   (let ((origin
          (when (derived-mode-p 'omnigent-automations-mode)
            (current-buffer))))
@@ -7785,7 +7785,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (setq
      omnigent-automations--list-buffer origin
      omnigent-automations--info info
-     omnigent-automations--draft (copy-tree draft))
+     omnigent-automations--draft (copy-tree draft)
+     omnigent-automations--original original)
+    (when original
+      (insert (alist-get 'prompt original))
+      (goto-char (point-min))
+      (setq buffer-undo-list nil))
     (omnigent-automations--describe)
     (set-buffer-modified-p nil)))
 
@@ -7924,15 +7929,22 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (user-error "Saving automation"))
   (unless (derived-mode-p 'omnigent-automation-edit-mode)
     (user-error "Open an automation draft"))
-  (let ((data (omnigent-automations--payload)))
+  (let ((data (omnigent-automations--payload))
+        (id (alist-get 'id omnigent-automations--original)))
+    (unless data
+      (user-error "No automation changes to save"))
     (setq
      omnigent-automations--saving t
      buffer-read-only t)
     (omnigent-automations--request
-     "POST"
-     omnigent-automations--path
-     #'omnigent-automations--saved
-     data)))
+     (if id
+         "PATCH"
+       "POST")
+     (if id
+         (concat
+          omnigent-automations--path "/" (url-hexify-string id))
+       omnigent-automations--path)
+     #'omnigent-automations--saved data)))
 
 (defun omnigent-automation-cancel ()
   "Discard the current automation draft after confirmation."
@@ -8164,6 +8176,43 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
              "new"
            "continue")))
       (omnigent-automation--resume-menu))))
+
+(defun omnigent-automation-edit ()
+  "Resume an existing draft or load the selected automation for editing."
+  (interactive)
+  (omnigent-automations--check-server)
+  (let* ((id (alist-get 'id (omnigent-automations--at-point)))
+         (existing (omnigent-automations--existing id)))
+    (if existing
+        (pop-to-buffer existing)
+      (omnigent-automations--request
+       "GET"
+       (concat omnigent-automations--path "/" (url-hexify-string id))
+       (lambda (status task)
+         (cond
+          ((not
+            (and (omnigent-transport-success-p status)
+                 (listp task)
+                 (equal id (alist-get 'id task))))
+           (message "%s"
+                    (omnigent-transport-error-message
+                     "Load automation" status task)))
+          ((not (omnigent-automations--editable-p task))
+           (message
+            "Cannot edit generated workflow or trigger instructions"))
+          ((omnigent-automations--existing id)
+           (pop-to-buffer (omnigent-automations--existing id)))
+          (t
+           (omnigent-automation--edit
+            (seq-filter
+             (lambda (field)
+               (memq (car field) omnigent-automations--draft-fields))
+             task)
+            omnigent-automations--info
+            task))))))))
+
+(define-key
+ omnigent-automations-mode-map (kbd "e") #'omnigent-automation-edit)
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

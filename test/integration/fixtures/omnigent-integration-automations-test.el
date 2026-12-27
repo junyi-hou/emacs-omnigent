@@ -617,5 +617,37 @@
               120)))
         (omnigent-integration-auto-request "DELETE" target)))))
 
+(ert-deftest omnigent-integration-automations-edit ()
+  "Reopen a draft, save only its prompt, and preserve the original schedule."
+  (omnigent-integration-auto-task
+    (let ((list-buffer (current-buffer)))
+      (omnigent-integration-press "e")
+      (let ((draft
+             (ert-info
+              ("The editor loads the complete automation")
+              (omnigent-integration--wait
+               (lambda () (omnigent-automations--existing id))))))
+        (pop-to-buffer draft)
+        (ert-info
+         ("The original prompt is editable")
+         (should (equal "Automation check" (buffer-string))))
+        (erase-buffer)
+        (insert "Edited check")
+        (pop-to-buffer list-buffer)
+        (omnigent-integration-press "e")
+        (ert-info
+         ("A second edit resumes the draft")
+         (should (eq draft (current-buffer))))
+        (omnigent-integration-press "C-c C-c")
+        (ert-info
+         ("PATCH changes the prompt and retains its recurrence")
+         (omnigent-integration--wait
+          (lambda () (not (buffer-live-p draft))))
+         (let ((saved (omnigent-integration-auto-request "GET" path)))
+           (should (equal "Edited check" (alist-get 'prompt saved)))
+           (should
+            (equal
+             (alist-get 'rrule task) (alist-get 'rrule saved)))))))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here
