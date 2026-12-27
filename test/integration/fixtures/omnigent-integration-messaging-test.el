@@ -2249,7 +2249,7 @@ Journeys, in order:
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-messaging-compact ()
-  "Run /compact and check that the result uses the archived face."
+  "Run /compact and check that the result uses the success face."
   (omnigent-integration-with-session
    (run id "Conversation /compact")
    (omnigent-integration--command-history
@@ -2272,7 +2272,7 @@ Journeys, in order:
          (and completed
               (equal omnigent-conversation--status "idle")))))
      (ert-info
-      ("The transcript shows one done compaction block with the archived face")
+      ("The transcript shows one done compaction block with the success face")
       (omnigent-integration--wait
        (lambda ()
          (let ((text
@@ -2283,7 +2283,7 @@ Journeys, in order:
                          "\uf14a Conversation compacted\n" text)))
              (and (eq
                    (get-text-property (+ (point-min) start) 'face)
-                   'omnigent-session-archived)
+                   'omnigent-status-succeeded)
                   (not (string-search "Compacting conversation" text))
                   (= (how-many "Conversation compacted"
                                (point-min)
@@ -2973,7 +2973,7 @@ Journeys, in order:
          (omnigent-integration--message-position first)))))))
 
 (ert-deftest omnigent-integration-messaging-background-processes ()
-  "See the muted spinner and fold marker for background processes.
+  "See the spinner and muted fold marker for background processes.
 Open the block to list the processes, open a process to read its
 command, and see the block disappear when the processes finish."
   (omnigent-integration-with-session
@@ -3000,7 +3000,7 @@ command, and see the block disappear when the processes finish."
            (overlay-get
             omnigent-conversation--background-overlay 'line-prefix)))
       (should (eq (get-text-property 0 'face prefix)
-                  'omnigent-session-archived)))
+                  'omnigent-status-running)))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
     (ert-info
