@@ -557,6 +557,10 @@ MESSAGE-ID identifies the native preview that ITEM finalizes."
         ("session.background_tasks"
          (when (natnump (alist-get 'background_task_count data))
            (omnigent-conversation--background-set data)))
+        ("session.todos"
+         (omnigent-conversation--todos-set (alist-get 'todos data)))
+        ("response.output_item.done"
+         (omnigent-conversation--journal-item (alist-get 'item data)))
         ("session.usage"
          (dolist (field
                   '((context_tokens . last_total_tokens)
@@ -888,6 +892,7 @@ shown in a window of a visible frame."
            (last_total_tokens . ,(alist-get 'last_total_tokens body))
            (context_window . ,(alist-get 'context_window body))))
         (omnigent-conversation--background-set body)
+        (omnigent-conversation--todos-set (alist-get 'todos body))
         (omnigent-conversation--header-host)
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
@@ -1722,7 +1727,7 @@ Signal an error if point is not in a foldable block."
 BODY-MODE selects Markdown or Diff mode fontification for the open body.
 A nil BODY indicates a group header whose children render separately."
   (let ((marker-face
-         (if (equal id "background:")
+         (if (member id '("background:" "plan:" "tasks:"))
              'omnigent-session-archived
            'omnigent-conversation-fold-marker))
         (open (gethash id omnigent-conversation--folds))
@@ -3902,17 +3907,8 @@ fetch the session once and return SENDER until the title arrives."
              ,entry
              help-echo
              "e: edit, d: delete, s: steer now, r: resume"))))
-      (when (and omnigent-conversation--goal
-                 (omnigent-conversation--goal-supported-p))
-        (let ((begin (point)))
-          (omnigent-conversation--status-fold
-           "goal:"
-           (concat
-            "Goal: " (alist-get 'status omnigent-conversation--goal))
-           (alist-get 'objective omnigent-conversation--goal))
-          (when (equal block "goal:")
-            (set-marker
-             position (min (+ begin block-offset) (1- (point)))))))
+      (omnigent-conversation--status-blocks-render
+       block block-offset position)
       (let ((begin (point)))
         (omnigent-conversation--background-render)
         ;; Keep point on the block when a fold in it opens or closes.
@@ -4277,17 +4273,455 @@ the detail."
   (and (not omnigent-conversation--invalid)
        (> omnigent-conversation--background-count 0)))
 
-(defun omnigent-conversation--pending-fold-p (id)
-  "Return non-nil when fold ID belongs to the goal or background processes."
-  (or (equal id "goal:")
-      (and (stringp id) (string-prefix-p "background:" id))))
+(defvar-local omnigent-conversation--plan-steps nil
+  "Steps of the newest journal plan, as alists with `id', `name' and `goal'.")
+(defvar-local omnigent-conversation--plan-statuses nil
+  "Hash table from a plan step ID to its newest status.
+Each value is an alist with `status' and `text'.")
+(defvar-local omnigent-conversation--journal-loading nil
+  "Non-nil while a journal load is in flight.")
+(defvar-local omnigent-conversation--journal-again nil
+  "Non-nil when a journal event arrived during the load in flight.")
+(defvar-local omnigent-conversation--todos nil
+  "The harness's own to-do list, as alists with `content', `status' and
+`activeForm'.")
+(defvar-local omnigent-conversation--status-overlays nil
+  "Alist from a status block ID to the overlay that shows its spinner.")
 
-(defun omnigent-conversation--status-fold (id heading body)
-  "Insert a read-only fold with ID, HEADING and BODY above the composer."
+(defconst omnigent-conversation--journal-page-limit 1000
+  "Most status entries to request in one journal page.
+The server accepts up to 1000.")
+
+(defun omnigent-conversation--todos-set (todos)
+  "Set the harness's own to-do list to TODOS from the server.
+TODOS is a vector or list of alists.  A missing list clears it."
+  (setq omnigent-conversation--todos
+        (seq-filter #'consp (append todos nil))))
+
+(defun omnigent-conversation--journal-path (query)
+  "Return the journal path of this session with QUERY."
+  (omnigent-transport--session-path
+   omnigent-conversation-session-id (concat "/journal?" query)))
+
+(defun omnigent-conversation--journal-handler (buffer callback)
+  "Return a response handler that calls CALLBACK with the body in BUFFER.
+On a failed response, report the error, keep the last plan and end the
+load."
+  (lambda (status body)
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (condition-case err
+            (if (and (omnigent-transport-success-p status) (listp body))
+                (funcall callback body)
+              (message "%s"
+                       (omnigent-transport-error-message
+                        "Load the session plan" status body))
+              (omnigent-conversation--journal-done))
+          (error
+           (message "Load the session plan: %s"
+                    (error-message-string err))
+           (omnigent-conversation--journal-done)))))))
+
+(defun omnigent-conversation--journal-load ()
+  "Load the plan and step statuses from the session journal.
+Load only when the server reports the journal in `/v1/info'.  Keep at
+most one load in flight, and load once more when a journal event arrives
+during it."
+  (if omnigent-conversation--journal-loading
+      (setq omnigent-conversation--journal-again t)
+    (setq
+     omnigent-conversation--journal-loading t
+     omnigent-conversation--journal-again nil)
+    (let ((buffer (current-buffer)))
+      (condition-case err
+          (omnigent-transport-request
+           "GET" "/v1/info"
+           (omnigent-conversation--journal-handler
+            buffer
+            (lambda (info)
+              (if (eq (alist-get 'session_journal info) t)
+                  (omnigent-conversation--journal-plan buffer)
+                (omnigent-conversation--journal-install nil nil)))))
+        (error
+         (setq omnigent-conversation--journal-loading nil)
+         (message "Load the session plan: %s"
+                  (error-message-string err)))))))
+
+(defun omnigent-conversation--journal-plan (buffer)
+  "Request the newest plan of BUFFER's session, then its statuses."
+  (omnigent-transport--request
+   omnigent-conversation-session-id "GET"
+   (omnigent-conversation--journal-path
+    "kind=plan&order=desc&limit=1")
+   (omnigent-conversation--journal-handler
+    buffer
+    (lambda (page)
+      (let* ((entry (car (append (alist-get 'data page) nil)))
+             (steps
+              (seq-filter
+               (lambda (step)
+                 (and (consp step) (stringp (alist-get 'id step))))
+               (append
+                (alist-get 'steps (alist-get 'content entry)) nil))))
+        (if steps
+            (omnigent-conversation--journal-statuses
+             buffer steps (make-hash-table :test 'equal) nil)
+          (omnigent-conversation--journal-install nil nil)))))))
+
+(defun omnigent-conversation--journal-statuses
+    (buffer steps statuses after)
+  "Read the status pages of BUFFER's session after entry AFTER.
+Add each status to the STATUSES table by step ID, so the newest one
+wins.  Install STEPS and STATUSES after the last page."
+  (omnigent-transport--request
+   omnigent-conversation-session-id "GET"
+   (omnigent-conversation--journal-path
+    (concat
+     (format "kind=status&order=asc&limit=%d"
+             omnigent-conversation--journal-page-limit)
+     (if after
+         (concat "&after=" (url-hexify-string after))
+       "")))
+   (omnigent-conversation--journal-handler
+    buffer
+    (lambda (page)
+      (dolist (entry (append (alist-get 'data page) nil))
+        (let ((step (alist-get 'step entry))
+              (content (alist-get 'content entry)))
+          (when (and (stringp step)
+                     (stringp (alist-get 'status content)))
+            (puthash
+             step
+             `((status . ,(alist-get 'status content))
+               (text . ,(alist-get 'text content)))
+             statuses))))
+      (let ((last (alist-get 'last_id page)))
+        (if (and (eq (alist-get 'has_more page) t)
+                 (stringp last)
+                 (not (equal last after)))
+            (omnigent-conversation--journal-statuses
+             buffer steps statuses last)
+          (omnigent-conversation--journal-install
+           steps statuses)))))))
+
+(defun omnigent-conversation--journal-install (steps statuses)
+  "Show plan STEPS with STATUSES, then end the journal load."
+  (setq
+   omnigent-conversation--plan-steps steps
+   omnigent-conversation--plan-statuses statuses)
+  (omnigent-conversation--render-pending-inputs)
+  (omnigent-conversation--journal-done))
+
+(defun omnigent-conversation--journal-done ()
+  "End the journal load, and start another if an event arrived during it."
+  (setq omnigent-conversation--journal-loading nil)
+  (when omnigent-conversation--journal-again
+    (omnigent-conversation--journal-load)))
+
+(defun omnigent-conversation--journal-item (item)
+  "Apply the journal marker ITEM from the session stream.
+Apply a plan task status to its step.  Load the journal again after a
+plan change.  Ignore other items and the harness's own task markers."
+  (let* ((item (omnigent-transport--output-item item))
+         (data (alist-get 'data item))
+         (item
+          (if (listp data)
+              (append item data)
+            item))
+         (event (alist-get 'event_type item))
+         (resource (alist-get 'resource item)))
+    (when (and (equal (alist-get 'type item) "resource_event")
+               (equal (alist-get 'resource_type item) "journal"))
+      (pcase event
+        ("session.journal.plan" (omnigent-conversation--journal-load))
+        ("session.journal.task"
+         (let ((step (alist-get 'resource_id item)))
+           (when (and (not (eq (alist-get 'native resource) t))
+                      (stringp step)
+                      (stringp (alist-get 'status resource)))
+             (unless omnigent-conversation--plan-statuses
+               (setq omnigent-conversation--plan-statuses
+                     (make-hash-table :test 'equal)))
+             (puthash
+              step
+              `((status . ,(alist-get 'status resource))
+                (text . ,(alist-get 'text resource)))
+              omnigent-conversation--plan-statuses)
+             ;; The load in flight may predate this status.
+             (when omnigent-conversation--journal-loading
+               (setq omnigent-conversation--journal-again t)))))))))
+
+(defun omnigent-conversation--plan-progress ()
+  "Return the plan steps with their states, in plan order.
+Each element is an alist with `id', `name', `state' and `body'.  A step
+without a status is pending."
+  (mapcar
+   (lambda (step)
+     (let* ((status
+             (and omnigent-conversation--plan-statuses
+                  (gethash
+                   (alist-get 'id step)
+                   omnigent-conversation--plan-statuses)))
+            (text (alist-get 'text status))
+            (goal (alist-get 'goal step)))
+       `((id . ,(alist-get 'id step))
+         (name . ,(or (alist-get 'name step) (alist-get 'id step)))
+         (state . ,(or (alist-get 'status status) "pending"))
+         (body
+          .
+          ,(string-join (seq-filter
+                         (lambda (part)
+                           (and (stringp part)
+                                (not (string-empty-p part))))
+                         (list text goal))
+                        "\n\n")))))
+   omnigent-conversation--plan-steps))
+
+(defun omnigent-conversation--todo-progress ()
+  "Return the harness's own to-do items with their states, in order.
+Each element is an alist with `name' and `state'.  An item in progress
+shows its `activeForm' as its name."
+  (mapcar
+   (lambda (todo)
+     (let ((status (alist-get 'status todo))
+           (active (alist-get 'activeForm todo)))
+       `((name
+          .
+          ,(if (and (equal status "in_progress")
+                    (stringp active)
+                    (not (string-empty-p active)))
+               active
+             (or (alist-get 'content todo) "")))
+         (state
+          .
+          ,(pcase status
+             ("completed" "done")
+             ("in_progress" "started")
+             (_ "pending"))))))
+   omnigent-conversation--todos))
+
+(defun omnigent-conversation--steps-shown-p (steps)
+  "Return non-nil when STEPS include one that is not done."
+  (seq-some
+   (lambda (step)
+     (not (equal (alist-get 'state step) "done")))
+   steps))
+
+(defun omnigent-conversation--steps-busy-p (steps)
+  "Return non-nil when one of STEPS is started during a running turn."
+  (and (omnigent-conversation--busy-p)
+       (seq-some
+        (lambda (step)
+          (equal (alist-get 'state step) "started"))
+        steps)))
+
+(defun omnigent-conversation--step-label (state)
+  "Return the status icon or label for step STATE."
+  (pcase state
+    ("started" (propertize " " 'face 'omnigent-status-running))
+    ("done" (propertize " " 'face 'omnigent-status-succeeded))
+    ("failed" (propertize " " 'face 'omnigent-status-failed))
+    (_ (format "[%s] " state))))
+
+(defun omnigent-conversation--step-face (state)
+  "Return the face for the name of a step in STATE, or nil."
+  (pcase state
+    ("failed" 'omnigent-conversation-error)
+    ("needs_input" 'omnigent-status-attention)))
+
+(defun omnigent-conversation--steps-render (id label steps folds)
+  "Insert the status block ID for STEPS with heading LABEL at point.
+Show nothing when no step remains to be done.  FOLDS non-nil shows each
+step as a fold that opens to show its body.  Return non-nil when the
+block shows."
+  (when (omnigent-conversation--steps-shown-p steps)
+    (let* ((count
+            (lambda (state)
+              (seq-count
+               (lambda (step)
+                 (equal (alist-get 'state step) state))
+               steps)))
+           (done (funcall count "done"))
+           (waiting (funcall count "needs_input"))
+           (failed (funcall count "failed"))
+           (open (gethash id omnigent-conversation--folds))
+           (start (point)))
+      (omnigent-conversation--status-fold
+       id
+       (concat
+        (format "%s: %d/%d done" label done (length steps))
+        (if (> waiting 0)
+            (format ", %d needs input" waiting)
+          "")
+        (if (> failed 0)
+            (format ", %d failed" failed)
+          ""))
+       nil
+       (cond
+        ((> failed 0)
+         'omnigent-conversation-error)
+        ((> waiting 0)
+         'omnigent-status-attention)))
+      ;; As in the background block, insert the steps only while the
+      ;; block is open, so no invisible text precedes the composer.
+      (dolist (step (and open steps))
+        (let*
+            ((begin (point))
+             (state (alist-get 'state step))
+             (face (omnigent-conversation--step-face state))
+             (name
+              (truncate-string-to-width
+               (replace-regexp-in-string
+                "\n" " " (alist-get 'name step))
+               80
+               nil nil "…"))
+             (label (omnigent-conversation--step-label state))
+             ;; An icon keeps its status face; a text label takes the
+             ;; face of the name.
+             (heading
+              (if face
+                  (concat
+                   (if (get-text-property 0 'face label)
+                       label
+                     (propertize label 'face face))
+                   (propertize name 'face face))
+                (concat label name))))
+          (if folds
+              (progn
+                (omnigent-conversation--fold
+                 (format "%s%s" id (alist-get 'id step))
+                 heading
+                 (alist-get 'body step)
+                 nil
+                 t)
+                (add-text-properties
+                 begin (point)
+                 '(line-prefix "     " wrap-prefix "     "))
+                (put-text-property
+                 begin (1+ begin) 'line-prefix "    "))
+            (insert heading "\n\n")
+            (add-text-properties
+             begin (point)
+             '(line-prefix "    " wrap-prefix "    ")))))
+      (add-text-properties
+       start (point)
+       `(read-only
+         t rear-nonsticky t omnigent-conversation-block ,id))
+      t)))
+
+(defun omnigent-conversation--status-overlay (id start)
+  "Move the spinner overlay of status block ID to START."
+  (let ((overlay
+         (alist-get id omnigent-conversation--status-overlays
+                    nil
+                    nil
+                    #'equal)))
+    (if (overlayp overlay)
+        (move-overlay overlay start (1+ start))
+      (setf (alist-get id omnigent-conversation--status-overlays
+                       nil
+                       nil
+                       #'equal)
+            (make-overlay start (1+ start))))))
+
+(defun omnigent-conversation--status-busy-p (id)
+  "Return non-nil when status block ID should show its spinner."
+  (pcase id
+    ("goal:"
+     (and (omnigent-conversation--busy-p)
+          (equal
+           (alist-get 'status omnigent-conversation--goal) "active")))
+    ("plan:"
+     (omnigent-conversation--steps-busy-p
+      (omnigent-conversation--plan-progress)))
+    ("tasks:"
+     (omnigent-conversation--steps-busy-p
+      (omnigent-conversation--todo-progress)))))
+
+(defun omnigent-conversation--status-spinners (frame)
+  "Show spinner FRAME before the heading of each busy status block.
+The spinner and a space fill the two columns before the fold marker."
+  (dolist (entry omnigent-conversation--status-overlays)
+    (overlay-put
+     (cdr entry) 'line-prefix
+     (and (not omnigent-conversation--invalid)
+          (omnigent-conversation--status-busy-p (car entry))
+          (concat
+           (propertize frame 'face 'omnigent-status-running) " ")))))
+
+(defun omnigent-conversation--status-blocks-render
+    (block block-offset position)
+  "Insert the goal, plan and tasks blocks at point.
+When point was BLOCK-OFFSET characters into BLOCK before the render, move
+the POSITION marker to the same place in the new block.  Move each
+block's spinner overlay to its heading and delete the overlays of
+hidden blocks."
+  (let (shown)
+    (when (and omnigent-conversation--goal
+               (omnigent-conversation--goal-supported-p))
+      (let ((begin (point)))
+        (omnigent-conversation--status-fold
+         "goal:"
+         (concat
+          "Goal: " (alist-get 'status omnigent-conversation--goal))
+         (alist-get 'objective omnigent-conversation--goal))
+        (omnigent-conversation--status-overlay "goal:" begin)
+        (push "goal:" shown)
+        (when (equal block "goal:")
+          (set-marker
+           position (min (+ begin block-offset) (1- (point)))))))
+    (pcase-dolist (`(,id ,label ,steps ,folds)
+                   (list
+                    (list
+                     "plan:"
+                     "Plan"
+                     (omnigent-conversation--plan-progress)
+                     t)
+                    (list
+                     "tasks:"
+                     "Tasks"
+                     (omnigent-conversation--todo-progress)
+                     nil)))
+      (let ((begin (point)))
+        (when (omnigent-conversation--steps-render
+               id label steps folds)
+          (omnigent-conversation--status-overlay id begin)
+          (push id shown)
+          ;; Keep point on the block when a fold in it opens or closes.
+          (when (equal block id)
+            (set-marker
+             position (min (+ begin block-offset) (1- (point))))))))
+    (dolist (entry omnigent-conversation--status-overlays)
+      (unless (member (car entry) shown)
+        (delete-overlay (cdr entry))))
+    (setq omnigent-conversation--status-overlays
+          (seq-filter
+           (lambda (entry) (member (car entry) shown))
+           omnigent-conversation--status-overlays))
+    (omnigent-conversation--status-spinners
+     (aref
+      omnigent--busy-frames
+      (mod
+       omnigent-conversation--busy-frame
+       (length omnigent--busy-frames))))))
+
+(defun omnigent-conversation--pending-fold-p (id)
+  "Return non-nil when fold ID belongs to a status block above the composer."
+  (or (member id '("goal:" "tasks:"))
+      (and (stringp id)
+           (or (string-prefix-p "background:" id)
+               (string-prefix-p "plan:" id)))))
+
+(defun omnigent-conversation--status-fold
+    (id heading body &optional face)
+  "Insert a read-only fold with ID, HEADING and BODY above the composer.
+Show HEADING in FACE, or in the archived face when FACE is nil."
   (let ((start (point)))
     (omnigent-conversation--fold
      id
-     (propertize heading 'face 'omnigent-session-archived) body)
+     (propertize heading
+                 'face (or face 'omnigent-session-archived))
+     body)
     (add-text-properties
      start (point)
      `(line-prefix
@@ -4422,6 +4856,7 @@ the block lines up with tool groups."
                   (omnigent-conversation--background-running-p))
           (cl-incf omnigent-conversation--busy-frame))
         (omnigent-conversation--background-spinner frame)
+        (omnigent-conversation--status-spinners frame)
         (when (overlayp omnigent-conversation--busy-overlay)
           (overlay-put
            omnigent-conversation--busy-overlay 'before-string
