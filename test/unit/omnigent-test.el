@@ -124,7 +124,7 @@
               omnigent-session-rename-project
               omnigent-session-delete-project)
              (,omnigent-session-actions
-              ("r" "k" "d" "D" "l" "m" "h" "a")
+              ("r" "k" "d" "D" "l" "m" "h" "a" "o")
               omnigent-rename-session
               omnigent-session-delete-at-point
               omnigent-workspace-diff
@@ -132,7 +132,8 @@
               omnigent-session-link-pr
               omnigent-session-move-session
               omnigent-session-move-to-host
-              omnigent-session-archive-at-point)))
+              omnigent-session-archive-at-point
+              omnigent-automation-from-session)))
     (should (equal (mapcar #'cdr (car case)) (cddr case)))
     (cl-letf (((symbol-function 'transient-setup)
                (lambda (_prefix _layout _edit &rest args)

@@ -290,5 +290,284 @@
           (string-search
            (alist-get 'error_code failed) (buffer-string))))))))
 
+(defun omnigent-integration-auto-draft (rule)
+  "Compose a multiline prompt and configure RULE through the menu."
+  (omnigent-integration-press "c")
+  (insert "# Instructions\n\n- Review changes")
+  (omnigent-integration-answering
+   `((omnigent-automation-settings "n" "s" "z" "a" "RET")
+     ("Time zone" . "America/Los_Angeles")
+     ("Automation name" . "Review draft")
+     ("Repeat" . "RRULE")
+     ("RRULE" . ,rule)
+     ("Agent" . "codex-native-ui"))
+   (omnigent-integration-press "C-c C-o")
+   (ert-info
+    ("Choosing an agent leaves the instructions intact")
+    (omnigent-integration--wait
+     (lambda () (alist-get 'agent_id omnigent-automations--draft)))
+    (should
+     (equal "# Instructions\n\n- Review changes" (buffer-string)))
+    (should
+     (string-search
+      "Review draft"
+      (overlay-get omnigent-automations--summary 'before-string))))))
+
+(defun omnigent-integration-auto-save (name)
+  "Save the new draft and return the server record with NAME."
+  (let ((editor (current-buffer)))
+    (omnigent-integration-press "C-c C-c")
+    (ert-info
+     ("The saved editor closes and the task exists on the server")
+     (omnigent-integration--wait
+      (lambda () (not (buffer-live-p editor))))
+     (should
+      (seq-find
+       (lambda (row) (equal name (alist-get 'name row)))
+       (alist-get
+        'scheduled_tasks
+        (omnigent-integration-auto-request "GET" "")))))))
+
+(ert-deftest omnigent-integration-automations-create ()
+  "Compose a prompt, configure its recurrence, then save once."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft
+     "FREQ=DAILY;BYHOUR=13;BYMINUTE=15")
+    (ert-info
+     ("Returning from the settings menu has not submitted the draft")
+     (should-not
+      (seq-some
+       (lambda (row) (equal (alist-get 'name row) "Review draft"))
+       (alist-get
+        'scheduled_tasks
+        (omnigent-integration-auto-request "GET" "")))))
+    (let ((saved (omnigent-integration-auto-save "Review draft")))
+      (unwind-protect
+          (ert-info
+           ("The prompt and timezone match the editor")
+           (should
+            (equal
+             "# Instructions\n\n- Review changes"
+             (alist-get 'prompt saved)))
+           (should
+            (equal
+             "America/Los_Angeles" (alist-get 'timezone saved))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id saved)))))))
+
+(ert-deftest omnigent-integration-automations-discard ()
+  "Cancel a picker, leave the draft, then decline and confirm discard."
+  (omnigent-integration-auto-task
+    (omnigent-integration-press "c")
+    (let ((draft (current-buffer)))
+      (insert "Keep me")
+      (omnigent-integration-answering
+       '((omnigent-automation-settings "n" "RET")
+         ("Automation name" . (lambda (&rest _) (signal 'quit nil))))
+       (omnigent-integration-press "C-c C-o"))
+      (switch-to-buffer (other-buffer))
+      (switch-to-buffer draft)
+      (omnigent-integration-answering
+       '(("Discard automation" . nil))
+       (omnigent-integration-press "C-c C-k"))
+      (ert-info
+       ("Declining preserves the text")
+       (should (equal "Keep me" (buffer-string))))
+      (omnigent-integration-answering
+       '(("Discard automation" . t))
+       (omnigent-integration-press "C-c C-k"))
+      (ert-info
+       ("Confirmed discard closes the editor")
+       (should-not (buffer-live-p draft))))))
+
+(ert-deftest omnigent-integration-automations-save-retry ()
+  "Correct a server-rejected schedule and retry the same draft."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=INVALID")
+    (omnigent-integration-press "C-c C-c")
+    (ert-info
+     ("A rejected draft remains writable and modified")
+     (omnigent-integration--wait (lambda () (not buffer-read-only)))
+     (should (buffer-modified-p)))
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "s" "RET") ("Repeat" . "Hourly"))
+     (omnigent-integration-press "C-c C-o"))
+    (let ((saved (omnigent-integration-auto-save "Review draft")))
+      (unwind-protect
+          (ert-info
+           ("Retry preserves instructions")
+           (should
+            (equal
+             "# Instructions\n\n- Review changes"
+             (alist-get 'prompt saved))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id saved)))))))
+
+(ert-deftest omnigent-integration-automations-execution ()
+  "Save a remote workspace and model from the automation menu."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (let ((root
+           (directory-file-name
+            (file-truename (omnigent-integration-run-root run)))))
+      (omnigent-integration-answering
+       `((omnigent-automation-settings "m" "w" "RET")
+         ("Model ID" . "mock-model")
+         ("Workspace on" . ,root))
+       (omnigent-integration-press "C-c C-o")
+       (ert-info
+        ("Remote workspace selection completes")
+        (omnigent-integration--wait
+         (lambda
+           ()
+           (alist-get 'workspace omnigent-automations--draft)))))
+      (let ((saved (omnigent-integration-auto-save "Review draft")))
+        (unwind-protect
+            (ert-info
+             ("The host and workspace match the chosen model environment")
+             (should
+              (equal
+               (alist-get 'host_id saved)
+               (omnigent-integration-run-mock-host-id run)))
+             (should
+              (equal
+               root
+               (directory-file-name (alist-get 'workspace saved))))
+             (should
+              (equal "mock-model" (alist-get 'model_override saved))))
+          (omnigent-integration-auto-request
+           "DELETE" (concat "/" (alist-get 'id saved))))))))
+
+(ert-deftest omnigent-integration-automations-managed ()
+  "Configure a managed repository without sending a connected host."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=HOURLY")
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "t" "w" "RET")
+       ("Execution target" . "managed_sandbox")
+       ("Repository URL" . "https://github.com/example/repo"))
+     (omnigent-integration-press "C-c C-o"))
+    (ert-info
+     ("The draft uses a managed repository without a host")
+     (should
+      (equal
+       "managed_sandbox"
+       (alist-get 'execution_target omnigent-automations--draft)))
+     (should
+      (equal
+       "https://github.com/example/repo"
+       (alist-get 'workspace omnigent-automations--draft)))
+     (should-not (alist-get 'host_id omnigent-automations--draft)))
+    (omnigent-integration-answering
+     '(("Discard automation" . t))
+     (omnigent-integration-press "C-c C-k"))))
+
+(defun omnigent-integration-auto-snapshot (run id row)
+  "Create a snapshot automation from ID in RUN, using a session ROW if set."
+  (omnigent-integration-mock-reply
+   run "Prepare review"
+   '(((text . "Review convention 123"))))
+  (omnigent-integration-send id "Prepare review")
+  (ert-info
+   ("The snapshot source has a completed turn")
+   (omnigent-integration--wait
+    (lambda ()
+      (and (equal omnigent-conversation--status "idle")
+           (omnigent-integration--message-position
+            "Review convention 123")))))
+  (if row
+      (omnigent-integration-row-action id "Create automation")
+    (omnigent-integration-press "C-c C-o"))
+  (let ((editor
+         (ert-info
+          ("Creation opens a draft with the source session")
+          (omnigent-integration--wait
+           (lambda ()
+             (seq-find
+              (lambda (buffer)
+                (equal
+                 id
+                 (alist-get
+                  'source_session_id
+                  (buffer-local-value
+                   'omnigent-automations--draft buffer))))
+              (buffer-list)))))))
+    (pop-to-buffer editor)
+    (unless row
+      (insert "Automation check"))
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "n" "s" "m" "RET")
+       ("Automation name" . "Snapshot")
+       ("Repeat" . "Hourly")
+       ("Model ID" . "mock-model"))
+     (omnigent-integration-press "C-c C-o"))
+    (omnigent-integration-auto-save "Snapshot")))
+
+(ert-deftest omnigent-integration-automations-from-row ()
+  "Create from a session row and request default replay instructions."
+  (omnigent-integration-with-session
+   (run id "Copy from row")
+   (let ((task (omnigent-integration-auto-snapshot run id t)))
+     (unwind-protect
+         (ert-info
+          ("The server stores a copy and an empty replay prompt")
+          (should (alist-get 'source_session_id task))
+          (should-not (equal id (alist-get 'source_session_id task)))
+          (should (string-empty-p (alist-get 'prompt task))))
+       (omnigent-integration-auto-request
+        "DELETE" (concat "/" (alist-get 'id task)))))))
+
+(ert-deftest omnigent-integration-automations-from-conversation ()
+  "Check two runs start from a copy made before later messages."
+  (omnigent-integration-with-session
+   (run id "Copy from conversation")
+   (let* ((source-buffer (current-buffer))
+          (task (omnigent-integration-auto-snapshot run id nil))
+          (task-id (alist-get 'id task))
+          (path (concat "/" task-id)))
+     (unwind-protect
+         (progn
+           (pop-to-buffer source-buffer)
+           (omnigent-integration-mock-reply
+            run "Later revision" '(((text . "Ignored revision"))))
+           (omnigent-integration-send id "Later revision")
+           (ert-info
+            ("The original has changed after saving")
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-integration--message-position
+                "Ignored revision"))))
+           (omnigent-integration-auto-open task-id)
+           (omnigent-integration-auto-fire run path 2)
+           (ert-info
+            ("Both runs inherit only the original history")
+            (let ((runs
+                   (omnigent-integration--wait
+                    (lambda ()
+                      (let ((records
+                             (alist-get
+                              'runs
+                              (omnigent-integration-auto-request
+                               "GET" (concat path "/runs")))))
+                        (and (= 2 (length records))
+                             (seq-every-p
+                              (lambda (r)
+                                (alist-get 'conversation_id r))
+                              records)
+                             records)))
+                    120)))
+              (dolist (record (append runs nil))
+                (let ((history
+                       (prin1-to-string
+                        (omnigent-integration--get-json
+                         (format
+                          "/v1/sessions/%s/items"
+                          (alist-get 'conversation_id record))))))
+                  (should
+                   (string-search "Review convention 123" history))
+                  (should-not
+                   (string-search "Ignored revision" history)))))))
+       (omnigent-integration-auto-request "DELETE" path)))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here

@@ -320,5 +320,117 @@
                :runs)))
         (user-error "Select a run"))))
 
+(defvar-local omnigent-automations--draft nil)
+(defvar-local omnigent-automations--summary nil)
+(defvar-local omnigent-automations--saving nil)
+(defvar-local omnigent-automations--list-buffer nil)
+(defvar-local omnigent-automations--agent-name nil)
+
+(defun omnigent-automations--describe ()
+  "Display settings above the prompt without inserting them into its text."
+  (let ((draft omnigent-automations--draft))
+    (overlay-put
+     omnigent-automations--summary 'before-string
+     (propertize
+      (concat
+       (format "Name       %s\nSchedule   %s (%s)\nAgent      %s\n"
+               (or (alist-get 'name draft) "Untitled")
+               (or (alist-get 'rrule draft) "Choose a schedule")
+               (alist-get 'timezone draft)
+               (or omnigent-automations--agent-name
+                   (alist-get 'agent_id draft)
+                   "Choose an agent"))
+       (format
+        "Target     %s  %s %s\nModel      %s  Effort: %s  Permissions: %s\n"
+        (or (alist-get 'execution_target draft) "connected_host")
+        (or (alist-get 'host_id draft) "")
+        (or (alist-get 'workspace draft) "Default workspace")
+        (or (alist-get 'model_override draft) "Default")
+        (or (alist-get 'reasoning_effort draft) "Default")
+        (or (alist-get 'permission_mode draft) "Default"))
+       (when-let* ((source
+                    (alist-get (quote source_session_id) draft)))
+         (format
+          "Copy %s through its last finished reply at save time.\n"
+          source))
+       "Runs may wait for approval.\n"
+       "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
+      'face 'shadow))))
+
+(defun omnigent-automations--set (key value)
+  "Update draft KEY to VALUE and keep prompt edits intact."
+  (unless (equal (alist-get key omnigent-automations--draft) value)
+    (setf (alist-get key omnigent-automations--draft) value)
+    (set-buffer-modified-p t)
+    (omnigent-automations--describe)))
+
+(defun omnigent-automations--discard-p ()
+  "Confirm discarding an unsaved draft."
+  (cond
+   (omnigent-automations--saving
+    (message "Saving automation")
+    nil)
+   ((buffer-modified-p)
+    (yes-or-no-p "Discard automation draft? "))
+   (t
+    t)))
+
+(defun omnigent-automations--rule (frequency time)
+  "Build a daily or weekday rule from FREQUENCY and local TIME."
+  (unless (string-match
+           "\\`\\([01][0-9]\\|2[0-3]\\):\\([0-5][0-9]\\)\\'" time)
+    (user-error "Enter a time in HH:MM format"))
+  (format "%s;BYHOUR=%d;BYMINUTE=%d"
+          (if (equal frequency "Weekdays")
+              "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+            "FREQ=DAILY")
+          (string-to-number (match-string 1 time))
+          (string-to-number (match-string 2 time))))
+
+(defun omnigent-automations--payload ()
+  "Validate and collect the editable prompt and local settings."
+  (let ((prompt
+         (buffer-substring-no-properties (point-min) (point-max))))
+    (dolist (key '(name agent_id rrule timezone))
+      (when (string-blank-p
+             (or (alist-get key omnigent-automations--draft) ""))
+        (user-error "Set %s in C-c C-o" key)))
+    (when (and (string-match-p
+                "\\bCOUNT=1\\b"
+                (alist-get 'rrule omnigent-automations--draft))
+               (not
+                (eq
+                 t
+                 (alist-get
+                  'scheduled_task_one_time
+                  omnigent-automations--info))))
+      (user-error "One-time schedules unavailable on this server"))
+    (when (and (string-blank-p prompt)
+               (not
+                (alist-get
+                 (quote source_session_id)
+                 omnigent-automations--draft)))
+      (user-error "Enter automation instructions"))
+    (cons (cons 'prompt prompt) omnigent-automations--draft)))
+
+(defun omnigent-automations--saved (status body)
+  "Finish saving on HTTP STATUS and BODY, retaining rejected drafts."
+  (setq
+   omnigent-automations--saving nil
+   buffer-read-only nil)
+  (if (and (omnigent-transport-success-p status)
+           (listp body)
+           (stringp (alist-get 'id body)))
+      (let ((list-buffer omnigent-automations--list-buffer))
+        (set-buffer-modified-p nil)
+        (kill-buffer (current-buffer))
+        (when (buffer-live-p list-buffer)
+          (with-current-buffer list-buffer
+            (omnigent-automations--refresh)))
+        (message "Saved automation %s" (alist-get 'name body)))
+    (message "%s"
+             (omnigent-transport-error-message
+              "Save automation" status body))))
+
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

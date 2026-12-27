@@ -72,6 +72,14 @@
   (clrhash omnigent-session--resource-checked)
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
+      ;; Transport reset discards pending callbacks. Keep any draft editable.
+      (when (and (derived-mode-p 'omnigent-automation-edit-mode)
+                 omnigent-automations--saving)
+        (setq
+         omnigent-automations--saving nil
+         buffer-read-only nil)
+        (message
+         "Automation save interrupted. Verify server state before retrying"))
       (when omnigent--workspace-id
         (kill-buffer buffer))))
   (omnigent-session-render))
@@ -5918,6 +5926,7 @@ When MODE is nil, prompt with the modes for the current agent."
                       ('omnigent-session-move-session ?m)
                       ('omnigent-session-move-to-host ?h)
                       ('omnigent-session-archive-at-point ?a)
+                      ('omnigent-automation-from-session ?o)
                       ((or 'omnigent-session-pr-commit-diff
                            'omnigent-workspace-commit-diff)
                        ?D)
@@ -7755,6 +7764,329 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
  omnigent-automations-mode-map
  (kbd "i")
  #'omnigent-automation-run-details)
+
+(define-derived-mode omnigent-automation-edit-mode markdown-mode
+  "Automation"
+  "Write automation instructions and edit draft settings."
+  (setq-local omnigent-automations--server omnigent-server-url)
+  (setq-local omnigent-automations--summary
+              (make-overlay (point-min) (point-max) nil nil t))
+  (add-hook
+   'kill-buffer-query-functions #'omnigent-automations--discard-p
+   nil t))
+
+(defun omnigent-automation--edit (draft info)
+  "Open a Markdown editor for DRAFT with server INFO."
+  (let ((origin
+         (when (derived-mode-p 'omnigent-automations-mode)
+           (current-buffer))))
+    (pop-to-buffer (generate-new-buffer "*Omnigent Automation*"))
+    (omnigent-automation-edit-mode)
+    (setq
+     omnigent-automations--list-buffer origin
+     omnigent-automations--info info
+     omnigent-automations--draft (copy-tree draft))
+    (omnigent-automations--describe)
+    (set-buffer-modified-p nil)))
+
+(defun omnigent-automation-create ()
+  "Compose a new scheduled prompt."
+  (interactive)
+  (omnigent-automations--check-server)
+  (unless (eq
+           t
+           (alist-get
+            'automations_enabled omnigent-automations--info))
+    (user-error "Automations unavailable on this server"))
+  (omnigent-automation--edit
+   (list (cons 'timezone "UTC")) omnigent-automations--info))
+
+(defun omnigent-automation--resume-menu ()
+  "Return to the draft settings after editing a field."
+  (when (eq (current-buffer) (window-buffer (selected-window)))
+    (omnigent-automation-settings)))
+
+(defun omnigent-automation-name ()
+  "Set the name of this automation."
+  (interactive)
+  (condition-case nil
+      (omnigent-automations--set
+       'name
+       (read-string "Automation name: "
+                    (alist-get 'name omnigent-automations--draft)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-schedule ()
+  "Choose a recurrence or enter an RRULE."
+  (interactive)
+  (condition-case nil
+      (let ((frequency
+             (completing-read "Repeat: "
+                              '("Daily" "Weekdays" "Hourly" "RRULE")
+                              nil t)))
+        (omnigent-automations--set
+         'rrule
+         (pcase frequency
+           ("RRULE"
+            (read-string "RRULE: "
+                         (alist-get
+                          'rrule omnigent-automations--draft)))
+           ("Hourly" "FREQ=HOURLY")
+           (_
+            (omnigent-automations--rule
+             frequency (read-string "Time (HH:MM): " "09:00"))))))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-zone ()
+  "Set the schedule's IANA time zone."
+  (interactive)
+  (condition-case nil
+      (omnigent-automations--set
+       'timezone
+       (read-string
+        "Time zone: "
+        (alist-get 'timezone omnigent-automations--draft)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-agent ()
+  "Choose an agent for scheduled runs."
+  (interactive)
+  (let ((buffer (current-buffer)))
+    (omnigent-sessions--read-agent
+     omnigent-transport--generation
+     (lambda (agent)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (when agent
+             (unless (equal
+                      (alist-get
+                       'agent_id omnigent-automations--draft)
+                      (alist-get 'id agent))
+               (dolist (key
+                        '(model_override
+                          reasoning_effort permission_mode))
+                 (omnigent-automations--set key nil)))
+             (setq omnigent-automations--agent-name
+                   (alist-get 'name agent))
+             (omnigent-automations--set
+              'agent_id (alist-get 'id agent)))
+           (omnigent-automation--resume-menu))))
+     nil nil t)))
+
+(defun omnigent-automation-done ()
+  "Return to the prompt without saving."
+  (interactive))
+
+(transient-define-prefix
+ omnigent-automation-settings
+ ()
+ "Edit the local automation draft."
+ ["Schedule"
+  ("n" "Name" omnigent-automation-name)
+  ("s" "Schedule" omnigent-automation-schedule)
+  ("z" "Time zone" omnigent-automation-zone)
+  ("a" "Agent" omnigent-automation-agent)]
+ ["Execution"
+  ("t" "Target" omnigent-automation-target)
+  ("w" "Host and workspace" omnigent-automation-workspace)
+  ("m" "Model" omnigent-automation-model)
+  ("e" "Effort" omnigent-automation-effort)
+  ("p" "Permission mode" omnigent-automation-permission)]
+ ["Finish" ("RET" "Back to prompt" omnigent-automation-done)]
+ (interactive)
+ (unless (derived-mode-p 'omnigent-automation-edit-mode)
+   (user-error "Open an automation draft"))
+ (omnigent-automations--check-server)
+ (when omnigent-automations--saving
+   (user-error "Saving automation"))
+ (transient-setup 'omnigent-automation-settings))
+
+(defun omnigent-automation-save ()
+  "Submit the current draft and close the editor on success."
+  (interactive)
+  (omnigent-automations--check-server)
+  (when omnigent-automations--saving
+    (user-error "Saving automation"))
+  (unless (derived-mode-p 'omnigent-automation-edit-mode)
+    (user-error "Open an automation draft"))
+  (let ((data (omnigent-automations--payload)))
+    (setq
+     omnigent-automations--saving t
+     buffer-read-only t)
+    (omnigent-automations--request
+     "POST"
+     omnigent-automations--path
+     #'omnigent-automations--saved
+     data)))
+
+(defun omnigent-automation-cancel ()
+  "Discard the current automation draft after confirmation."
+  (interactive)
+  (unless (derived-mode-p 'omnigent-automation-edit-mode)
+    (user-error "Open an automation draft"))
+  (kill-buffer (current-buffer)))
+
+(define-key
+ omnigent-automations-mode-map (kbd "c") #'omnigent-automation-create)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-o")
+ #'omnigent-automation-settings)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-c")
+ #'omnigent-automation-save)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-k")
+ #'omnigent-automation-cancel)
+
+(defun omnigent-automation-target ()
+  "Choose the execution environment, clearing incompatible locations."
+  (interactive)
+  (condition-case nil
+      (let ((target
+             (completing-read "Execution target: "
+                              '("connected_host" "managed_sandbox")
+                              nil
+                              t)))
+        (unless (equal
+                 target
+                 (alist-get
+                  'execution_target omnigent-automations--draft
+                  "connected_host"))
+          (dolist (key '(workspace host_id base_branch))
+            (omnigent-automations--set key nil))
+          (omnigent-automations--set 'execution_target target)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-workspace ()
+  "Select a remote workspace or a managed repository."
+  (interactive)
+  (if (equal
+       "managed_sandbox"
+       (alist-get 'execution_target omnigent-automations--draft))
+      (omnigent-automation--field 'workspace "Repository URL")
+    (let ((buffer (current-buffer)))
+      (omnigent-sessions--read-workspace
+       (lambda (location)
+         (when (buffer-live-p buffer)
+           (with-current-buffer buffer
+             (when location
+               (omnigent-automations--set 'host_id (car location))
+               (omnigent-automations--set 'workspace (cdr location)))
+             (omnigent-automation--resume-menu))))
+       omnigent-automations--draft))))
+
+(defun omnigent-automation--field (key label &optional choices)
+  "Read KEY using LABEL and optional CHOICES, with blank for the default."
+  (condition-case nil
+      (let* ((prompt (concat label " (blank for default): "))
+             (initial (alist-get key omnigent-automations--draft))
+             (answer
+              (if choices
+                  (completing-read prompt choices nil nil initial)
+                (read-string prompt initial))))
+        (omnigent-automations--set
+         key
+         (unless (string-blank-p answer)
+           answer)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-model ()
+  "Set a model override for new sessions."
+  (interactive)
+  (omnigent-automation--field 'model_override "Model ID"))
+
+(defun omnigent-automation-effort ()
+  "Choose reasoning effort for new sessions."
+  (interactive)
+  (omnigent-automation--field 'reasoning_effort "Reasoning effort"
+                              '("none"
+                                "minimal"
+                                "low"
+                                "medium"
+                                "high"
+                                "xhigh"
+                                "max"
+                                "ultra")))
+
+(defun omnigent-automation-permission ()
+  "Choose a harness permission override validated by the server."
+  (interactive)
+  (omnigent-automation--field 'permission_mode "Permission mode"
+                              '("default"
+                                "ask-for-approval"
+                                "auto"
+                                "read-only"
+                                "approve-for-me"
+                                "acceptEdits")))
+
+;;;###autoload
+(defun omnigent-automation-from-session ()
+  "Start a draft that copies the selected conversation when saved."
+  (interactive)
+  (let ((id
+         (cond
+          ((derived-mode-p 'omnigent-conversation-mode)
+           omnigent-conversation-session-id)
+          ((derived-mode-p 'omnigent-session-mode)
+           (omnigent-session--session-id-at-point)))))
+    (unless id
+      (user-error "Choose a session"))
+    (omnigent-transport-request
+     "GET" "/v1/info"
+     (lambda (status info)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   "Read server info" status info)))
+        ((not
+          (and (listp info)
+               (eq t (alist-get 'automations_enabled info))))
+         (message "Automations unavailable on this server"))
+        ((not (eq t (alist-get 'scheduled_task_source_sessions info)))
+         (message "This server cannot copy sessions for automations"))
+        (t
+         (omnigent-transport-get-session
+          id
+          (lambda (code session)
+            (cond
+             ((not
+               (and (omnigent-transport-success-p code)
+                    (listp session)
+                    (alist-get 'agent_id session)))
+              (message "%s"
+                       (omnigent-transport-error-message
+                        "Load source session" code session)))
+             ((or (alist-get 'parent_session_id session)
+                  (member
+                   (alist-get 'viewer_role session)
+                   '("viewer" "editor"))
+                  (eq
+                   t
+                   (alist-get
+                    'omnigent.side_chat (alist-get 'labels session))))
+              (message "Choose a top-level session you own"))
+             (t
+              (omnigent-automation--edit
+               `((source_session_id . ,id)
+                 (session_mode . "new")
+                 (name . ,(or (alist-get 'title session) "Review"))
+                 (agent_id . ,(alist-get 'agent_id session))
+                 (timezone . "UTC"))
+               info)))))))))))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here
