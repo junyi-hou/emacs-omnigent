@@ -3510,6 +3510,10 @@ fetch the session once and return SENDER until the title arrives."
                 (omnigent-conversation--location
                  (window-point window))))
              (get-buffer-window-list (current-buffer) nil t)))
+           (locations
+            (append (list location selection)
+                    (mapcan (lambda (entry) (copy-sequence (cdr entry)))
+                            windows)))
            (inhibit-read-only t)
            (buffer-undo-list t)
            (outputs (make-hash-table :test 'equal))
@@ -3536,11 +3540,14 @@ fetch the session once and return SENDER until the title arrives."
                        (alist-get 'phase item) "final_answer"))))
                (previous-id (car display-order)))
           (when-let* ((previous
-                       (alist-get 'omnigent-previous-id item))
-                      ((gethash
-                        previous omnigent-conversation--folds)))
-            (puthash id t omnigent-conversation--folds)
-            (remhash previous omnigent-conversation--folds))
+                       (alist-get 'omnigent-previous-id item)))
+            ;; Saved transcript positions still refer to the preview.
+            (dolist (saved locations)
+              (when (and (consp saved) (equal (car saved) previous))
+                (setcar saved id)))
+            (when (gethash previous omnigent-conversation--folds)
+              (puthash id t omnigent-conversation--folds)
+              (remhash previous omnigent-conversation--folds)))
           (cond
            ((equal type "function_call_output")
             (puthash (alist-get 'call_id item) item outputs))

@@ -145,7 +145,8 @@
        (should (= (window-start window) reading))
        (should (region-active-p))
        (should (= (mark) anchor)))
-      (deactivate-mark))
+      (deactivate-mark)
+      (goto-char anchor))
     (ert-info
      ("Wait for the first completed reply and spinner to clear")
      (omnigent-integration--wait
@@ -165,7 +166,8 @@
               (omnigent-integration--message-position
                "**Streaming reply**"))))
       (ert-info
-       ("The completed reply renders bold Markdown")
+       ("The completed reply keeps point inside the bold text")
+       (should (looking-at "reply[*][*] gives"))
        (should
         (memq
          'markdown-bold-face
@@ -382,6 +384,7 @@ Use a pending REST request for session ID to check callback invalidation."
 
 (ert-deftest omnigent-integration-messaging ()
   "Send a message, edit a draft and select text while the reply streams.
+Keep point in the reply when Markdown appears.
 Queue a message, reconnect while editing, reopen the session and disconnect."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
