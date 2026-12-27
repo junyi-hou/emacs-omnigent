@@ -9,6 +9,7 @@
 (require 'button)
 (require 'seq)
 (require 'omnigent-transport)
+(require 'omnigent-faces)
 (require 'omnigent-workspace)
 
 (defvar vertico--input)
@@ -2280,44 +2281,6 @@ Confirm removal of managed worktrees and local branches before calling."
 (defvar omnigent-session--last-visits (make-hash-table :test 'equal)
   "Map session IDs to their last visit end times or the symbol `unread'.")
 
-(defface omnigent-status-running
-  '((t :inherit font-lock-keyword-face))
-  "Face for work in progress."
-  :group 'omnigent)
-(defface omnigent-status-succeeded '((t :inherit success))
-  "Face for successful results."
-  :group 'omnigent)
-(defface omnigent-status-failed '((t :inherit error))
-  "Face for failures."
-  :group 'omnigent)
-(defface omnigent-status-attention '((t :inherit warning))
-  "Face for requests for user action."
-  :group 'omnigent)
-(defface omnigent-status-inactive '((t :inherit shadow))
-  "Face for inactive items."
-  :group 'omnigent)
-(defface omnigent-session-unread '((t :inherit success))
-  "Face for unread sessions."
-  :group 'omnigent)
-(defface omnigent-session-failed
-  '((t :inherit omnigent-status-failed))
-  "Face for failed sessions."
-  :group 'omnigent)
-(defface omnigent-session-idle '((t :inherit default))
-  "Face for idle sessions."
-  :group 'omnigent)
-(defface omnigent-session-archived
-  '((t :inherit omnigent-status-inactive))
-  "Face for archived sessions."
-  :group 'omnigent)
-(defface omnigent-pr-resolved '((t :inherit shadow :strike-through t))
-  "Face for merged and closed pull requests."
-  :group 'omnigent)
-(defface omnigent-session-attention
-  '((t :inherit omnigent-status-attention))
-  "Face for pending requests on project headings and session rows."
-  :group 'omnigent)
-
 (define-fringe-bitmap
   'omnigent-session-exclamation
   [#x18 #x18 #x18 #x18 #x18 #x00 #x18 #x18]
@@ -2345,11 +2308,6 @@ Confirm removal of managed worktrees and local branches before calling."
     (overlay-put
      overlay 'before-string
      (propertize " " 'display (list 'left-fringe bitmap face)))))
-
-(defface omnigent-session-project
-  '((t :inherit font-lock-keyword-face :weight normal))
-  "Face for project headings."
-  :group 'omnigent)
 
 (defun omnigent-session--session-face (session)
   "Return the face for SESSION."

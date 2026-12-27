@@ -17,6 +17,7 @@
 (require 'subr-x)
 (require 'svg)
 (require 'omnigent-options)
+(require 'omnigent-faces)
 (require 'omnigent-sessions)
 (require 'omnigent-workspace)
 
@@ -1602,44 +1603,11 @@ Report hook errors as client warnings, not request failures."
 
 (defvar-local omnigent-conversation--widgets nil)
 
-(defface omnigent-conversation-user
-  '((t :inherit font-lock-constant-face :weight bold))
-  "Face for user message labels."
-  :group 'omnigent)
-(defface omnigent-conversation-agent
-  '((t :inherit highlight :weight bold))
-  "Face for agent message labels."
-  :group 'omnigent)
-(defface omnigent-conversation-prompt
-  '((t :inherit comint-highlight-prompt))
-  "Face for conversation prompts and message labels."
-  :group 'omnigent)
-(defface omnigent-conversation-attachment
-  '((t :inherit link :underline nil :weight bold))
-  "Face for the attachment block in the composer."
-  :group 'omnigent)
-(defface omnigent-conversation-fold-marker
-  '((t :inherit font-lock-builtin-face :underline nil))
-  "Face for fold buttons without underlining."
-  :group 'omnigent)
-
 (define-button-type 'omnigent-conversation-fold
   'face
   'omnigent-conversation-fold-marker
   'mouse-face
   'omnigent-conversation-fold-marker)
-
-(defface omnigent-conversation-reasoning '((t :inherit shadow))
-  "Face for reasoning blocks."
-  :group 'omnigent)
-(defface omnigent-conversation-error
-  '((t :inherit omnigent-status-failed))
-  "Face for errors and interruption markers."
-  :group 'omnigent)
-(defface omnigent-conversation-elicitation
-  '((t :inherit omnigent-status-attention :weight bold))
-  "Face for temporary request headings."
-  :group 'omnigent)
 
 ;; ponytail: display limits only; fetch omitted content on demand in a later version.
 (defconst omnigent-conversation--tool-line-limit 32768)

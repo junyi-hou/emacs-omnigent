@@ -15,6 +15,7 @@
 (require 'parse-time)
 (require 'transient)
 (require 'omnigent-options)
+(require 'omnigent-faces)
 
 (declare-function consult--read "consult" (table &rest options))
 (declare-function consult--lookup-member "consult"
