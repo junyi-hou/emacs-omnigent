@@ -5420,14 +5420,18 @@ A negative COUNT moves backward."
             (when (= pos (point-min))
               (user-error "No previous prompt"))
             (unless (get-text-property (1- pos) property)
-              (setq pos (previous-single-property-change pos property)))
+              (setq pos
+                    (previous-single-property-change pos property)))
             (unless pos
               (user-error "No previous prompt"))
-            (setq pos (previous-single-property-change
-                       pos property nil (point-min))))
+            (setq pos
+                  (previous-single-property-change pos property
+                                                   nil
+                                                   (point-min))))
         (when (get-text-property pos property)
           (setq pos (next-single-property-change pos property)))
-        (setq pos (and pos (next-single-property-change pos property)))
+        (setq pos
+              (and pos (next-single-property-change pos property)))
         (unless pos
           (user-error "No next prompt"))))
     (goto-char pos)))

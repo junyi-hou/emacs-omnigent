@@ -34,7 +34,8 @@
          (process
           (make-process
            :name "omnigent-integration-server-test"
-           :command '("sh" "-c" "sleep 30" "sh" "--port" "43210")
+           :command
+           '("sh" "-c" "sleep 30" "sh" "--port" "43210")
            :buffer log
            :noquery t))
          (omnigent-server-url "http://127.0.0.1:43210"))
@@ -54,10 +55,13 @@
                (string-match-p
                 "\\`GET /v1/agents got no response after 4[5-9]\\.[0-9] s (timeout 45\\.0 s)"
                 text))
-              (should (string-search "Pooled connections at start: (open)" text))
+              (should
+               (string-search
+                "Pooled connections at start: (open)" text))
               (should (string-search "Health check: 200" text))
               (should (string-search "Server process: run" text))
-              (should (string-search "GET /v1/agents 200 45012ms" text)))))
+              (should
+               (string-search "GET /v1/agents 200 45012ms" text)))))
       (delete-process process)
       (kill-buffer log))))
 
@@ -385,7 +389,8 @@
                   ((symbol-function 'signal-process)
                    (lambda (pid signal)
                      (push (list pid signal) signals)))
-                  ((symbol-function 'omnigent-integration--process-home)
+                  ((symbol-function
+                    'omnigent-integration--process-home)
                    #'ignore)
                   ((symbol-function 'process-attributes)
                    (lambda (pid)
@@ -403,15 +408,16 @@
       (when (file-directory-p root)
         (delete-directory root t)))))
 
-(ert-deftest omnigent-integration-stop-waits-for-fixture-home-processes ()
+(ert-deftest
+    omnigent-integration-stop-waits-for-fixture-home-processes
+    ()
   "Stop detached processes that run with the fixture HOME before cleanup."
-  (let*
-      ((root (make-temp-file "omnigent-integration-stop-test-" t))
-       (run (omnigent-integration--make-run :root root))
-       (home (expand-file-name "home" root))
-       (homes `((201 . ,home) (202 . "/home/other") (203 . ,home)))
-       (scans 0)
-       signals)
+  (let* ((root (make-temp-file "omnigent-integration-stop-test-" t))
+         (run (omnigent-integration--make-run :root root))
+         (home (expand-file-name "home" root))
+         (homes `((201 . ,home) (202 . "/home/other") (203 . ,home)))
+         (scans 0)
+         signals)
     (unwind-protect
         (cl-letf (((symbol-function 'list-system-processes)
                    (lambda ()
@@ -423,13 +429,15 @@
                   ((symbol-function 'signal-process)
                    (lambda (pid signal)
                      (push (list pid signal) signals)))
-                  ((symbol-function 'omnigent-integration--process-home)
+                  ((symbol-function
+                    'omnigent-integration--process-home)
                    (lambda (pid)
                      (if (= pid (emacs-pid))
                          home
                        (alist-get pid homes))))
                   ((symbol-function 'process-attributes)
-                   (lambda (_pid) '((state . "S") (args . "claude")))))
+                   (lambda (_pid)
+                     '((state . "S") (args . "claude")))))
           (omnigent-integration-stop run)
           (should (= scans 3))
           (should
@@ -438,7 +446,9 @@
       (when (file-directory-p root)
         (delete-directory root t)))))
 
-(ert-deftest omnigent-integration-stop-kills-processes-that-ignore-term ()
+(ert-deftest
+    omnigent-integration-stop-kills-processes-that-ignore-term
+    ()
   "Send SIGKILL to a detached process that outlives SIGTERM."
   (let ((omnigent-integration--terminated (make-hash-table))
         (omnigent-integration--kill-delay 0)
@@ -475,7 +485,8 @@
         1
         (concat
          "git clone https://example.invalid/m.git "
-         root "home/.claude/plugins/marketplaces/m")
+         root
+         "home/.claude/plugins/marketplaces/m")
         root))
       (should-not
        (omnigent-integration--fixture-process-p
@@ -486,13 +497,16 @@
 
 (ert-deftest omnigent-integration-process-home-reads-procfs ()
   "Read HOME from the environment of the current Emacs process."
-  (skip-unless (file-readable-p (format "/proc/%d/environ" (emacs-pid))))
+  (skip-unless
+   (file-readable-p (format "/proc/%d/environ" (emacs-pid))))
   (should
-   (equal (omnigent-integration--process-home (emacs-pid))
-          (car (seq-keep
-                (lambda (entry)
-                  (and (string-prefix-p "HOME=" entry) (substring entry 5)))
-                initial-environment)))))
+   (equal
+    (omnigent-integration--process-home (emacs-pid))
+    (car
+     (seq-keep
+      (lambda (entry)
+        (and (string-prefix-p "HOME=" entry) (substring entry 5)))
+      initial-environment)))))
 
 (ert-deftest omnigent-integration-stop-keeps-root-on-codex-timeout ()
   "Report the remaining Codex PID and leave its files intact on timeout."
@@ -509,7 +523,8 @@
         (cl-letf (((symbol-function 'list-system-processes)
                    (lambda () '(321)))
                   ((symbol-function 'signal-process) #'ignore)
-                  ((symbol-function 'omnigent-integration--process-home)
+                  ((symbol-function
+                    'omnigent-integration--process-home)
                    #'ignore)
                   ((symbol-function 'process-attributes)
                    (lambda (_pid) `((state . "S") (args . ,args)))))
