@@ -233,8 +233,9 @@ statuses from the session journal, as the web UI does:
   `session.journal.plan` event. Ignore task events whose `native` is true:
   the tasks block takes them from the to-do list. Do not render journal
   events in the transcript.
-- Keep at most one journal load in flight per buffer. If a plan event
-  arrives during a load, load once more after it finishes.
+- Keep at most one journal load in flight per buffer. If a journal event
+  arrives during a load, load once more after it finishes, since the load
+  may predate the event.
 - Report load failures and keep the last plan.
 
 #### Tasks block

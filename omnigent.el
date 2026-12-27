@@ -3918,7 +3918,8 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
                (with-current-buffer buffer
                  (omnigent-conversation--snapshot status body)
                  (when (omnigent-transport-success-p status)
-                   (omnigent--conversation-request-goal))
+                   (omnigent--conversation-request-goal)
+                   (omnigent-conversation--journal-load))
                  (omnigent--conversation-resume-send))))
            (lambda (err) (message "Omnigent stream: %s" err))
            (lambda ()

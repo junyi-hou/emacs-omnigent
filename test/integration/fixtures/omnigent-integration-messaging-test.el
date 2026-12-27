@@ -3043,4 +3043,267 @@ command, and see the block disappear when the processes finish."
        (not (search-forward "background process" nil t))))
     (should-not omnigent-conversation--background-overlay))))
 
+;; Journal plan and to-do list journeys
+
+(defun omnigent-integration--plan-session (run)
+  "Start a session on RUN with an agent that can write the session journal.
+Upload a bundled Omnigent agent, whose built-in tools include the journal
+tools, so the mock model can write the plan in a real turn."
+  (let ((bundle
+         (expand-file-name "plan"
+                           (omnigent-integration-run-root run))))
+    (make-directory bundle t)
+    (with-temp-file (expand-file-name "config.yaml" bundle)
+      (insert
+       "spec_version: 1\nexecutor:\n  type: omnigent\n"
+       "  auth: {type: provider, name: test-mock}\n"
+       "  config: {harness: openai-agents}\n"
+       "llm: {model: mock-model}\n"
+       "os_env: {type: caller_process, cwd: ., sandbox: {type: none}}\n"
+       "name: plan-fixture\nprompt: Plan the work in the journal.\n"))
+    (omnigent-integration--bundle-session
+     run bundle "Plan journey" "mock-model" '("config.yaml"))))
+
+(defun omnigent-integration--journal-call (id tool arguments)
+  "Return a mock tool call ID of journal TOOL with ARGUMENTS."
+  `((call_id . ,id)
+    (name . ,tool)
+    (arguments . ,(json-encode arguments))))
+
+(defun omnigent-integration--plan-heading ()
+  "Return the start of the plan block heading, or nil."
+  (save-excursion
+    (goto-char (point-min))
+    (when (re-search-forward "^. Plan: " nil t)
+      (match-beginning 0))))
+
+(ert-deftest omnigent-integration-messaging-plan ()
+  "See the agent's plan above the composer and read a failed step.
+See the spinner on the plan while a step runs, the failure in the
+heading, the steps and the failure text, and the plan disappear when
+every step is done."
+  (omnigent-integration-with-run
+   run
+   (let* ((omnigent-server-url
+           (omnigent-integration-run-server-url run))
+          (omnigent-auth-token-function nil)
+          (omnigent-open-session-list-on-connect t)
+          (mock (omnigent-integration-run-mock-url run))
+          (prompt "Plan the fixture fix")
+          (retry "Retry the fixture fix")
+          (steps
+           [((id . "look")
+             (name . "Investigate")
+             (goal . "Find the cause.")
+             (depends_on . []))
+            ((id . "fix")
+             (name . "Fix")
+             (goal . "Change the handler.")
+             (depends_on . ["look"]))]))
+     (omnigent-integration-mock-reply
+      run prompt
+      `(((tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "plan-write" "sys_journal_write_plan"
+             `((name . "Fix the bug") (steps . ,steps)))]))
+        ((tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "plan-look-started" "sys_journal_write_status"
+             '((step . "look") (status . "started")))]))
+        ((block . t)
+         (gate . "plan")
+         (tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "plan-look-done" "sys_journal_write_status"
+             '((step . "look")
+               (status . "done")
+               (text . "Found it.")))]))
+        ((tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "plan-fix-failed" "sys_journal_write_status"
+             '((step . "fix")
+               (status . "failed")
+               (text . "The tests time out.")))]))
+        ((text . "The fix failed.")))
+      ["sys_journal_write_plan"])
+     (omnigent-integration-mock-reply
+      run retry
+      `(((tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "plan-fix-done" "sys_journal_write_status"
+             '((step . "fix") (status . "done")))]))
+        ((text . "The fix works.")))
+      ["sys_journal_write_status"])
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let ((id (omnigent-integration--plan-session run)))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (omnigent-integration--wait
+                  #'omnigent-conversation-ready-p)
+                 (omnigent-integration-send id prompt)
+                 (ert-info
+                  ("A running step spins the plan heading")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (when-let*
+                         ((heading
+                           (omnigent-integration--plan-heading))
+                          (overlay
+                           (alist-get
+                            "plan:"
+                            omnigent-conversation--status-overlays
+                            nil
+                            nil
+                            #'equal))
+                          (prefix (overlay-get overlay 'line-prefix)))
+                       (and (= (overlay-start overlay) heading)
+                            (eq
+                             (get-text-property 0 'face prefix)
+                             'omnigent-status-running)))))
+                  (goto-char (omnigent-integration--plan-heading))
+                  (should (looking-at "▶ Plan: 0/2 done$"))
+                  (should
+                   (< (point) omnigent-conversation--prompt-start)))
+                 (omnigent-integration--release-delegation-gate
+                  mock "plan")
+                 (ert-info
+                  ("The heading shows the failed step in the error face")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-conversation-ready-p)
+                          (save-excursion
+                            (goto-char (point-min))
+                            (search-forward
+                             "▶ Plan: 1/2 done, 1 failed"
+                             nil t)))))
+                  (goto-char (omnigent-integration--plan-heading))
+                  (search-forward "Plan:")
+                  (should
+                   (eq
+                    (get-text-property
+                     (match-beginning 0) 'face)
+                    'omnigent-conversation-error))
+                  (should-not
+                   (overlay-get
+                    (alist-get
+                     "plan:" omnigent-conversation--status-overlays
+                     nil nil #'equal)
+                    'line-prefix)))
+                 (goto-char (omnigent-integration--plan-heading))
+                 (omnigent-integration-press "C-c @ C-e")
+                 (ert-info
+                  ("Opening the plan lists the steps with their status")
+                  (should (looking-at "▼ Plan: 1/2 done, 1 failed$"))
+                  (save-excursion
+                    (should (search-forward "▶  Investigate" nil t)))
+                  (save-excursion
+                    (should (search-forward "▶  Fix" nil t))
+                    (should
+                     (eq
+                      (get-text-property (1- (point)) 'face)
+                      'omnigent-conversation-error))))
+                 (search-forward " Fix")
+                 (beginning-of-line)
+                 (omnigent-integration-press "C-c @ C-e")
+                 (ert-info
+                  ("Opening the failed step shows why it failed and its goal")
+                  (should (looking-at "▼  Fix$"))
+                  (forward-line 1)
+                  (should (looking-at "The tests time out\\.$"))
+                  (should-not (invisible-p (point)))
+                  (should
+                   (search-forward "Change the handler." nil t)))
+                 (omnigent-integration-send id retry)
+                 (ert-info
+                  ("The plan disappears when every step is done")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and
+                      (omnigent-conversation-ready-p)
+                      (not (omnigent-integration--plan-heading)))))
+                  (should-not
+                   (alist-get
+                    "plan:" omnigent-conversation--status-overlays
+                    nil nil #'equal))))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
+
+(defun omnigent-integration--report-todos (id todos)
+  "Report TODOS as the harness's own to-do list of session ID.
+TODOS is a list of alists with `content', `status' and `activeForm'.
+Post the harness event because the mock model cannot run a harness
+to-do tool, and the harness forwards the list outside the model turn."
+  (omnigent-integration--post-json
+   (concat
+    omnigent-server-url
+    (omnigent-transport--session-path id "/events"))
+   `((type . "external_session_todos")
+     (data (todos . ,(vconcat todos))))))
+
+(ert-deftest omnigent-integration-messaging-todo-list ()
+  "See the agent's own to-do list above the composer and open it.
+See the done count, the items with their status, the active wording of
+the item in progress, and the list disappear when every item is done."
+  (omnigent-integration-with-session
+   (run id "To-do list journey")
+   (omnigent-integration--wait #'omnigent-conversation-ready-p)
+   (omnigent-integration--report-todos
+    id
+    '(((content . "Write tests")
+       (status . "completed")
+       (activeForm . "Writing tests"))
+      ((content . "Fix the bug")
+       (status . "in_progress")
+       (activeForm . "Fixing the bug"))
+      ((content . "Ship")
+       (status . "pending")
+       (activeForm . "Shipping"))))
+   (ert-info
+    ("The block above the composer counts the done items")
+    (omnigent-integration--wait
+     (lambda ()
+       (goto-char (point-min))
+       (search-forward "▶ Tasks: 1/3 done" nil t)))
+    (beginning-of-line)
+    (should (< (point) omnigent-conversation--prompt-start))
+    (search-forward "Tasks:")
+    (should
+     (eq
+      (get-text-property (match-beginning 0) 'face)
+      'omnigent-session-archived))
+    (beginning-of-line))
+   (omnigent-integration-press "C-c @ C-e")
+   (ert-info
+    ("Opening the block lists each item with its status")
+    (should (looking-at "▼ Tasks: 1/3 done$"))
+    (save-excursion
+      (should (search-forward " Write tests" nil t))
+      (should (search-forward " Fixing the bug" nil t))
+      (should (search-forward "[pending] Ship" nil t))))
+   (omnigent-integration--report-todos
+    id
+    '(((content . "Write tests")
+       (status . "completed")
+       (activeForm . "Writing tests"))
+      ((content . "Fix the bug")
+       (status . "completed")
+       (activeForm . "Fixing the bug"))
+      ((content . "Ship")
+       (status . "completed")
+       (activeForm . "Shipping"))))
+   (ert-info
+    ("The block disappears when every item is done")
+    (omnigent-integration--wait
+     (lambda ()
+       (goto-char (point-min))
+       (not (search-forward "Tasks:" nil t)))))))
+
 ;;; omnigent-integration-messaging-test.el ends here
