@@ -72,6 +72,14 @@
   (clrhash omnigent-session--resource-checked)
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
+      ;; Transport reset discards pending callbacks. Keep any draft editable.
+      (when (and (derived-mode-p 'omnigent-automation-edit-mode)
+                 omnigent-automations--saving)
+        (setq
+         omnigent-automations--saving nil
+         buffer-read-only nil)
+        (message
+         "Automation save interrupted. Verify server state before retrying"))
       (when omnigent--workspace-id
         (kill-buffer buffer))))
   (omnigent-session-render))
@@ -5918,6 +5926,7 @@ When MODE is nil, prompt with the modes for the current agent."
                       ('omnigent-session-move-session ?m)
                       ('omnigent-session-move-to-host ?h)
                       ('omnigent-session-archive-at-point ?a)
+                      ('omnigent-automation-from-session ?o)
                       ((or 'omnigent-session-pr-commit-diff
                            'omnigent-workspace-commit-diff)
                        ?D)
@@ -7776,7 +7785,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (setq
      omnigent-automations--list-buffer origin
      omnigent-automations--info info
-     omnigent-automations--draft draft)
+     omnigent-automations--draft (copy-tree draft))
     (omnigent-automations--describe)
     (set-buffer-modified-p nil)))
 
@@ -7904,6 +7913,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (omnigent-automations--check-server)
   (when omnigent-automations--saving
     (user-error "Saving automation"))
+  (unless (derived-mode-p 'omnigent-automation-edit-mode)
+    (user-error "Open an automation draft"))
   (let ((data (omnigent-automations--payload)))
     (setq
      omnigent-automations--saving t
@@ -7917,6 +7928,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (defun omnigent-automation-cancel ()
   "Discard the current automation draft after confirmation."
   (interactive)
+  (unless (derived-mode-p 'omnigent-automation-edit-mode)
+    (user-error "Open an automation draft"))
   (kill-buffer (current-buffer)))
 
 (define-key
@@ -8018,6 +8031,62 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                                 "read-only"
                                 "approve-for-me"
                                 "acceptEdits")))
+
+;;;###autoload
+(defun omnigent-automation-from-session ()
+  "Start a draft that copies the selected conversation when saved."
+  (interactive)
+  (let ((id
+         (cond
+          ((derived-mode-p 'omnigent-conversation-mode)
+           omnigent-conversation-session-id)
+          ((derived-mode-p 'omnigent-session-mode)
+           (omnigent-session--session-id-at-point)))))
+    (unless id
+      (user-error "Choose a session"))
+    (omnigent-transport-request
+     "GET" "/v1/info"
+     (lambda (status info)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   "Read server info" status info)))
+        ((not
+          (and (listp info)
+               (eq t (alist-get 'automations_enabled info))))
+         (message "Automations unavailable on this server"))
+        ((not (eq t (alist-get 'scheduled_task_source_sessions info)))
+         (message "This server cannot copy sessions for automations"))
+        (t
+         (omnigent-transport-get-session
+          id
+          (lambda (code session)
+            (cond
+             ((not
+               (and (omnigent-transport-success-p code)
+                    (listp session)
+                    (alist-get 'agent_id session)))
+              (message "%s"
+                       (omnigent-transport-error-message
+                        "Load source session" code session)))
+             ((or (alist-get 'parent_session_id session)
+                  (member
+                   (alist-get 'viewer_role session)
+                   '("viewer" "editor"))
+                  (eq
+                   t
+                   (alist-get
+                    'omnigent.side_chat (alist-get 'labels session))))
+              (message "Choose a top-level session you own"))
+             (t
+              (omnigent-automation--edit
+               `((source_session_id . ,id)
+                 (session_mode . "new")
+                 (name . ,(or (alist-get 'title session) "Review"))
+                 (agent_id . ,(alist-get 'agent_id session))
+                 (timezone . "UTC"))
+               info)))))))))))
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

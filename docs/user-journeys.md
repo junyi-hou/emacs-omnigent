@@ -72,14 +72,14 @@ Each row names a separate ERT test.
 | Journey | Integration test |
 |---|---|
 | Refresh the four-column list, keep the selected row, and identify a paused name and failed last run by their independent faces and text cues | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
-| Write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | `omnigent-integration-automations-test.el` `omnigent-integration-automations-create` |
-| Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | `omnigent-integration-automations-test.el` `omnigent-integration-automations-discard` |
-| Correct a rejected schedule and save again without losing the prompt or settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-save-retry` |
+| Write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-create` |
+| Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-discard` |
+| Correct a rejected schedule and save again without losing the prompt or settings | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-save-retry` |
 | Edit only the prompt and verify that the original recurrence rule and other settings survive | Planned `omnigent-integration-automations-edit` |
-| Choose a remote host, workspace and model and verify the saved settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-execution` |
-| Configure a managed repository without a connected host | `omnigent-integration-automations-test.el` `omnigent-integration-automations-managed` |
-| Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | Planned `omnigent-integration-automations-from-conversation` |
-| Create an automation from a session row with empty instructions and verify the default replay prompt | Planned `omnigent-integration-automations-from-row` |
+| Choose a remote host, workspace and model and verify the saved settings | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-execution` |
+| Configure a managed repository without a connected host | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-managed` |
+| Create an automation from a conversation, add a later message, and verify two runs start from the saved conversation without that message or each other's replies | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-conversation` |
+| Create an automation from a session row with empty instructions and verify the default replay prompt | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-row` |
 | Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-new-sessions` |
 | Continue an existing session and verify that both prompts arrive there | Planned `omnigent-integration-automations-continue` |
 | Pause, run manually, see the latest result while still paused, then resume | Planned `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |

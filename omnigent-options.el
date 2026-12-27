@@ -112,11 +112,15 @@ Nil leaves the conversation buffer undisplayed."
   :type '(choice (const :tag "Do not display" nil) sexp)
   :group 'omnigent)
 
+(declare-function omnigent-automation-from-session "omnigent" ())
+
 (defcustom omnigent-conversation-mode-map
   (let ((map (make-sparse-keymap)))
     (require 'text-mode)
     (set-keymap-parent map text-mode-map)
     (define-key map (kbd "C-c C-c") #'omnigent-conversation-send)
+    (define-key
+     map (kbd "C-c C-o") #'omnigent-automation-from-session)
     (define-key map (kbd "C-c C-g") #'omnigent-workspace-diff)
     (define-key map (kbd "C-c C-k") #'omnigent-conversation-interrupt)
     (define-key map (kbd "C-c C-r") #'omnigent-conversation-reconnect)
@@ -190,7 +194,8 @@ argument to `omnigent-conversation-send' uses the other mode."
     ("Link PR" . omnigent-session-link-pr)
     ("Move to project" . omnigent-session-move-session)
     ("Move to host" . omnigent-session-move-to-host)
-    ("Archive" . omnigent-session-archive-at-point))
+    ("Archive" . omnigent-session-archive-at-point)
+    ("Create automation" . omnigent-automation-from-session))
   "Action labels and interactive commands for session rows."
   :type '(alist :key-type string :value-type function)
   :group 'omnigent)

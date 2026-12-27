@@ -348,6 +348,11 @@
         (or (alist-get 'model_override draft) "Default")
         (or (alist-get 'reasoning_effort draft) "Default")
         (or (alist-get 'permission_mode draft) "Default"))
+       (when-let* ((source
+                    (alist-get (quote source_session_id) draft)))
+         (format
+          "Copy %s through its last finished reply at save time.\n"
+          source))
        "Runs may wait for approval.\n"
        "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
       'face 'shadow))))
@@ -400,7 +405,11 @@
                   'scheduled_task_one_time
                   omnigent-automations--info))))
       (user-error "One-time schedules unavailable on this server"))
-    (when (string-blank-p prompt)
+    (when (and (string-blank-p prompt)
+               (not
+                (alist-get
+                 (quote source_session_id)
+                 omnigent-automations--draft)))
       (user-error "Enter automation instructions"))
     (cons (cons 'prompt prompt) omnigent-automations--draft)))
 

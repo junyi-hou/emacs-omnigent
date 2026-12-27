@@ -30,7 +30,10 @@
                (lambda ()
                  (equal
                   header-line-format
-                  "Automations unavailable on this server"))))
+                  "Automations unavailable on this server")))
+              (should-error
+               (omnigent-integration-press "c")
+               :type 'user-error))
            (kill-buffer (current-buffer))))))))
 
 (provide 'omnigent-integration-automation-disabled-test)
