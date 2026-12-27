@@ -23,5 +23,18 @@
       'omnigent-automation-failed))
     (should (string-prefix-p "! " (aref cells 3)))))
 
+(ert-deftest omnigent-automations-run-rendering ()
+  "Keep failed runs, duration, cost, and pending approvals distinct."
+  (let ((row
+         (omnigent-automations--run-cells
+          '((status . "failed")
+            (fired_at . 123)
+            (finished_at . 127)
+            (session_cost_usd . 0.25)
+            (conversation_pending_approvals . 1)))))
+    (should (equal "Failed ! 1" (aref row 1)))
+    (should (equal "4s" (string-trim (aref row 2))))
+    (should (equal "$0.25" (string-trim (aref row 3))))))
+
 (provide 'omnigent-automations-test)
 ;;; omnigent-automations-test.el ends here

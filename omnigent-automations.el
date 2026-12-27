@@ -3,6 +3,7 @@
 ;;; Code:
 
 (require 'omnigent-transport)
+(require 'omnigent-sessions)
 (require 'tabulated-list)
 (require 'seq)
 (require 'subr-x)
@@ -23,6 +24,7 @@
 
 (defconst omnigent-automations--path "/v1/scheduled-tasks")
 (defvar-local omnigent-automations--server nil)
+(defvar-local omnigent-automations--histories nil)
 (defvar-local omnigent-automations--info nil)
 (defvar-local omnigent-automations--selection nil)
 (defvar-local omnigent-automations--tasks nil)
@@ -100,8 +102,9 @@
     (unless (equal id omnigent-automations--selection)
       (setq omnigent-automations--selection id)
       (when-let* ((entry (tabulated-list-get-entry))
+                  ((stringp id))
                   (help
-                   (get-text-property 0 'help-echo (aref entry 0))))
+                   (get-text-property 0 'help-echo (aref entry 3))))
         (message "%s" help)))))
 
 (defun omnigent-automations--print ()
@@ -109,7 +112,21 @@
   (setq tabulated-list-entries
         (mapcar
          #'omnigent-automations--entry omnigent-automations--tasks))
-  (tabulated-list-print t))
+  ;; Tabulated List only tracks the IDs in tabulated-list-entries.
+  ;; The printer adds child rows, so restore those separately.
+  (let ((selected (tabulated-list-get-id)))
+    (tabulated-list-print t)
+    (when (consp selected)
+      (let ((pos (point-min)))
+        (while (and pos
+                    (not
+                     (equal
+                      selected
+                      (get-text-property pos 'tabulated-list-id))))
+          (setq pos
+                (next-single-property-change pos 'tabulated-list-id)))
+        (when pos
+          (goto-char pos))))))
 
 (defun omnigent-automations--check-server ()
   "Prevent operations on a different server."
@@ -148,7 +165,9 @@
           ((not
             (and (listp info)
                  (eq t (alist-get 'automations_enabled info))))
+           (clrhash omnigent-automations--histories)
            (setq
+            omnigent-automations--info nil
             omnigent-automations--tasks nil
             header-line-format "Automations unavailable on this server")
            (omnigent-automations--print))
@@ -160,11 +179,22 @@
               (when (= serial omnigent-automations--refresh-id)
                 (if (and (omnigent-transport-success-p code)
                          (listp body)
-                         (vectorp (alist-get 'scheduled_tasks body)))
+                         (omnigent-sessions--rows-p
+                          body 'scheduled_tasks 'id 'state 'name))
                     (progn
                       (setq omnigent-automations--tasks
                             (append
                              (alist-get 'scheduled_tasks body) nil))
+                      (dolist (id
+                               (hash-table-keys
+                                omnigent-automations--histories))
+                        (if (seq-some
+                             (lambda (item)
+                               (equal id (alist-get 'id item)))
+                             omnigent-automations--tasks)
+                            (omnigent-automations--runs id)
+                          (remhash
+                           id omnigent-automations--histories)))
                       (omnigent-automations--print)
                       (if omnigent-automations--tasks
                           (tabulated-list-init-header)
@@ -172,6 +202,7 @@
                   (setq header-line-format
                         (omnigent-transport-error-message
                          "List automations" code body)))))))))))))
+
 (defun omnigent-automations--at-point ()
   "Return the selected automation, refusing actions on child rows."
   (or (seq-find
@@ -179,6 +210,115 @@
          (equal (tabulated-list-get-id) (alist-get 'id task)))
        omnigent-automations--tasks)
       (user-error "Select an automation row")))
+
+(defun omnigent-automations--history (id)
+  "Return expanded history for task ID."
+  (gethash id omnigent-automations--histories))
+
+(defun omnigent-automations--run-cells (run)
+  "Build four inline columns for RUN."
+  (let ((start
+         (or (alist-get 'fired_at run) (alist-get 'scheduled_at run)))
+        (end (alist-get 'finished_at run))
+        (status (alist-get 'status run))
+        (cost (alist-get 'session_cost_usd run))
+        (pending
+         (or (alist-get 'conversation_pending_approvals run) 0)))
+    (vector
+     (concat "    " (omnigent-automations--time start))
+     (concat
+      (propertize (capitalize (or status "unknown"))
+                  'face
+                  (omnigent-automations--face status))
+      (when (> pending 0)
+        (propertize (format " ! %d" pending) 'face 'warning)))
+     (propertize (if (and start end)
+                     (format "%16ds" (- end start))
+                   "-")
+                 'face 'shadow)
+     (if (numberp cost)
+         (format "%18s" (format "$%.2f" cost))
+       (propertize "-" 'face 'shadow)))))
+
+(defun omnigent-automations--printer (id cells)
+  "Print parent ID with CELLS and its children as one sortable group."
+  (let* ((history (omnigent-automations--history id))
+         (row (copy-sequence cells)))
+    (aset
+     row 0
+     (concat
+      (if history
+          "▾ "
+        "▸ ")
+      (aref cells 0)))
+    (tabulated-list-print-entry id row)
+    (when history
+      (dolist (run (plist-get history :runs))
+        (tabulated-list-print-entry
+         (cons id (alist-get 'id run))
+         (omnigent-automations--run-cells run)))
+      (when-let* ((label
+                   (or (plist-get history :message)
+                       (and (plist-get history :cursor)
+                            "Show older runs")
+                       (unless (plist-get history :runs)
+                         "No runs"))))
+        (tabulated-list-print-entry
+         (cons id nil) (vector (concat "    " label) "" "" ""))))))
+
+(defun omnigent-automations--runs (id &optional more)
+  "Fetch history for ID, appending the next page if MORE."
+  (let* ((old (omnigent-automations--history id))
+         (cursor (and more (plist-get old :cursor)))
+         (limit
+          (if more
+              5
+            (max 5 (length (plist-get old :runs)))))
+         (pending
+          (plist-put (copy-sequence old) :message "Loading…")))
+    (puthash id pending omnigent-automations--histories)
+    (omnigent-automations--print)
+    (omnigent-automations--request
+     "GET"
+     (format "%s/%s/runs?limit=%d%s"
+             omnigent-automations--path
+             (url-hexify-string id)
+             (min 1000 limit)
+             (if cursor
+                 (concat "&after=" (url-hexify-string cursor))
+               ""))
+     (lambda (status body)
+       (when (eq pending (omnigent-automations--history id))
+         (puthash
+          id
+          (if (and (omnigent-transport-success-p status)
+                   (listp body)
+                   (omnigent-sessions--rows-p body 'runs 'id 'status))
+              (list
+               :runs
+               (append
+                (and more (plist-get old :runs))
+                (alist-get 'runs body)
+                nil)
+               :cursor (alist-get 'next_cursor body))
+            (plist-put
+             pending
+             :message
+             (omnigent-transport-error-message
+              "Load runs" status body)))
+          omnigent-automations--histories)
+         (omnigent-automations--print))))))
+
+(defun omnigent-automations--run ()
+  "Return the run at point."
+  (let ((key (tabulated-list-get-id)))
+    (or (and (consp key)
+             (seq-find
+              (lambda (run) (equal (cdr key) (alist-get 'id run)))
+              (plist-get
+               (omnigent-automations--history (car key))
+               :runs)))
+        (user-error "Select a run"))))
 
 (provide 'omnigent-automations)
 ;;; omnigent-automations.el ends here

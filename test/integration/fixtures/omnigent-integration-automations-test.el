@@ -83,7 +83,7 @@
              (eq
               'omnigent-automation-inactive
               (get-text-property
-               0 'face
+               2 'face
                (aref (tabulated-list-get-entry) 0)))))))))
 
 (defun omnigent-integration-auto-state (id state)
@@ -158,6 +158,137 @@
         'scheduled_tasks
         (omnigent-integration-auto-request "GET" "")))))
     (setq id nil)))
+
+(defun omnigent-integration-auto-fire (run path count)
+  "Fire the selected automation COUNT times on RUN and return records for PATH."
+  (dotimes (n count)
+    (omnigent-integration-mock-reply
+     run "Automation check" '(((text . "Ready") (stream . t))) [])
+    (omnigent-integration-press "r")
+    (ert-info
+     ((format "Run %d is recorded" (1+ n)))
+     (omnigent-integration--wait
+      (lambda ()
+        (>= (length
+             (alist-get
+              'runs
+              (omnigent-integration-auto-request
+               "GET" (concat path "/runs"))))
+            (1+ n)))
+      90)))
+  (alist-get
+   'runs
+   (omnigent-integration-auto-request "GET" (concat path "/runs"))))
+
+(defun omnigent-integration-auto-expand (id count)
+  "Expand task ID and wait for COUNT children."
+  (omnigent-integration-press "TAB")
+  (ert-info
+   ("Recent runs appear below their parent")
+   (omnigent-integration--wait
+    (lambda ()
+      (= count
+         (length
+          (plist-get (omnigent-automations--history id) :runs)))))))
+
+(ert-deftest omnigent-integration-automations-history ()
+  "Expand five runs, page, sort, refresh, and collapse from a child."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-fire run path 6)
+    (omnigent-integration-auto-expand id 5)
+    (forward-line 6)
+    (omnigent-integration-press "RET")
+    (ert-info
+     ("Older runs append in the same buffer")
+     (omnigent-integration--wait
+      (lambda ()
+        (= 6
+           (length
+            (plist-get (omnigent-automations--history id) :runs))))))
+    (goto-char (point-min))
+    (omnigent-integration-run-command #'tabulated-list-sort 1)
+    (goto-char (point-min))
+    (forward-line 1)
+    (let ((selected (tabulated-list-get-id)))
+      (omnigent-integration-press "g")
+      (ert-info
+       ("Refresh retains the selected run")
+       (omnigent-integration--wait
+        (lambda ()
+          (and (not (stringp header-line-format))
+               (not
+                (plist-get
+                 (omnigent-automations--history id)
+                 :message)))))
+       (should (equal selected (tabulated-list-get-id)))))
+    (omnigent-integration-press "TAB")
+    (ert-info
+     ("Folding returns to the parent")
+     (should (equal id (tabulated-list-get-id)))
+     (should-not (omnigent-automations--history id)))))
+
+(ert-deftest omnigent-integration-automations-new-sessions ()
+  "Visit two separate conversations from inline run history."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-fire run path 2)
+    (ert-info
+     ("Each firing produces a separate conversation")
+     (let* ((ids
+             (omnigent-integration--wait
+              (lambda ()
+                (let ((values
+                       (mapcar
+                        (lambda (row)
+                          (alist-get 'conversation_id row))
+                        (alist-get
+                         'runs
+                         (omnigent-integration-auto-request
+                          "GET" (concat path "/runs"))))))
+                  (and (not (memq nil values)) values)))
+              120))
+            (list-buffer (current-buffer)))
+       (should (= 2 (length (delete-dups (copy-sequence ids)))))
+       (omnigent-integration-auto-expand id 2)
+       (dolist (session ids)
+         (pop-to-buffer list-buffer)
+         (forward-line 1)
+         (omnigent-integration-press "RET")
+         (should
+          (equal session omnigent-conversation-session-id)))))))
+
+(ert-deftest omnigent-integration-automations-launch-failure ()
+  "Inspect the error when a run cannot find an online host."
+  (omnigent-integration-auto-task
+    (omnigent-integration--stop-process
+     (omnigent-integration-run-mock-host-process run))
+    (ert-info
+     ("No host remains")
+     (omnigent-integration--wait
+      (lambda () (not (omnigent-integration--online-host)))))
+    (omnigent-integration-press "r")
+    (ert-info
+     ("A failed launch leaves a diagnostic without a session")
+     (let ((failed
+            (omnigent-integration--wait
+             (lambda ()
+               (let ((row
+                      (seq-find
+                       (lambda (run)
+                         (equal "failed" (alist-get 'status run)))
+                       (alist-get
+                        'runs
+                        (omnigent-integration-auto-request
+                         "GET" (concat path "/runs"))))))
+                 (and (equal "failed" (alist-get 'status row)) row)))
+             120)))
+       (should-not (alist-get 'conversation_id failed))
+       (omnigent-integration-auto-expand id 1)
+       (forward-line 1)
+       (omnigent-integration-press "RET")
+       (with-current-buffer "*Omnigent Run*"
+         (should
+          (string-search
+           (alist-get 'error_code failed) (buffer-string))))))))
 
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here
