@@ -24,6 +24,7 @@
 (declare-function corfu-mode "corfu" (&optional arg))
 (require 'omnigent-transport)
 (require 'omnigent-sessions)
+(require 'omnigent-automations)
 (require 'omnigent-workspace)
 (require 'omnigent-conversation)
 (require 'omnigent-diff)
@@ -7591,6 +7592,36 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive (list (omnigent-workspace--session-at-point)))
   (omnigent--workspace-review-repository
    id (lambda (repository) (omnigent-diff--workspace id repository))))
+
+(define-derived-mode omnigent-automations-mode tabulated-list-mode
+  "Automations"
+  "Browse scheduled prompts on the connected server."
+  (setq
+   tabulated-list-format
+   [("Name" 30 t)
+    ("Trigger" 23 t)
+    ("Next run" 17 t)
+    ("Last run" 18 t)]
+   tabulated-list-padding 1)
+  (tabulated-list-init-header)
+  (hl-line-mode 1)
+  (add-hook 'post-command-hook #'omnigent-automations--announce nil t)
+  (add-hook
+   'tabulated-list-revert-hook #'omnigent-automations--refresh
+   nil t))
+
+;;;###autoload
+(defun omnigent-automations ()
+  "List automations on the current server."
+  (interactive)
+  (pop-to-buffer
+   (get-buffer-create
+    (format "*Omnigent Automations: %s*" omnigent-server-url)))
+  (unless (derived-mode-p 'omnigent-automations-mode)
+    (omnigent-automations-mode)
+    (setq omnigent-automations--server omnigent-server-url))
+  (omnigent-automations--refresh))
+
 
 (provide 'omnigent)
 ;;; omnigent.el ends here
