@@ -36,5 +36,33 @@
     (should (equal "4s" (string-trim (aref row 2))))
     (should (equal "$0.25" (string-trim (aref row 3))))))
 
+(ert-deftest omnigent-automations-schedule-rule ()
+  "Check local time boundaries for daily and weekday schedules."
+  (should
+   (equal
+    (omnigent-automations--rule "Weekdays" "00:05")
+    "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=0;BYMINUTE=5"))
+  (should-error
+   (omnigent-automations--rule "Daily" "24:00")
+   :type 'user-error))
+
+(ert-deftest omnigent-automations-prompt-isolation ()
+  "Keep Markdown separate from the draft summary."
+  (with-temp-buffer
+    (omnigent-automation-edit-mode)
+    (setq omnigent-automations--draft
+          (list
+           '(timezone . "UTC")
+           '(rrule . "FREQ=HOURLY")
+           '(agent_id . "x")))
+    (insert "# Review\n\n- Check headers\n")
+    (should-error (omnigent-automations--payload) :type 'user-error)
+    (omnigent-automations--set 'name "Review")
+    (should
+     (equal
+      "# Review\n\n- Check headers\n"
+      (alist-get 'prompt (omnigent-automations--payload))))
+    (set-buffer-modified-p nil)))
+
 (provide 'omnigent-automations-test)
 ;;; omnigent-automations-test.el ends here

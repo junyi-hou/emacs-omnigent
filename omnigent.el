@@ -7756,5 +7756,169 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
  (kbd "i")
  #'omnigent-automation-run-details)
 
+(define-derived-mode omnigent-automation-edit-mode markdown-mode
+  "Automation"
+  "Write automation instructions and edit draft settings."
+  (setq-local omnigent-automations--server omnigent-server-url)
+  (setq-local omnigent-automations--summary
+              (make-overlay (point-min) (point-max) nil nil t))
+  (add-hook
+   'kill-buffer-query-functions #'omnigent-automations--discard-p
+   nil t))
+
+(defun omnigent-automation--edit (draft info)
+  "Open a Markdown editor for DRAFT with server INFO."
+  (let ((origin
+         (when (derived-mode-p 'omnigent-automations-mode)
+           (current-buffer))))
+    (pop-to-buffer (generate-new-buffer "*Omnigent Automation*"))
+    (omnigent-automation-edit-mode)
+    (setq
+     omnigent-automations--list-buffer origin
+     omnigent-automations--info info
+     omnigent-automations--draft draft)
+    (omnigent-automations--describe)
+    (set-buffer-modified-p nil)))
+
+(defun omnigent-automation-create ()
+  "Compose a new scheduled prompt."
+  (interactive)
+  (omnigent-automations--check-server)
+  (unless (eq
+           t
+           (alist-get
+            'automations_enabled omnigent-automations--info))
+    (user-error "Automations unavailable on this server"))
+  (omnigent-automation--edit
+   (list (cons 'timezone "UTC")) omnigent-automations--info))
+
+(defun omnigent-automation--resume-menu ()
+  "Return to the draft settings after editing a field."
+  (when (eq (current-buffer) (window-buffer (selected-window)))
+    (omnigent-automation-settings)))
+
+(defun omnigent-automation-name ()
+  "Set the name of this automation."
+  (interactive)
+  (condition-case nil
+      (omnigent-automations--set
+       'name
+       (read-string "Automation name: "
+                    (alist-get 'name omnigent-automations--draft)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-schedule ()
+  "Choose a recurrence or enter an RRULE."
+  (interactive)
+  (condition-case nil
+      (let ((frequency
+             (completing-read "Repeat: "
+                              '("Daily" "Weekdays" "Hourly" "RRULE")
+                              nil t)))
+        (omnigent-automations--set
+         'rrule
+         (pcase frequency
+           ("RRULE"
+            (read-string "RRULE: "
+                         (alist-get
+                          'rrule omnigent-automations--draft)))
+           ("Hourly" "FREQ=HOURLY")
+           (_
+            (omnigent-automations--rule
+             frequency (read-string "Time (HH:MM): " "09:00"))))))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-zone ()
+  "Set the schedule's IANA time zone."
+  (interactive)
+  (condition-case nil
+      (omnigent-automations--set
+       'timezone
+       (read-string
+        "Time zone: "
+        (alist-get 'timezone omnigent-automations--draft)))
+    (quit
+     nil))
+  (omnigent-automation--resume-menu))
+
+(defun omnigent-automation-agent ()
+  "Choose an agent for scheduled runs."
+  (interactive)
+  (let ((buffer (current-buffer)))
+    (omnigent-sessions--read-agent
+     omnigent-transport--generation
+     (lambda (agent)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (when agent
+             (setq omnigent-automations--agent-name
+                   (alist-get 'name agent))
+             (omnigent-automations--set
+              'agent_id (alist-get 'id agent)))
+           (omnigent-automation--resume-menu))))
+     nil nil t)))
+
+(defun omnigent-automation-done ()
+  "Return to the prompt without saving."
+  (interactive))
+
+(transient-define-prefix
+ omnigent-automation-settings
+ ()
+ "Edit the local automation draft."
+ ["Schedule"
+  ("n" "Name" omnigent-automation-name)
+  ("s" "Schedule" omnigent-automation-schedule)
+  ("z" "Time zone" omnigent-automation-zone)
+  ("a" "Agent" omnigent-automation-agent)]
+ ["Finish" ("RET" "Back to prompt" omnigent-automation-done)]
+ (interactive)
+ (unless (derived-mode-p 'omnigent-automation-edit-mode)
+   (user-error "Open an automation draft"))
+ (omnigent-automations--check-server)
+ (when omnigent-automations--saving
+   (user-error "Saving automation"))
+ (transient-setup 'omnigent-automation-settings))
+
+(defun omnigent-automation-save ()
+  "Submit the current draft and close the editor on success."
+  (interactive)
+  (omnigent-automations--check-server)
+  (when omnigent-automations--saving
+    (user-error "Saving automation"))
+  (let ((data (omnigent-automations--payload)))
+    (setq
+     omnigent-automations--saving t
+     buffer-read-only t)
+    (omnigent-automations--request
+     "POST"
+     omnigent-automations--path
+     #'omnigent-automations--saved
+     data)))
+
+(defun omnigent-automation-cancel ()
+  "Discard the current automation draft after confirmation."
+  (interactive)
+  (kill-buffer (current-buffer)))
+
+(define-key
+ omnigent-automations-mode-map (kbd "c") #'omnigent-automation-create)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-o")
+ #'omnigent-automation-settings)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-c")
+ #'omnigent-automation-save)
+(define-key
+ omnigent-automation-edit-mode-map
+ (kbd "C-c C-k")
+ #'omnigent-automation-cancel)
+
 (provide 'omnigent)
 ;;; omnigent.el ends here

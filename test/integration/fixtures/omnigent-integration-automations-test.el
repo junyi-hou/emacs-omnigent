@@ -290,5 +290,115 @@
           (string-search
            (alist-get 'error_code failed) (buffer-string))))))))
 
+(defun omnigent-integration-auto-draft (rule)
+  "Compose a multiline prompt and configure RULE through the menu."
+  (omnigent-integration-press "c")
+  (insert "# Instructions\n\n- Review changes")
+  (omnigent-integration-answering
+   `((omnigent-automation-settings "n" "s" "a" "RET")
+     ("Automation name" . "Review draft")
+     ("Repeat" . "RRULE")
+     ("RRULE" . ,rule)
+     ("Agent" . "codex-native-ui"))
+   (omnigent-integration-press "C-c C-o")
+   (ert-info
+    ("Choosing an agent leaves the instructions intact")
+    (omnigent-integration--wait
+     (lambda () (alist-get 'agent_id omnigent-automations--draft)))
+    (should
+     (equal "# Instructions\n\n- Review changes" (buffer-string)))
+    (should
+     (string-search
+      "Review draft"
+      (overlay-get omnigent-automations--summary 'before-string))))))
+
+(defun omnigent-integration-auto-save (name)
+  "Save the new draft and return the server record with NAME."
+  (let ((editor (current-buffer)))
+    (omnigent-integration-press "C-c C-c")
+    (ert-info
+     ("The saved editor closes and the task exists on the server")
+     (omnigent-integration--wait
+      (lambda () (not (buffer-live-p editor))))
+     (should
+      (seq-find
+       (lambda (row) (equal name (alist-get 'name row)))
+       (alist-get
+        'scheduled_tasks
+        (omnigent-integration-auto-request "GET" "")))))))
+
+(ert-deftest omnigent-integration-automations-create ()
+  "Compose a prompt, configure its recurrence, then save once."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft
+     "FREQ=DAILY;BYHOUR=13;BYMINUTE=15")
+    (ert-info
+     ("Returning from the settings menu has not submitted the draft")
+     (should-not
+      (seq-some
+       (lambda (row) (equal (alist-get 'name row) "Review draft"))
+       (alist-get
+        'scheduled_tasks
+        (omnigent-integration-auto-request "GET" "")))))
+    (let ((saved (omnigent-integration-auto-save "Review draft")))
+      (unwind-protect
+          (ert-info
+           ("The prompt and timezone match the editor")
+           (should
+            (equal
+             "# Instructions\n\n- Review changes"
+             (alist-get 'prompt saved)))
+           (should (equal "UTC" (alist-get 'timezone saved))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id saved)))))))
+
+(ert-deftest omnigent-integration-automations-discard ()
+  "Cancel a picker, leave the draft, then decline and confirm discard."
+  (omnigent-integration-auto-task
+    (omnigent-integration-press "c")
+    (let ((draft (current-buffer)))
+      (insert "Keep me")
+      (omnigent-integration-answering
+       '((omnigent-automation-settings "n" "RET")
+         ("Automation name" . (lambda (&rest _) (signal 'quit nil))))
+       (omnigent-integration-press "C-c C-o"))
+      (switch-to-buffer (other-buffer))
+      (switch-to-buffer draft)
+      (omnigent-integration-answering
+       '(("Discard automation" . nil))
+       (omnigent-integration-press "C-c C-k"))
+      (ert-info
+       ("Declining preserves the text")
+       (should (equal "Keep me" (buffer-string))))
+      (omnigent-integration-answering
+       '(("Discard automation" . t))
+       (omnigent-integration-press "C-c C-k"))
+      (ert-info
+       ("Confirmed discard closes the editor")
+       (should-not (buffer-live-p draft))))))
+
+(ert-deftest omnigent-integration-automations-save-retry ()
+  "Correct a server-rejected schedule and retry the same draft."
+  (omnigent-integration-auto-task
+    (omnigent-integration-auto-draft "FREQ=INVALID")
+    (omnigent-integration-press "C-c C-c")
+    (ert-info
+     ("A rejected draft remains writable and modified")
+     (omnigent-integration--wait (lambda () (not buffer-read-only)))
+     (should (buffer-modified-p)))
+    (omnigent-integration-answering
+     '((omnigent-automation-settings "s" "RET") ("Repeat" . "Hourly"))
+     (omnigent-integration-press "C-c C-o"))
+    (let ((saved (omnigent-integration-auto-save "Review draft")))
+      (unwind-protect
+          (ert-info
+           ("Retry preserves instructions")
+           (should
+            (equal
+             "# Instructions\n\n- Review changes"
+             (alist-get 'prompt saved))))
+        (omnigent-integration-auto-request
+         "DELETE" (concat "/" (alist-get 'id saved)))))))
+
 (provide 'omnigent-integration-automations-test)
 ;;; omnigent-integration-automations-test.el ends here
