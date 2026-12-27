@@ -290,7 +290,8 @@
                               (memq
                                (omnigent-integration--session-row-face
                                 id)
-                               '(omnigent-session-idle success))))))
+                               '(omnigent-session-idle
+                                 omnigent-session-unread))))))
                       (ert-test-failed
                        (let* ((current-stream
                                omnigent-conversation--stream)

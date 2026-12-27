@@ -8,7 +8,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-pull-request-linking ()
-  "Show, open, and unlink PRs and check separate links, PR diffs and commit diffs."
+  "Show, open, and unlink PRs and check links, draft checks and diffs."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -171,6 +171,17 @@
                               (looking-at-p
                                " *PR #42 \\[draft · checks passed\\]")
                             row)))))))
+                 (save-excursion
+                   (search-forward "draft" (line-end-position))
+                   (should
+                    (eq
+                     (get-text-property (1- (point)) 'face)
+                     'omnigent-status-inactive))
+                   (search-forward "passed" (line-end-position))
+                   (should
+                    (eq
+                     (get-text-property (1- (point)) 'face)
+                     'omnigent-status-succeeded)))
                  (omnigent-session-pull-request-diff))
                (let ((diff
                       (ert-info

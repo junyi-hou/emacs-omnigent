@@ -1632,11 +1632,12 @@ Report hook errors as client warnings, not request failures."
 (defface omnigent-conversation-reasoning '((t :inherit shadow))
   "Face for reasoning blocks."
   :group 'omnigent)
-(defface omnigent-conversation-error '((t :inherit error))
+(defface omnigent-conversation-error
+  '((t :inherit omnigent-status-failed))
   "Face for errors and interruption markers."
   :group 'omnigent)
 (defface omnigent-conversation-elicitation
-  '((t :inherit font-lock-warning-face :weight bold))
+  '((t :inherit omnigent-status-attention :weight bold))
   "Face for temporary request headings."
   :group 'omnigent)
 
@@ -1892,9 +1893,11 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
      id
      (concat
       (pcase status
-        ("running" "\uf252 ")
-        ("failed" "\uf2d3 ")
-        (_ "\uf14a "))
+        ("running"
+         (propertize "\uf252 " 'face 'omnigent-status-running))
+        ("failed"
+         (propertize "\uf2d3 " 'face 'omnigent-status-failed))
+        (_ (propertize "\uf14a " 'face 'omnigent-status-succeeded)))
       (truncate-string-to-width
        (replace-regexp-in-string
         "\n" " "
@@ -2569,10 +2572,13 @@ GROUPED displays reasoning text directly in its parent fold."
        (omnigent-conversation--tool-dispatch id item outputs))
       ("compaction"
        (insert
-        (propertize (if (equal (alist-get 'status item) "in_progress")
-                        "\uf252 Compacting conversation"
-                      "\uf14a Conversation compacted")
-                    'face 'omnigent-session-archived)
+        (if (equal (alist-get 'status item) "in_progress")
+            (propertize "\uf252 Compacting conversation"
+                        'face
+                        'omnigent-status-running)
+          (propertize "\uf14a Conversation compacted"
+                      'face
+                      'omnigent-status-succeeded))
         "\n\n"))
       ("error"
        (insert
@@ -4263,9 +4269,15 @@ the text area.  Keep the rows, joined by newlines, in
              "")
            text)
           'face
-          (if (equal stage "failed")
-              'omnigent-conversation-error
-            'shadow)))))))
+          (cond
+           (omnigent-conversation--reconnecting-send
+            'omnigent-status-running)
+           ((equal stage "failed")
+            'omnigent-conversation-error)
+           ((equal stage "action_required")
+            'omnigent-status-attention)
+           (t
+            'omnigent-status-running))))))))
 
 (defvar-local omnigent-conversation--background-count 0
   "Number of background processes that the server reports as running.")
@@ -4369,9 +4381,14 @@ its command.  The spinner takes the place of the count line's prefix."
            (format "background:%s" (or (alist-get 'id task) index))
            (concat
             (pcase status
-              ((or "running" 'nil) "\uf252 ")
-              ((or "failed" "error" "killed") "\uf2d3 ")
-              ((or "completed" "done" "exited") "\uf14a ")
+              ((or "running" 'nil)
+               (propertize "\uf252 " 'face 'omnigent-status-running))
+              ((or "failed" "error" "killed")
+               (propertize "\uf2d3 " 'face 'omnigent-status-failed))
+              ((or "completed" "done" "exited")
+               (propertize "\uf14a "
+                           'face
+                           'omnigent-status-succeeded))
               (_ (format "[%s] " status)))
             (truncate-string-to-width
              (replace-regexp-in-string "\n" " " label)
@@ -4410,8 +4427,8 @@ the block lines up with tool groups."
     (overlay-put
      omnigent-conversation--background-overlay 'line-prefix
      (and (omnigent-conversation--background-running-p)
-          (concat (propertize frame 'face 'omnigent-session-archived)
-                  " ")))))
+          (concat
+           (propertize frame 'face 'omnigent-status-running) " ")))))
 
 (defun omnigent-conversation--busy-p ()
   "Return non-nil while the conversation has a response or is running."
@@ -4441,7 +4458,7 @@ the block lines up with tool groups."
           (overlay-put
            omnigent-conversation--busy-overlay 'before-string
            (if responding
-               frame
+               (propertize frame 'face 'omnigent-status-running)
              " ")))
         (omnigent-conversation--sandbox-render frame)))))
 

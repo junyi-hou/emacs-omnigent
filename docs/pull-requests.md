@@ -11,7 +11,7 @@ comments.
 Show each linked PR under the session that owns it, at the same indentation
 as child sessions. Use the format `PR #42 [open]` and omit the brackets
 when the status is unavailable. Show open drafts as `PR #42 [draft]` with
-the `shadow` face. Show merged and closed PRs with the
+the `omnigent-status-inactive` face. Show merged and closed PRs with the
 `omnigent-pr-resolved` face, which uses `shadow` and strike-through. Press
 `RET` or click the row to open the PR in the browser. Press `x` on the PR
 row to display its full patch or to select a commit by short SHA and
@@ -35,9 +35,10 @@ On each refresh, fetch check results for open GitHub PRs from
 if any check failed, `checks running` if any check is pending, or
 `checks passed` if at least one check passed and the rest passed or were
 skipped. Show the PR state alone if the check results are unavailable
-or have none of these outcomes. Keep the `shadow` face for drafts. Use
-`error`, `warning`, and `success` for the respective check outcomes on
-other open PRs.
+or have none of these outcomes. Use `link` for open, non-draft PRs.
+Apply the [shared status faces](session-tree.md#shared-status-faces)
+for failure, running and success to the check text only, including on
+drafts. An open PR without checks implies no check result.
 
 ## Patches
 
