@@ -24,6 +24,7 @@
 (declare-function corfu-mode "corfu" (&optional arg))
 (require 'omnigent-transport)
 (require 'omnigent-sessions)
+(require 'omnigent-automations)
 (require 'omnigent-workspace)
 (require 'omnigent-conversation)
 (require 'omnigent-diff)
@@ -7591,6 +7592,169 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive (list (omnigent-workspace--session-at-point)))
   (omnigent--workspace-review-repository
    id (lambda (repository) (omnigent-diff--workspace id repository))))
+
+(define-derived-mode omnigent-automations-mode tabulated-list-mode
+  "Automations"
+  "Browse scheduled prompts on the connected server."
+  (setq
+   omnigent-automations--histories (make-hash-table :test (quote equal))
+   tabulated-list-printer (function omnigent-automations--printer)
+   tabulated-list-format
+   [("Name" 30 t)
+    ("Trigger" 23 t)
+    ("Next run" 17 t)
+    ("Last run" 18 t)]
+   tabulated-list-padding 1)
+  (tabulated-list-init-header)
+  (hl-line-mode 1)
+  (add-hook 'post-command-hook #'omnigent-automations--announce nil t)
+  ;; The standard revert redraws before the asynchronous reply arrives.
+  (setq-local revert-buffer-function
+              (lambda (&rest _) (omnigent-automations--refresh))))
+
+;;;###autoload
+(defun omnigent-automations ()
+  "List automations on the current server."
+  (interactive)
+  (pop-to-buffer
+   (get-buffer-create
+    (format "*Omnigent Automations: %s*" omnigent-server-url)))
+  (unless (derived-mode-p 'omnigent-automations-mode)
+    (omnigent-automations-mode)
+    (setq omnigent-automations--server omnigent-server-url))
+  (omnigent-automations--refresh))
+
+
+(defun omnigent-automation--change
+    (action method &optional data suffix)
+  "Perform ACTION on the selected automation with METHOD, DATA and SUFFIX."
+  (let* ((task (omnigent-automations--at-point))
+         (path
+          (concat
+           omnigent-automations--path
+           "/"
+           (url-hexify-string (alist-get 'id task))
+           suffix)))
+    (omnigent-automations--request
+     method path
+     (lambda (status body)
+       (if (omnigent-transport-success-p status)
+           (progn
+             (omnigent-automations--refresh)
+             (when (= status 202)
+               (message "Run accepted. Press g to refresh")))
+         (message "%s"
+                  (omnigent-transport-error-message
+                   action status body))))
+     data)))
+
+(defun omnigent-automation-run ()
+  "Request one run of the saved automation at point."
+  (interactive)
+  (omnigent-automation--change "Run automation" "POST" nil "/run"))
+
+(defun omnigent-automation-toggle ()
+  "Pause or resume the automation at point."
+  (interactive)
+  (let ((state
+         (pcase (alist-get 'state (omnigent-automations--at-point))
+           ("paused" "active")
+           ("active" "paused")
+           (_
+            (user-error
+             "Only active or paused automations can be toggled")))))
+    (omnigent-automation--change "Change automation state" "PATCH"
+                                 `((state . ,state)))))
+
+(defun omnigent-automation-delete ()
+  "Confirm deletion of the automation at point."
+  (interactive)
+  (let ((task (omnigent-automations--at-point)))
+    (when (yes-or-no-p
+           (format "Delete automation %s? " (alist-get 'name task)))
+      (omnigent-automation--change "Delete automation" "DELETE"))))
+
+(define-key
+ omnigent-automations-mode-map (kbd "k") #'omnigent-automation-delete)
+(define-key
+ omnigent-automations-mode-map (kbd "r") #'omnigent-automation-run)
+(define-key
+ omnigent-automations-mode-map (kbd "t") #'omnigent-automation-toggle)
+
+
+(defun omnigent-automation-fold ()
+  "Expand a task or collapse its history and return to the parent."
+  (interactive)
+  (let* ((key (tabulated-list-get-id))
+         (id
+          (if (consp key)
+              (car key)
+            key)))
+    (unless id
+      (user-error "No automation here"))
+    (if (omnigent-automations--history id)
+        (progn
+          (while (and (not (bobp))
+                      (not (equal id (tabulated-list-get-id))))
+            (forward-line -1))
+          (remhash id omnigent-automations--histories)
+          (omnigent-automations--print))
+      (omnigent-automations--runs id))))
+
+(defun omnigent-automation-run-details ()
+  "Show diagnostics for the selected run, even before a session starts."
+  (interactive)
+  (let* ((run (omnigent-automations--run))
+         (parent (car (tabulated-list-get-id)))
+         (task
+          (seq-find
+           (lambda (item)
+             (equal parent (alist-get 'id item)))
+           omnigent-automations--tasks)))
+    (with-help-window "*Omnigent Run*"
+      (princ
+       (format "%s\n\nStatus: %s\n"
+               (alist-get 'name task)
+               (alist-get 'status run)))
+      (when (equal "continue" (alist-get 'session_mode task))
+        (princ
+         "Success means prompt delivery. The agent may still be working.\n"))
+      (dolist (field '(scheduled_at fired_at finished_at))
+        (princ
+         (format "%s: %s\n"
+                 field
+                 (omnigent-automations--time (alist-get field run)))))
+      (dolist (field '(error_code error_detail))
+        (when-let* ((value (alist-get field run)))
+          (princ (format "\n%s\n" value)))))))
+
+(defun omnigent-automation-open ()
+  "Expand a task, fetch older runs, or visit the selected run."
+  (interactive)
+  (omnigent-automations--check-server)
+  (let ((key (tabulated-list-get-id)))
+    (cond
+     ((not (consp key))
+      (omnigent-automation-fold))
+     ((null (cdr key))
+      (let ((history (omnigent-automations--history (car key))))
+        (when (and (plist-get history :cursor)
+                   (not (plist-get history :message)))
+          (omnigent-automations--runs (car key) t))))
+     ((alist-get 'conversation_id (omnigent-automations--run))
+      (omnigent--open
+       (alist-get 'conversation_id (omnigent-automations--run))))
+     (t
+      (omnigent-automation-run-details)))))
+
+(define-key
+ omnigent-automations-mode-map (kbd "RET") #'omnigent-automation-open)
+(define-key
+ omnigent-automations-mode-map (kbd "TAB") #'omnigent-automation-fold)
+(define-key
+ omnigent-automations-mode-map
+ (kbd "i")
+ #'omnigent-automation-run-details)
 
 (provide 'omnigent)
 ;;; omnigent.el ends here
