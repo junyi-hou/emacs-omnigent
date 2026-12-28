@@ -107,7 +107,7 @@
              (member
               (overlay-get
                omnigent-conversation--busy-overlay 'before-string)
-              '("|" "/" "-" "\\"))))))
+              omnigent-indicator-running)))))
     (goto-char (point-max))
     (ert-info
      ("Jump back two prompts to the user message")
@@ -166,7 +166,7 @@
         (and (omnigent-integration--message-position first-reply)
              (eq
               (omnigent-integration--session-row-face id)
-              'omnigent-session-idle)
+              'omnigent-default)
              (not (omnigent-integration--session-row-spinner id))
              (equal
               (overlay-get
@@ -249,7 +249,7 @@
         (and (omnigent-integration--message-position final-reply)
              (eq
               (omnigent-integration--session-row-face id)
-              'omnigent-session-idle)
+              'omnigent-default)
              (not (omnigent-integration--session-row-spinner id))))))
     (ert-info
      ("The completed transcript removes the steering marker")
@@ -790,7 +790,7 @@ Upload the bundle with the session so other tests retain their default agents."
          (should (invisible-p (match-beginning 0))))))))
 
 (ert-deftest omnigent-integration-messaging-agent-delegation ()
-  "Follow delegated work in the session list and inspect both send results.
+  "Follow the spinner after the session title and inspect both send results.
 Expand and collapse the failed send, then open the worker conversation.
 Read the parent's answer, run a skill, and reopen the conversation.
 Check that internal notifications and skill context stay hidden."
@@ -884,7 +884,7 @@ Check that internal notifications and skill context stay hidden."
                              (overlay-get
                               omnigent-conversation--busy-overlay
                               'before-string)
-                             '("|" "/" "-" "\\")))))))
+                             omnigent-indicator-running))))))
                      (omnigent-integration--release-delegation-gate
                       mock "dispatch")
                      (ert-info
@@ -911,7 +911,8 @@ Check that internal notifications and skill context stay hidden."
                         (omnigent-integration--session-row parent))
                        (ert-info
                         ("The collapsed delegation row hides the worker")
-                        (should (looking-at "  ▸ | Delegation"))
+                        (should
+                         (looking-at "  ▸ Delegation journey ⠋ "))
                         (should-not
                          (omnigent-integration--session-row child)))
                        (omnigent-integration-press "TAB")
@@ -930,7 +931,7 @@ Check that internal notifications and skill context stay hidden."
                         (should
                          (save-excursion
                            (forward-line 1)
-                           (looking-at "      | worker:"))))
+                           (looking-at "      worker:"))))
                        (omnigent-integration-press "TAB")
                        (ert-info
                         ("Navigation returns point to the parent")
@@ -971,9 +972,9 @@ Check that internal notifications and skill context stay hidden."
                         (omnigent-integration--wait
                          (lambda ()
                            (goto-char (point-min))
-                           (and (search-forward
-                                 "▶ \uf14a sys_session_send"
-                                 nil t)
+                           (and (search-forward "▶ ✓ sys_session_send"
+                                                nil
+                                                t)
                                 (not
                                  (invisible-p
                                   (match-beginning 0)))))))
@@ -986,8 +987,7 @@ Check that internal notifications and skill context stay hidden."
                         (beginning-of-line)
                         (should-not (invisible-p (point)))
                         (should
-                         (looking-at
-                          "▶ \uf2d3 Message @conv_missing$"))
+                         (looking-at "▶ x Message @conv_missing$"))
                         (save-excursion
                           (should
                            (search-forward "session_not_found" nil t))
@@ -998,9 +998,9 @@ Check that internal notifications and skill context stay hidden."
                         (omnigent-integration--wait
                          (lambda ()
                            (goto-char (point-min))
-                           (search-forward
-                            "▼ \uf2d3 Message @conv_missing"
-                            nil t)))
+                           (search-forward "▼ x Message @conv_missing"
+                                           nil
+                                           t)))
                         (save-excursion
                           (should
                            (search-forward "session_not_found" nil t))
@@ -1013,9 +1013,9 @@ Check that internal notifications and skill context stay hidden."
                         (omnigent-integration--wait
                          (lambda ()
                            (goto-char (point-min))
-                           (search-forward
-                            "▶ \uf2d3 Message @conv_missing"
-                            nil t)))
+                           (search-forward "▶ x Message @conv_missing"
+                                           nil
+                                           t)))
                         (should
                          (search-forward "session_not_found" nil t))
                         (should (invisible-p (match-beginning 0))))
@@ -1029,7 +1029,7 @@ Check that internal notifications and skill context stay hidden."
                               (overlay-get
                                omnigent-conversation--busy-overlay
                                'before-string))
-                             (frames '("|" "/" "-" "\\")))
+                             (frames omnigent-indicator-running))
                           (should (member frame frames))
                           (omnigent-integration--wait
                            (lambda ()
@@ -1079,7 +1079,7 @@ Check that internal notifications and skill context stay hidden."
                               (eq
                                (omnigent-integration--session-row-face
                                 child)
-                               'omnigent-session-idle)
+                               'omnigent-default)
                               (not
                                (omnigent-integration--session-row-spinner
                                 child))))))
@@ -1113,7 +1113,7 @@ Check that internal notifications and skill context stay hidden."
                             (eq
                              (omnigent-integration--session-row-face
                               parent)
-                             'omnigent-session-idle)
+                             'omnigent-default)
                             (not
                              (omnigent-integration--session-row-spinner
                               parent))
@@ -2310,10 +2310,10 @@ Journeys, in order:
                  (point-min) omnigent-conversation--request-start)))
            (when-let* ((start
                         (string-search
-                         "\uf14a Conversation compacted\n" text)))
+                         "✓ Conversation compacted\n" text)))
              (and (eq
                    (get-text-property (+ (point-min) start) 'face)
-                   'omnigent-status-succeeded)
+                   'omnigent-shadow)
                   (not (string-search "Compacting conversation" text))
                   (not
                    (string-search
@@ -2622,7 +2622,7 @@ Reopen the chat from the session list and ask through the Lisp API."
          (and (omnigent-integration--message-position first-reply)
               (eq
                (omnigent-integration--session-row-face id)
-               'omnigent-session-idle)
+               'omnigent-default)
               (not (omnigent-integration--session-row-spinner id))))))
      (goto-char (point-max))
      (insert long-prompt)
@@ -2636,7 +2636,7 @@ Reopen the chat from the session list and ask through the Lisp API."
               (member
                (overlay-get
                 omnigent-conversation--busy-overlay 'before-string)
-               '("|" "/" "-" "\\")))))
+               omnigent-indicator-running))))
       (should-not
        (omnigent-integration--message-position end-marker)))
      (ert-info
@@ -2647,7 +2647,7 @@ Reopen the chat from the session list and ask through the Lisp API."
          (and (not buffer-read-only)
               (eq
                (omnigent-integration--session-row-face id)
-               'omnigent-session-idle)
+               'omnigent-default)
               (not (omnigent-integration--session-row-spinner id))
               (equal
                (overlay-get
@@ -3034,9 +3034,7 @@ command, and see the block disappear when the processes finish."
        (search-forward "▶ 2 background processes" nil t)))
     (beginning-of-line)
     (should (< (point) omnigent-conversation--prompt-start))
-    (should
-     (eq
-      (get-text-property (point) 'face) 'omnigent-session-archived))
+    (should (eq (get-text-property (point) 'face) 'omnigent-shadow))
     (let ((prefix
            (overlay-get
             (alist-get
@@ -3044,8 +3042,7 @@ command, and see the block disappear when the processes finish."
              nil nil #'equal)
             'line-prefix)))
       (should
-       (eq
-        (get-text-property 0 'face prefix) 'omnigent-status-running)))
+       (eq (get-text-property 0 'face prefix) 'omnigent-shadow)))
     (should-not
      (string-search "background" omnigent-conversation-header-text))
     (ert-info
@@ -3059,14 +3056,14 @@ command, and see the block disappear when the processes finish."
     ("Opening the block lists each process with its status")
     (should (looking-at "▼ 2 background processes$"))
     (save-excursion
-      (should (search-forward "\uf252 Wait for CI" nil t))
+      (should (search-forward "⠋ Wait for CI" nil t))
       (beginning-of-line)
-      (should (looking-at "▶ \uf252 Wait for CI$"))
+      (should (looking-at "▶ ⠋ Wait for CI$"))
       (should-not (invisible-p (point))))
     (save-excursion
-      (should (search-forward "\uf252 make test" nil t))
+      (should (search-forward "⠋ make test" nil t))
       (beginning-of-line)
-      (should (looking-at "▶ \uf252 make test$"))
+      (should (looking-at "▶ ⠋ make test$"))
       (should-not (invisible-p (point))))
     (save-excursion
       (should (search-forward "sleep 120" nil t))
@@ -3076,7 +3073,7 @@ command, and see the block disappear when the processes finish."
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening a process shows its command")
-    (should (looking-at "▼ \uf252 Wait for CI$"))
+    (should (looking-at "▼ ⠋ Wait for CI$"))
     (forward-line 1)
     (should (looking-at "sleep 120$"))
     (should-not (invisible-p (point))))
@@ -3234,7 +3231,7 @@ every step is done."
                        (and (= (overlay-start overlay) heading)
                             (eq
                              (get-text-property 0 'face prefix)
-                             'omnigent-status-running)))))
+                             'omnigent-shadow)))))
                   (goto-char (omnigent-integration--plan-heading))
                   (should (looking-at "▶ Plan: 0/2 done$"))
                   (should
@@ -3257,7 +3254,7 @@ every step is done."
                    (eq
                     (get-text-property
                      (match-beginning 0) 'face)
-                    'omnigent-conversation-error))
+                    'omnigent-status-failed))
                   (should-not
                    (overlay-get
                     (alist-get
@@ -3270,19 +3267,19 @@ every step is done."
                   ("Opening the plan lists the steps with their status")
                   (should (looking-at "▼ Plan: 1/2 done, 1 failed$"))
                   (save-excursion
-                    (should (search-forward "▶  Investigate" nil t)))
+                    (should (search-forward "▶ ✓ Investigate" nil t)))
                   (save-excursion
-                    (should (search-forward "▶  Fix" nil t))
+                    (should (search-forward "▶ x Fix" nil t))
                     (should
                      (eq
                       (get-text-property (1- (point)) 'face)
-                      'omnigent-conversation-error))))
-                 (search-forward " Fix")
+                      'omnigent-status-failed))))
+                 (search-forward "x Fix")
                  (beginning-of-line)
                  (omnigent-integration-press "C-c @ C-e")
                  (ert-info
                   ("Opening the failed step shows why it failed and its goal")
-                  (should (looking-at "▼  Fix$"))
+                  (should (looking-at "▼ x Fix$"))
                   (forward-line 1)
                   (should (looking-at "The tests time out\\.$"))
                   (should-not (invisible-p (point)))
@@ -3322,7 +3319,7 @@ to-do tool, and the harness forwards the list outside the model turn."
 
 (ert-deftest omnigent-integration-messaging-todo-list ()
   "See the agent's own to-do list above the composer and open it.
-See the done count, the items with their status, the active wording of
+See the done count, the check, animated dots and pending circle, the wording of
 the item in progress, and the list disappear when every item is done."
   (omnigent-integration-with-session
    (run id "To-do list journey")
@@ -3349,17 +3346,24 @@ the item in progress, and the list disappear when every item is done."
     (search-forward "Tasks:")
     (should
      (eq
-      (get-text-property (match-beginning 0) 'face)
-      'omnigent-session-archived))
+      (get-text-property (match-beginning 0) 'face) 'omnigent-shadow))
     (beginning-of-line))
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening the block lists each item with its status")
     (should (looking-at "▼ Tasks: 1/3 done$"))
     (save-excursion
-      (should (search-forward " Write tests" nil t))
-      (should (search-forward " Fixing the bug" nil t))
-      (should (search-forward "[pending] Ship" nil t))))
+      (should (search-forward "✓ Write tests" nil t))
+      (should (search-forward "⠋ Fixing the bug" nil t))
+      (let* ((start (match-beginning 0))
+             (frame (get-char-property start 'display)))
+        (should (member frame omnigent-indicator-running))
+        (should
+         (eq (get-text-property start 'face) 'omnigent-default))
+        (omnigent-integration--wait
+         (lambda ()
+           (not (equal frame (get-char-property start 'display))))))
+      (should (search-forward "○ Ship" nil t))))
    (omnigent-integration--report-todos
     id
     '(((content . "Write tests")

@@ -20,10 +20,10 @@
 (defun omnigent-automations--face (status)
   "Return the face for run STATUS."
   (pcase status
-    ((or "starting" "running") 'omnigent-automation-running)
-    ("failed" 'omnigent-automation-failed)
-    ("succeeded" 'omnigent-automation-succeeded)
-    ("skipped" 'omnigent-automation-inactive)
+    ((or "starting" "running") 'omnigent-status-running)
+    ("failed" 'omnigent-status-failed)
+    ("succeeded" 'omnigent-status-succeeded)
+    ("skipped" 'omnigent-shadow)
     ('nil 'shadow)
     (_ 'default)))
 
@@ -67,7 +67,7 @@
                      ""))
                   'face
                   (if inactive
-                      'omnigent-automation-inactive
+                      'omnigent-shadow
                     'default)
                   'help-echo label)
       (cond

@@ -5,89 +5,126 @@
 
 ;;; Code:
 
+(require 'cl-lib)
+(require 'seq)
 (require 'omnigent-options)
 
 ;;; Status indicators
 
-(defconst omnigent-indicator-running "\uf252"
-  "Indicator for an in-progress entry in a list or transcript.")
+(defconst omnigent-indicator-running
+  '("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
+  "Frames for work in progress.")
 
-(defconst omnigent-indicator-success "\uf14a"
+(defconst omnigent-indicator-success "✓"
   "Indicator for a successful result.")
 
-(defconst omnigent-indicator-error "\uf2d3"
+(defconst omnigent-indicator-error "x"
   "Indicator for a failed result.")
 
 (defconst omnigent-indicator-warning "!"
   "Indicator for a request that needs attention.")
 
-(defconst omnigent-indicator-new "•"
+(defconst omnigent-indicator-new "●"
   "Indicator for unread activity.")
 
-(define-fringe-bitmap
-  'omnigent-session-exclamation
-  [#x18 #x18 #x18 #x18 #x18 #x00 #x18 #x18]
-  nil
-  8
-  'center)
+(defconst omnigent-indicator-pending "○"
+  "Indicator for a pending step.")
 
-(define-fringe-bitmap 'omnigent-session-dot [#x18 #x3c #x3c #x18]
-  nil
-  8
-  'center)
+(defvar-local omnigent--indicators nil
+  "Overlays with animated indicators in this buffer.")
 
-(defconst omnigent--busy-frames ["|" "/" "-" "\\"]
-  "Frames for the conversation and session list spinners.")
+(defvar-local omnigent--indicator-timer nil
+  "Shared timer for this buffer's animated indicators.")
 
-(defconst omnigent--busy-interval 0.15
-  "Seconds between frames of a busy spinner.")
+(defvar-local omnigent--indicator-frame 0
+  "Frame number shared by this buffer's indicators.")
 
-(defvar-local omnigent--busy-timer nil
-  "Timer for all animated indicators in this buffer.")
+(defun omnigent--indicator-stop ()
+  "Stop the current buffer's indicator timer."
+  (when omnigent--indicator-timer
+    (cancel-timer omnigent--indicator-timer)
+    (setq
+     omnigent--indicator-timer nil
+     omnigent--indicator-frame 0)))
 
-(defvar-local omnigent--busy-frame 0
-  "Current spinner frame index in this buffer.")
+(defun omnigent-indicators-refresh ()
+  "Discard removed indicators and stop the timer when none remain."
+  (setq omnigent--indicators
+        (seq-filter #'overlay-buffer omnigent--indicators))
+  (unless omnigent--indicators
+    (omnigent--indicator-stop)))
 
-(defun omnigent-spinner-frame ()
-  "Return the current spinner glyph without a face or spacing."
-  (aref omnigent--busy-frames omnigent--busy-frame))
+(defun omnigent--indicator-render (overlay)
+  "Display the current frame of the indicator on OVERLAY."
+  (pcase-let ((`(,property ,frames ,face ,suffix)
+               (overlay-get overlay 'omnigent-indicator)))
+    (overlay-put
+     overlay property
+     (propertize (concat
+                  (nth
+                   (mod
+                    omnigent--indicator-frame (length frames))
+                   frames)
+                  suffix)
+                 'face face))))
 
-(defun omnigent--spinner-tick (buffer render)
-  "Advance the spinner in BUFFER and call RENDER with its glyph."
+(defun omnigent--indicator-tick (buffer)
+  "Advance all animated indicators in BUFFER by one frame."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (setq omnigent--busy-frame
-            (mod
-             (1+ omnigent--busy-frame)
-             (length omnigent--busy-frames)))
-      (funcall render (omnigent-spinner-frame)))))
+      (omnigent-indicators-refresh)
+      (when omnigent--indicators
+        (cl-incf omnigent--indicator-frame)
+        (mapc #'omnigent--indicator-render omnigent--indicators)))))
 
-(defun omnigent-spinner-stop ()
-  "Stop this buffer's spinner and reset its frame."
-  (when omnigent--busy-timer
-    (cancel-timer omnigent--busy-timer)
-    (setq
-     omnigent--busy-timer nil
-     omnigent--busy-frame 0)))
+(defun omnigent-indicator-put
+    (overlay property indicator face &optional suffix)
+  "Set OVERLAY's PROPERTY to INDICATOR in FACE with optional SUFFIX.
+A string is static, a list of strings animates, and nil clears the display."
+  (if (consp indicator)
+      (progn
+        (overlay-put
+         overlay
+         'omnigent-indicator
+         (list property indicator face suffix))
+        (cl-pushnew overlay omnigent--indicators)
+        (unless omnigent--indicator-timer
+          (add-hook 'kill-buffer-hook #'omnigent--indicator-stop
+                    nil
+                    t)
+          (add-hook 'change-major-mode-hook #'omnigent--indicator-stop
+                    nil
+                    t)
+          (setq omnigent--indicator-timer
+                (run-at-time 0.15 0.15 #'omnigent--indicator-tick
+                             (current-buffer))))
+        (omnigent--indicator-render overlay))
+    (setq omnigent--indicators (delq overlay omnigent--indicators))
+    (overlay-put overlay 'omnigent-indicator nil)
+    (overlay-put
+     overlay property
+     (and indicator
+          (propertize (concat indicator suffix) 'face face)))
+    (unless omnigent--indicators
+      (omnigent--indicator-stop))))
 
-(defun omnigent-spinner-start (render)
-  "Call RENDER with each spinner glyph in the current buffer.
-Reuse the buffer's timer when refreshing the same indicators."
-  (unless omnigent--busy-timer
-    (add-hook 'kill-buffer-hook #'omnigent-spinner-stop nil t)
-    (add-hook 'change-major-mode-hook #'omnigent-spinner-stop nil t)
-    (setq omnigent--busy-timer
-          (run-at-time omnigent--busy-interval
-                       omnigent--busy-interval
-                       #'omnigent--spinner-tick
-                       (current-buffer)
-                       render)))
-  (funcall render (omnigent-spinner-frame)))
+(defun omnigent-indicator-insert (indicator face)
+  "Insert INDICATOR in FACE and animate it if it is a list of frames."
+  (let ((start (point)))
+    (insert
+     (propertize (if (consp indicator)
+                     (car indicator)
+                   indicator)
+                 'face face))
+    (when (consp indicator)
+      (let ((overlay (make-overlay start (point) nil t)))
+        (overlay-put overlay 'evaporate t)
+        (omnigent-indicator-put overlay 'display indicator face)
+        overlay))))
 
 ;;; Shared status faces
 
-(defface omnigent-status-running
-  '((t :inherit font-lock-keyword-face))
+(defface omnigent-status-running '((t :inherit warning))
   "Face for work in progress."
   :group 'omnigent)
 
@@ -103,37 +140,23 @@ Reuse the buffer's timer when refreshing the same indicators."
   "Face for requests for user action."
   :group 'omnigent)
 
-(defface omnigent-status-inactive '((t :inherit shadow))
-  "Face for inactive items."
+(defface omnigent-default '((t :inherit default))
+  "Face for normal content."
+  :group 'omnigent)
+
+(defface omnigent-shadow '((t :inherit shadow))
+  "Face for secondary content."
+  :group 'omnigent)
+
+(defface omnigent-status-unread '((t :inherit success))
+  "Face for unread activity."
   :group 'omnigent)
 
 ;;; Session and pull request faces
 
-(defface omnigent-session-unread '((t :inherit success))
-  "Face for unread sessions."
-  :group 'omnigent)
-
-(defface omnigent-session-failed
-  '((t :inherit omnigent-status-failed))
-  "Face for failed sessions."
-  :group 'omnigent)
-
-(defface omnigent-session-idle '((t :inherit default))
-  "Face for idle sessions."
-  :group 'omnigent)
-
-(defface omnigent-session-archived
-  '((t :inherit omnigent-status-inactive))
-  "Face for archived sessions."
-  :group 'omnigent)
-
-(defface omnigent-pr-resolved '((t :inherit shadow :strike-through t))
+(defface omnigent-resolved
+  '((t :inherit omnigent-shadow :strike-through t))
   "Face for merged and closed pull requests."
-  :group 'omnigent)
-
-(defface omnigent-session-attention
-  '((t :inherit omnigent-status-attention))
-  "Face for pending requests on project headings and session rows."
   :group 'omnigent)
 
 (defface omnigent-session-project
@@ -170,38 +193,6 @@ Reuse the buffer's timer when refreshing the same indicators."
 
 (defface omnigent-conversation-reasoning '((t :inherit shadow))
   "Face for reasoning blocks."
-  :group 'omnigent)
-
-(defface omnigent-conversation-error
-  '((t :inherit omnigent-status-failed))
-  "Face for errors and interruption markers."
-  :group 'omnigent)
-
-(defface omnigent-conversation-elicitation
-  '((t :inherit omnigent-status-attention :weight bold))
-  "Face for temporary request headings."
-  :group 'omnigent)
-
-;;; Automation faces
-
-(defface omnigent-automation-running
-  '((t :inherit omnigent-status-running))
-  "Active automation runs."
-  :group 'omnigent)
-
-(defface omnigent-automation-succeeded
-  '((t :inherit omnigent-status-succeeded))
-  "Successful automation runs."
-  :group 'omnigent)
-
-(defface omnigent-automation-failed
-  '((t :inherit omnigent-status-failed))
-  "Failed automation runs."
-  :group 'omnigent)
-
-(defface omnigent-automation-inactive
-  '((t :inherit omnigent-status-inactive))
-  "Inactive automations and skipped runs."
   :group 'omnigent)
 
 (provide 'omnigent-faces)

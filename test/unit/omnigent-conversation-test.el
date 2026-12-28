@@ -1080,6 +1080,8 @@
   "Stop the busy animation and clear the active response on terminal status."
   (dolist (status '("idle" "failed"))
     (with-temp-buffer
+      (setq omnigent-conversation--busy-overlay
+            (make-overlay (point) (point)))
       (setq omnigent-conversation--items
             (make-hash-table :test 'equal))
       (add-hook 'omnigent-conversation-change-hook
@@ -1096,14 +1098,14 @@
             (should
              (equal omnigent-conversation--response-id "native"))
             (should omnigent-conversation--section-id)
-            (should (timerp omnigent--busy-timer))
+            (should (timerp omnigent--indicator-timer))
             (omnigent-conversation--event
              "session.status" `((status . ,status)))
-            (should-not omnigent--busy-timer)
+            (should-not omnigent--indicator-timer)
             (should-not omnigent-conversation--response-id)
             (should-not omnigent-conversation--section-id))
-        (when omnigent--busy-timer
-          (cancel-timer omnigent--busy-timer))))))
+        (when omnigent--indicator-timer
+          (cancel-timer omnigent--indicator-timer))))))
 
 (ert-deftest omnigent-conversation-idless-sections-reconcile-in-order
     ()
@@ -1886,7 +1888,7 @@
           (omnigent-conversation-send)
           (should (= starts 2))
           (should-not buffer-read-only)
-          (should (timerp omnigent--busy-timer))
+          (should (timerp omnigent--indicator-timer))
           (should
            (string-search
             "  Reconnecting session\n\n"
@@ -1914,7 +1916,7 @@
             (when (memq 'snapshot order)
               '("send this"))))
           (should-not omnigent-conversation--reconnecting-send)
-          (should-not omnigent--busy-timer)
+          (should-not omnigent--indicator-timer)
           (should-not buffer-read-only)
           (should
            (string-suffix-p

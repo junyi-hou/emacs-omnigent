@@ -176,7 +176,7 @@
                    (should
                     (eq
                      (get-text-property (1- (point)) 'face)
-                     'omnigent-status-inactive))
+                     'omnigent-shadow))
                    (search-forward "passed" (line-end-position))
                    (should
                     (eq
