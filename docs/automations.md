@@ -63,16 +63,15 @@ Apply `face` properties with `propertize` when building cells from server
 values. Avoid font-lock patterns that could match words in a name. Use the
 same result faces for last run times and the status text of child rows.
 
-| Meaning | Face | Inherits |
-|---|---|---|
-| Active name, trigger, next run, run start | `default` | |
-| Paused or completed name, skipped run | `omnigent-automation-inactive` | `omnigent-status-inactive` |
-| Starting or running | `omnigent-automation-running` | `omnigent-status-running` |
-| Succeeded | `omnigent-automation-succeeded` | `omnigent-status-succeeded` |
-| Failed | `omnigent-automation-failed` | `omnigent-status-failed` |
-| Scheduled or queued, cost | `default` | |
-| Pending approval marker and count | `omnigent-status-attention` | |
-| Duration, missing values, never run | `shadow` | |
+| Meaning | Face |
+|---|---|
+| Active name, trigger, next run, run start, scheduled or queued, cost | `default` |
+| Paused or completed name, skipped run | `omnigent-shadow` |
+| Starting or running | `omnigent-status-running` |
+| Succeeded | `omnigent-status-succeeded` |
+| Failed | `omnigent-status-failed` |
+| Pending approval marker and count | `omnigent-status-attention` |
+| Duration, missing values, never run | `shadow` |
 
 Use the theme's fonts and colors. Enable `hl-line-mode` without obscuring cell
 faces. Keep the standard column headers. Right-align durations and
