@@ -60,6 +60,20 @@
             (omnigent-integration--session-row-face id)
             'omnigent-session-idle))))))
 
+(defun omnigent-integration--status-section-text ()
+  "Return the text of the current conversation's status section.
+The section starts at the first status block after the pending messages
+and ends at the composer."
+  (let ((end (marker-position omnigent-conversation--composer-label)))
+    (buffer-substring-no-properties
+     (or (text-property-not-all
+          omnigent-conversation--pending-start
+          end
+          'omnigent-conversation-block
+          nil)
+         end)
+     end)))
+
 (ert-deftest omnigent-integration-stream-drop-visible-idle ()
   "Reconnect a visible idle conversation without sending a prompt."
   (omnigent-integration-with-run
@@ -157,15 +171,26 @@
                    (let ((omnigent-transport--stream-max-age 10))
                      (omnigent-conversation-send))
                    (ert-info
-                    ("Sending starts a new stream and displays the reconnect status")
+                    ("Sending starts a new stream and shows the reconnection status block")
                     (should-not
                      (eq idle-stream omnigent-conversation--stream))
                     (should
-                     (string-match-p
+                     (string-search
                       "Reconnecting session"
-                      (overlay-get
-                       omnigent-conversation--sandbox-overlay
-                       'before-string)))))
+                      (omnigent-integration--status-section-text)))
+                    (should
+                     (eq
+                      (get-text-property
+                       0 'face
+                       (overlay-get
+                        (alist-get
+                         "reconnect:"
+                         omnigent-conversation--status-overlays
+                         nil
+                         nil
+                         #'equal)
+                        'line-prefix))
+                      'omnigent-status-running))))
                  (ert-info
                   ("The numbered reply begins streaming after reconnect")
                   (omnigent-integration--wait
@@ -177,12 +202,9 @@
                   (should-not
                    omnigent-conversation--reconnecting-send)
                   (should-not
-                   (string-match-p
+                   (string-search
                     "Reconnecting session"
-                    (or (overlay-get
-                         omnigent-conversation--sandbox-overlay
-                         'before-string)
-                        "")))
+                    (omnigent-integration--status-section-text)))
                   (should-not
                    (omnigent-integration--message-position
                     "section24")))

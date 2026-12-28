@@ -1888,10 +1888,11 @@
           (should-not buffer-read-only)
           (should (timerp omnigent-conversation--busy-timer))
           (should
-           (string-match-p
-            "Reconnecting session"
-            (overlay-get
-             omnigent-conversation--sandbox-overlay 'before-string)))
+           (string-search
+            "  Reconnecting session\n\n"
+            (buffer-substring-no-properties
+             omnigent-conversation--pending-start
+             omnigent-conversation--composer-label)))
           (should-error
            (omnigent-conversation-send)
            :type 'user-error)

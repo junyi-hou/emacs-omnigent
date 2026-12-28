@@ -684,6 +684,22 @@
       (should
        (string-match-p "512 / 4.1k (12%%)" header-line-format)))))
 
+(defun omnigent-conversation-test--status-prefix (id)
+  "Return the spinner prefix of status block ID, or nil without one."
+  (when-let* ((overlay
+               (alist-get id omnigent-conversation--status-overlays
+                          nil nil #'equal)))
+    (overlay-get overlay 'line-prefix)))
+
+(defun omnigent-conversation-test--status-line (text)
+  "Return the start of the status section line that shows TEXT, or nil."
+  (save-excursion
+    (goto-char omnigent-conversation--pending-start)
+    (when (search-forward text
+                          omnigent-conversation--composer-label
+                          t)
+      (line-beginning-position))))
+
 (defun omnigent-conversation-test--background-text ()
   "Return the visible text between the pending start and the composer."
   (let ((start (marker-position omnigent-conversation--pending-start))
@@ -772,9 +788,8 @@
         (omnigent-conversation-test--background-text)
         "▶ 2 background processes\n\n"))
       (let ((prefix
-             (overlay-get
-              omnigent-conversation--background-overlay
-              'line-prefix)))
+             (omnigent-conversation-test--status-prefix
+              "background:")))
         (should
          (eq
           (get-text-property 0 'face prefix)
@@ -817,7 +832,8 @@
        '((status . "idle") (background_task_count . 0)))
       (should
        (equal (omnigent-conversation-test--background-text) ""))
-      (should-not omnigent-conversation--background-overlay)
+      (should-not
+       (omnigent-conversation-test--status-prefix "background:"))
       (omnigent-conversation--event
        "session.background_tasks" '((background_task_count . 3)))
       (should
@@ -1651,7 +1667,9 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
 (ert-deftest
     omnigent-conversation-sandbox-progress-recovers-and-clears
     ()
-  "Render snapshot and live sandbox progress without writing transcript items."
+  "Show sandbox progress as a status block without writing transcript items.
+Show the stage with a spinner and a shadowed heading, an action request
+in the attention face and a failure in the error face, without a spinner."
   (omnigent-conversation-test--buffer
     (let ((snapshot
            '((items . [])
@@ -1662,37 +1680,144 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
        200 (cons '(sandbox_status (stage . "cloning")) snapshot))
       (should-not buffer-read-only)
       (should (timerp omnigent-conversation--busy-timer))
-      (should
-       (string-match-p
-        "Cloning repositories"
-        (overlay-get
-         omnigent-conversation--sandbox-overlay 'before-string)))
+      (ert-info
+       ("A running stage shows in the status section with a spinner")
+       (should
+        (equal
+         (omnigent-conversation-test--background-text)
+         "  Cloning repositories\n\n"))
+       (should
+        (eq
+         (get-text-property
+          (+ 2 (omnigent-conversation-test--status-line "Cloning"))
+          'face)
+         'omnigent-session-archived))
+       (should
+        (eq
+         (get-text-property
+          0 'face
+          (omnigent-conversation-test--status-prefix "sandbox:"))
+         'omnigent-status-running)))
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "action_required")))
       (should-not buffer-read-only)
       (should-not omnigent-conversation--busy-timer)
+      (ert-info
+       ("An action request uses the attention face without a spinner")
+       (should
+        (equal
+         (omnigent-conversation-test--background-text)
+         "  Sandbox provisioning needs your attention\n\n"))
+       (should
+        (eq
+         (get-text-property
+          (+ 2 (omnigent-conversation-test--status-line "Sandbox"))
+          'face)
+         'omnigent-status-attention))
+       (should-not
+        (omnigent-conversation-test--status-prefix "sandbox:")))
+      (omnigent-conversation--event
+       "session.sandbox_status"
+       '((stage . "action_required")
+         (details . "Sign in to GitHub.\nThen retry.")))
+      (ert-info
+       ("Continuation lines of the instructions line up with the text")
+       (goto-char
+        (omnigent-conversation-test--status-line "Then retry"))
+       (should
+        (equal (get-text-property (point) 'line-prefix) "    "))
+       (goto-char (omnigent-conversation-test--status-line "Sign in"))
+       (should (equal (get-text-property (point) 'line-prefix) "  ")))
       (omnigent-conversation--event
        "session.sandbox_status"
        '((stage . "failed") (error . "Provider unavailable")))
       (should-not buffer-read-only)
       (should-not omnigent-conversation--busy-timer)
-      (should
-       (string-match-p
-        "Provider unavailable"
-        (overlay-get
-         omnigent-conversation--sandbox-overlay 'before-string)))
+      (ert-info
+       ("A failure uses the error face without a spinner")
+       (should
+        (equal
+         (omnigent-conversation-test--background-text)
+         "  Sandbox provisioning failed (Provider unavailable)\n\n"))
+       (should
+        (eq
+         (get-text-property
+          (+ 2 (omnigent-conversation-test--status-line "Sandbox"))
+          'face)
+         'omnigent-conversation-error)))
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "ready")))
       (should-not buffer-read-only)
-      (should-not
-       (overlay-get
-        omnigent-conversation--sandbox-overlay 'before-string))
+      (should
+       (equal (omnigent-conversation-test--background-text) ""))
+      (should-not omnigent-conversation--status-overlays)
       (should-not omnigent-conversation--order)
       (should
        (equal
         (buffer-substring-no-properties
          omnigent-conversation--prompt-start (point-max))
         "draft")))))
+
+(ert-deftest omnigent-conversation-status-section-shows-all-states ()
+  "Show every active state as its own status block, in order.
+Show background processes, compaction, sandbox provisioning and
+reconnection together between the pending messages and the
+composer, each with its own spinner."
+  (cl-letf (((symbol-function 'omnigent-transport--send-request)
+             #'ignore))
+    (omnigent-conversation-test--buffer
+      (omnigent-conversation--snapshot
+       200
+       '((background_task_count . 1)
+         (background_tasks
+          . [((id . "a") (status . "running") (command . "sleep 9"))])
+         (sandbox_status (stage . "starting"))
+         (items . [])
+         (pending_inputs . [])
+         (pending_elicitations . [])))
+      (omnigent-conversation--event
+       "response.compaction.in_progress" nil)
+      (setq omnigent-conversation--reconnecting-send #'ignore)
+      (omnigent-conversation--busy-update)
+      (should
+       (equal
+        (omnigent-conversation-test--background-text)
+        (concat
+         "▶ 1 background process\n\n"
+         "  Compacting conversation\n\n"
+         "  Connecting host\n\n"
+         "  Reconnecting session\n\n")))
+      (ert-info
+       ("Every busy block shows the running spinner")
+       (dolist (id
+                '("background:"
+                  "compaction:"
+                  "sandbox:"
+                  "reconnect:"))
+         (should
+          (eq
+           (get-text-property
+            0 'face
+            (omnigent-conversation-test--status-prefix id))
+           'omnigent-status-running))))
+      (ert-info
+       ("Blocks without folds have no fold marker")
+       (goto-char
+        (omnigent-conversation-test--status-line "Reconnecting"))
+       (should-not (get-text-property (point) 'button)))
+      (setq omnigent-conversation--reconnecting-send nil)
+      (omnigent-conversation--busy-update)
+      (ert-info
+       ("A cleared state removes only its block")
+       (should
+        (equal
+         (omnigent-conversation-test--background-text)
+         (concat
+          "▶ 1 background process\n\n"
+          "  Compacting conversation\n\n"
+          "  Connecting host\n\n")))
+       (should-not
+        (omnigent-conversation-test--status-prefix "reconnect:"))))))
 
 (ert-deftest omnigent-session-undo-and-redo-move-and-archive ()
   "Undo and redo a move and a mixed archive branch in order."
@@ -4659,7 +4784,10 @@ Pass the prefix argument through to choose steering or queueing."
    (point-min) omnigent-conversation--request-start))
 
 (ert-deftest omnigent-conversation-compaction-events-track-progress ()
-  "Show one running compaction block that turns done on completion."
+  "Show running compaction in the status section and the result in history.
+While compaction runs, show one status block with a spinner and leave
+the transcript unchanged.  On completion, hide the block and add a done
+block to the transcript."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--snapshot
      200
@@ -4670,26 +4798,38 @@ Pass the prefix argument through to choose steering or queueing."
      "response.compaction.in_progress" '((started_at . 10)))
     (omnigent-conversation--event
      "response.compaction.in_progress" '((started_at . 10)))
-    (should
-     (equal
-      (omnigent-conversation-test--transcript-text)
-      "\uf252 Compacting conversation\n\n"))
-    (should
-     (eq
-      (get-text-property (point-min) 'face) 'omnigent-status-running))
+    (ert-info
+     ("Running compaction shows one status block")
+     (should (equal (omnigent-conversation-test--transcript-text) ""))
+     (should
+      (equal
+       (omnigent-conversation-test--background-text)
+       "  Compacting conversation\n\n"))
+     (should
+      (eq
+       (get-text-property
+        0 'face
+        (omnigent-conversation-test--status-prefix "compaction:"))
+       'omnigent-status-running))
+     (should (timerp omnigent-conversation--busy-timer)))
     (omnigent-conversation--event
      "response.compaction.completed" '((total_tokens . 8)))
-    (should
-     (equal
-      (omnigent-conversation-test--transcript-text)
-      "\uf14a Conversation compacted\n\n"))
-    (should
-     (eq
-      (get-text-property (point-min) 'face)
-      'omnigent-status-succeeded))))
+    (ert-info
+     ("Completed compaction moves to the transcript")
+     (should
+      (equal
+       (omnigent-conversation-test--transcript-text)
+       "\uf14a Conversation compacted\n\n"))
+     (should
+      (eq
+       (get-text-property (point-min) 'face)
+       'omnigent-status-succeeded))
+     (should (equal (omnigent-conversation-test--background-text) ""))
+     (should-not omnigent-conversation--busy-timer))))
 
 (ert-deftest omnigent-conversation-compaction-failure-removes-block ()
-  "Remove the running compaction block when compaction fails."
+  "Remove the compaction status block when compaction fails.
+Add nothing to the transcript."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--snapshot
      200
@@ -4707,7 +4847,8 @@ Pass the prefix argument through to choose steering or queueing."
      (equal
       (omnigent-conversation-test--transcript-text)
       "You:\nHello\n\n"))
-    (should-not omnigent-conversation--compaction-id)))
+    (should (equal (omnigent-conversation-test--background-text) ""))
+    (should-not omnigent-conversation--compacting)))
 
 (ert-deftest
     omnigent-conversation-compaction-completed-without-progress
