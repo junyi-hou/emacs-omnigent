@@ -93,8 +93,8 @@ without waiting for the turn to end.")
 (defvar-local omnigent-conversation--status nil
   "Status from the session snapshot or event stream.")
 (defvar-local omnigent-conversation--section-id nil)
-(defvar-local omnigent-conversation--compaction-id nil
-  "Item ID of the live compaction block, or nil when none is running.")
+(defvar-local omnigent-conversation--compacting nil
+  "Non-nil while the server compacts the conversation.")
 (defvar-local omnigent-conversation-change-hook nil
   "Hook run after conversation state changes in this buffer.")
 (defvar-local omnigent-conversation-event-hook nil
@@ -190,27 +190,21 @@ without waiting for the turn to end.")
           (setq omnigent-conversation--order-tail cell)))
       (puthash id item omnigent-conversation--items))))
 
-;; Compaction events carry no item.  The client shows a local item for
-;; them until a snapshot replaces it with the server's compaction item.
+;; Compaction events carry no item.  The status section shows running
+;; compaction.  A completed compaction adds a local item until a snapshot
+;; replaces it with the server's compaction item.
 (defun omnigent-conversation--compaction-event (status)
-  "Show the live compaction block with STATUS, or remove it on failure.
-STATUS is \"in_progress\", \"completed\", or \"failed\"."
-  (let ((id omnigent-conversation--compaction-id))
-    (cond
-     ((equal status "failed")
-      (when id
-        (remhash id omnigent-conversation--items)
-        (setq
-         omnigent-conversation--order (delete id omnigent-conversation--order)
-         omnigent-conversation--order-tail (last omnigent-conversation--order))))
-     ((and id (equal status "in_progress")))
-     (t
-      (setq id (or id (format "compaction-%s" (float-time))))
-      (setq omnigent-conversation--section-id nil)
-      (omnigent-conversation--put-item
-       `((id . ,id) (type . "compaction") (status . ,status)))))
-    (setq omnigent-conversation--compaction-id
-          (and (equal status "in_progress") id))))
+  "Track compaction with STATUS, and add a transcript block on completion.
+STATUS is \"in_progress\", \"completed\", or \"failed\".  The
+compaction status block shows while STATUS is \"in_progress\"."
+  (setq omnigent-conversation--compacting
+        (equal status "in_progress"))
+  (when (equal status "completed")
+    (setq omnigent-conversation--section-id nil)
+    (omnigent-conversation--put-item
+     `((id . ,(format "compaction-%s" (float-time)))
+       (type . "compaction")
+       (status . "completed")))))
 
 (defun omnigent-conversation--delta (kind data)
   "Append DATA to an identified item or the active response's KIND section."
@@ -896,7 +890,7 @@ shown in a window of a visible frame."
         (unless omnigent--conversation-skip-history
           (clrhash omnigent-conversation--items)
           (setq
-           omnigent-conversation--compaction-id nil
+           omnigent-conversation--compacting nil
            omnigent-conversation--order nil
            omnigent-conversation--order-tail nil))
         (clrhash omnigent-conversation--elicitations)
@@ -3933,12 +3927,6 @@ fetch the session once and return SENDER until the title arrives."
              "e: edit, d: delete, s: steer now, r: resume"))))
       (omnigent-conversation--status-blocks-render
        block block-offset position)
-      (let ((begin (point)))
-        (omnigent-conversation--background-render)
-        ;; Keep point on the block when a fold in it opens or closes.
-        (when (and (equal block "background:") (< begin (point)))
-          (set-marker
-           position (min (+ begin block-offset) (1- (point))))))
       (set-marker omnigent-conversation--pending-start start)
       (set-marker omnigent-conversation--request-start request-start)
       (goto-char position)
@@ -4201,8 +4189,6 @@ the text area.  Keep the rows, joined by newlines, in
  'enable-theme-functions #'omnigent-conversation--refresh-headers)
 
 (defvar-local omnigent-conversation--busy-overlay nil)
-(defvar-local omnigent-conversation--sandbox-overlay nil
-  "Overlay for the sandbox status block before the composer.")
 (defvar-local omnigent-conversation--was-busy nil
   "Non-nil if the conversation was busy at the last indicator update.")
 (defvar-local omnigent-conversation--busy-timer nil)
@@ -4219,62 +4205,35 @@ the text area.  Keep the rows, joined by newlines, in
           'stage omnigent-conversation--sandbox-status)
          '("failed" "action_required")))))
 
-(defun omnigent-conversation--sandbox-render (frame)
-  "Render the sandbox status block with spinner FRAME."
-  (when (overlayp omnigent-conversation--sandbox-overlay)
-    (let* ((status omnigent-conversation--sandbox-status)
-           (stage (alist-get 'stage status))
-           (text
-            (cond
-             (omnigent-conversation--reconnecting-send
-              "Reconnecting session…")
-             (t
-              (pcase stage
-                ("failed"
-                 (format "Sandbox provisioning failed%s"
-                         (if-let* ((err (alist-get 'error status)))
-                             (format " (%s)" err)
-                           "")))
-                ("ready" nil)
-                ("action_required"
-                 (or (alist-get 'details status)
-                     "Sandbox provisioning needs your attention"))
-                ("cloning" "Cloning repositories…")
-                ("starting" "Connecting host…")
-                ("connecting" "Starting agent…")
-                ((pred stringp) "Provisioning sandbox…"))))))
-      (move-overlay
-       omnigent-conversation--sandbox-overlay
-       omnigent-conversation--request-start
-       omnigent-conversation--request-start)
-      (overlay-put
-       omnigent-conversation--sandbox-overlay 'before-string
-       (when text
-         (propertize
-          (format
-           "   %s%s\n\n"
-           (if (or omnigent-conversation--reconnecting-send
-                   (omnigent-conversation--sandbox-animating-p))
-               (concat frame " ")
-             "")
-           text)
-          'face
-          (cond
-           (omnigent-conversation--reconnecting-send
-            'omnigent-status-running)
-           ((equal stage "failed")
-            'omnigent-conversation-error)
-           ((equal stage "action_required")
-            'omnigent-status-attention)
-           (t
-            'omnigent-status-running))))))))
+(defun omnigent-conversation--sandbox-block ()
+  "Return the sandbox status block text and face, or nil when ready.
+The value is a cons of the text and its face, or nil for the heading
+face."
+  (let* ((status omnigent-conversation--sandbox-status)
+         (stage (alist-get 'stage status)))
+    (pcase stage
+      ("failed"
+       (cons
+        (format "Sandbox provisioning failed%s"
+                (if-let* ((err (alist-get 'error status)))
+                    (format " (%s)" err)
+                  ""))
+        'omnigent-conversation-error))
+      ("ready" nil)
+      ("action_required"
+       (cons
+        (or (alist-get 'details status)
+            "Sandbox provisioning needs your attention")
+        'omnigent-status-attention))
+      ("cloning" (list "Cloning repositories"))
+      ("starting" (list "Connecting host"))
+      ("connecting" (list "Starting agent"))
+      ((pred stringp) (list "Provisioning sandbox")))))
 
 (defvar-local omnigent-conversation--background-count 0
   "Number of background processes that the server reports as running.")
 (defvar-local omnigent-conversation--background-tasks nil
   "Background process details that the server reports, as alists.")
-(defvar-local omnigent-conversation--background-overlay nil
-  "Overlay that shows the spinner before the background process block.")
 
 (defun omnigent-conversation--background-set (data)
   "Set the background processes from DATA, as the web UI does.
@@ -4662,7 +4621,46 @@ block shows."
       (omnigent-conversation--plan-progress)))
     ("tasks:"
      (omnigent-conversation--steps-busy-p
-      (omnigent-conversation--todo-progress)))))
+      (omnigent-conversation--todo-progress)))
+    ("background:" (omnigent-conversation--background-running-p))
+    ("compaction:" omnigent-conversation--compacting)
+    ("sandbox:" (omnigent-conversation--sandbox-animating-p))
+    ("reconnect:" (and omnigent-conversation--reconnecting-send t))))
+
+(defun omnigent-conversation--status-animating-p ()
+  "Return non-nil when a shown status block has a spinner."
+  (and (not omnigent-conversation--invalid)
+       (seq-some
+        (lambda (entry)
+          (omnigent-conversation--status-busy-p (car entry)))
+        omnigent-conversation--status-overlays)))
+
+(defun omnigent-conversation--status-line (id text &optional face)
+  "Insert the status block ID with TEXT and no fold at point.
+Start TEXT where a fold heading starts.  Show it in FACE, or in the
+archived face when FACE is nil."
+  (let ((start (point)))
+    (insert
+     "  "
+     (propertize text
+                 'face
+                 (or face 'omnigent-session-archived))
+     "\n\n")
+    ;; Line up continuation lines, such as multi-line instructions from
+    ;; the server, with the text of the first line.
+    (add-text-properties
+     start (point)
+     `(line-prefix
+       "    "
+       wrap-prefix
+       "    "
+       read-only
+       t
+       rear-nonsticky
+       t
+       omnigent-conversation-block
+       ,id))
+    (put-text-property start (1+ start) 'line-prefix "  ")))
 
 (defun omnigent-conversation--status-spinners (frame)
   "Show spinner FRAME before the heading of each busy status block.
@@ -4677,7 +4675,7 @@ The spinner and a space fill the two columns before the fold marker."
 
 (defun omnigent-conversation--status-blocks-render
     (block block-offset position)
-  "Insert the goal, plan and tasks blocks at point.
+  "Insert the status section at point, one block for each active state.
 When point was BLOCK-OFFSET characters into BLOCK before the render, move
 the POSITION marker to the same place in the new block.  Move each
 block's spinner overlay to its heading and delete the overlays of
@@ -4714,6 +4712,35 @@ hidden blocks."
           (omnigent-conversation--status-overlay id begin)
           (push id shown)
           ;; Keep point on the block when a fold in it opens or closes.
+          (when (equal block id)
+            (set-marker
+             position (min (+ begin block-offset) (1- (point))))))))
+    (let ((begin (point)))
+      (when (omnigent-conversation--background-render)
+        (omnigent-conversation--status-overlay "background:" begin)
+        (push "background:" shown)
+        (when (equal block "background:")
+          (set-marker
+           position (min (+ begin block-offset) (1- (point)))))))
+    (pcase-dolist (`(,id . ,line)
+                   (list
+                    (cons
+                     "compaction:"
+                     (and omnigent-conversation--compacting
+                          (list "Compacting conversation")))
+                    (cons
+                     "sandbox:"
+                     (omnigent-conversation--sandbox-block))
+                    (cons
+                     "reconnect:"
+                     (and omnigent-conversation--reconnecting-send
+                          (list "Reconnecting session")))))
+      (when line
+        (let ((begin (point)))
+          (omnigent-conversation--status-line id (car line)
+                                              (cdr line))
+          (omnigent-conversation--status-overlay id begin)
+          (push id shown)
           (when (equal block id)
             (set-marker
              position (min (+ begin block-offset) (1- (point))))))))
@@ -4767,11 +4794,7 @@ Show HEADING in FACE, or in the archived face when FACE is nil."
 Show nothing when no background process runs.  Format the block like a
 tool group: a fold for the process count, and a nested fold for each
 process with its status and description.  A process fold opens to show
-its command.  The spinner takes the place of the count line's prefix."
-  (when (and (overlayp omnigent-conversation--background-overlay)
-             (not (omnigent-conversation--background-running-p)))
-    (delete-overlay omnigent-conversation--background-overlay)
-    (setq omnigent-conversation--background-overlay nil))
+its command.  Return non-nil when the block shows."
   (when (omnigent-conversation--background-running-p)
     (let* ((count omnigent-conversation--background-count)
            (open (gethash "background:" omnigent-conversation--folds))
@@ -4837,28 +4860,7 @@ its command.  The spinner takes the place of the count line's prefix."
          t
          omnigent-conversation-block
          "background:"))
-      (unless (overlayp omnigent-conversation--background-overlay)
-        (setq omnigent-conversation--background-overlay
-              (make-overlay start (1+ start))))
-      (move-overlay
-       omnigent-conversation--background-overlay start (1+ start))
-      (omnigent-conversation--background-spinner
-       (aref
-        omnigent--busy-frames
-        (mod
-         omnigent-conversation--busy-frame
-         (length omnigent--busy-frames)))))))
-
-(defun omnigent-conversation--background-spinner (frame)
-  "Show spinner FRAME in the prefix of the background process count line.
-The spinner and a space fill the two columns before the fold marker, so
-the block lines up with tool groups."
-  (when (overlayp omnigent-conversation--background-overlay)
-    (overlay-put
-     omnigent-conversation--background-overlay 'line-prefix
-     (and (omnigent-conversation--background-running-p)
-          (concat
-           (propertize frame 'face 'omnigent-status-running) " ")))))
+      t)))
 
 (defun omnigent-conversation--busy-p ()
   "Return non-nil while the conversation has a response or is running."
@@ -4879,31 +4881,37 @@ the block lines up with tool groups."
                 omnigent-conversation--busy-frame
                 (length omnigent--busy-frames)))))
         (when (or responding
-                  omnigent-conversation--reconnecting-send
-                  (omnigent-conversation--sandbox-animating-p)
-                  (omnigent-conversation--background-running-p))
+                  (omnigent-conversation--status-animating-p))
           (cl-incf omnigent-conversation--busy-frame))
-        (omnigent-conversation--background-spinner frame)
         (omnigent-conversation--status-spinners frame)
         (when (overlayp omnigent-conversation--busy-overlay)
           (overlay-put
            omnigent-conversation--busy-overlay 'before-string
            (if responding
                (propertize frame 'face 'omnigent-status-running)
-             " ")))
-        (omnigent-conversation--sandbox-render frame)))))
+             " ")))))))
+
+(defvar-local omnigent-conversation--status-state nil
+  "Session state that the status section last showed.
+It holds the reconnecting send, the sandbox status and compaction.")
 
 (defun omnigent-conversation--busy-update ()
-  "Update busy indicators and refresh this session tree at turn end."
+  "Update busy indicators and refresh this session tree at turn end.
+Render the status section again when the session state it shows changed."
   (let ((busy (omnigent-conversation--busy-p))
-        (was-busy omnigent-conversation--was-busy))
+        (was-busy omnigent-conversation--was-busy)
+        (state
+         (list
+          (and omnigent-conversation--reconnecting-send t)
+          omnigent-conversation--sandbox-status
+          omnigent-conversation--compacting)))
     (setq omnigent-conversation--was-busy busy)
+    (unless (equal state omnigent-conversation--status-state)
+      (setq omnigent-conversation--status-state state)
+      (omnigent-conversation--render-pending-inputs))
     (cond
      ((and (not omnigent-conversation--invalid)
-           (or busy
-               omnigent-conversation--reconnecting-send
-               (omnigent-conversation--sandbox-animating-p)
-               (omnigent-conversation--background-running-p)))
+           (or busy (omnigent-conversation--status-animating-p)))
       (if omnigent-conversation--busy-timer
           (progn
             (unless busy
@@ -4911,7 +4919,7 @@ the block lines up with tool groups."
                omnigent-conversation--busy-overlay
                'before-string
                " "))
-            (omnigent-conversation--sandbox-render
+            (omnigent-conversation--status-spinners
              (aref
               omnigent--busy-frames
               (mod
@@ -4988,10 +4996,6 @@ the block lines up with tool groups."
         (make-overlay
          omnigent-conversation--composer-label
          omnigent-conversation--composer-label))
-  (setq omnigent-conversation--sandbox-overlay
-        (make-overlay
-         omnigent-conversation--request-start
-         omnigent-conversation--request-start))
   (omnigent-conversation--busy-update)
   (add-hook 'kill-buffer-hook #'omnigent-conversation--busy-stop
             nil

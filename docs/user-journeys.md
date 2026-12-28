@@ -19,8 +19,8 @@ and how to update this list.
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
-| Follow the agent's plan above the composer, see a running step's spinner and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
-| Follow the agent's own to-do list above the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
+| Follow the agent's plan in the status section, see a running step's spinner and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
+| Follow the agent's own to-do list in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Read a table with symbol glyphs, such as ✓, aligned in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
 | Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
@@ -28,7 +28,7 @@ and how to update this list.
 | Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
 | Fork a session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-fork-from-response`) |
 | Start a conversation in the same workspace with `/new` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-new`) |
-| Compact conversation history with `/compact` and see the compaction block in the success face | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
+| Compact conversation history with `/compact`, see the compaction block in the success face, and see the status section clear | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw` and ask a question | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
@@ -37,7 +37,8 @@ and how to update this list.
 | Search workspace contents and open a result at its matching line | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
-| Reconnect on send and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
+| Reconnect on send, see the reconnection status block, and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |
+| Follow managed sandbox provisioning in the status section, get a reply and reuse the host | `omnigent-integration-provisioning-test.el` (`omnigent-integration-managed-provisioning`) |
 | Add, edit, attach and delete PR review comments | `omnigent-integration-pull-request-test.el` |
 | Resume editing at the end of each quote in Markdown and send the draft from the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Paste text and an image into the composer and reject multiple files | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-paste`) |
