@@ -26,10 +26,27 @@
      url)))
 
 (defun omnigent-integration--sandbox-display ()
-  "Return the displayed sandbox status in the current conversation."
-  (when (overlayp omnigent-conversation--sandbox-overlay)
-    (overlay-get
-     omnigent-conversation--sandbox-overlay 'before-string)))
+  "Return the sandbox status block text in the current conversation, or nil.
+Compare block IDs with `equal', since each render makes a new ID string."
+  (save-excursion
+    (goto-char omnigent-conversation--pending-start)
+    (when-let* ((match
+                 (text-property-search-forward
+                  'omnigent-conversation-block
+                  "sandbox:" t))
+                ((<= (prop-match-end match)
+                     omnigent-conversation--composer-label)))
+      (string-trim
+       (buffer-substring-no-properties
+        (prop-match-beginning match) (prop-match-end match))))))
+
+(defun omnigent-integration--sandbox-spinner ()
+  "Return the spinner frame before the sandbox status block, or nil."
+  (when-let* ((overlay
+               (alist-get
+                "sandbox:" omnigent-conversation--status-overlays
+                nil nil #'equal)))
+    (overlay-get overlay 'line-prefix)))
 
 (ert-deftest omnigent-integration-managed-provisioning ()
   "Get a managed reply, read a workspace file, and reuse the provisioned host."
@@ -99,14 +116,21 @@
                                    "Provisioning sandbox" display)
                                   display)))))))
                    (ert-info
-                    ("The sandbox status changes as provisioning progresses")
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (let
-                           ((display
-                             (omnigent-integration--sandbox-display)))
-                         (and display
-                              (not (equal display first)))))))))
+                    ("The sandbox status block animates while provisioning progresses")
+                    (let ((frame
+                           (omnigent-integration--sandbox-spinner)))
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (let
+                             ((current
+                               (omnigent-integration--sandbox-spinner)))
+                           (or
+                            (not
+                             (equal
+                              (omnigent-integration--sandbox-display)
+                              first))
+                            (and current
+                                 (not (equal current frame)))))))))))
                (kill-buffer buffer)
                (omnigent-conversation-open id)
                (setq buffer (omnigent-sessions-buffer id))

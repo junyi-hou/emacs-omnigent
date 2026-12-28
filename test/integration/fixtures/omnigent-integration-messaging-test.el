@@ -2315,6 +2315,12 @@ Journeys, in order:
                    (get-text-property (+ (point-min) start) 'face)
                    'omnigent-status-succeeded)
                   (not (string-search "Compacting conversation" text))
+                  (not
+                   (string-search
+                    "Compacting conversation"
+                    (buffer-substring-no-properties
+                     omnigent-conversation--pending-start
+                     omnigent-conversation--composer-label)))
                   (= (how-many "Conversation compacted"
                                (point-min)
                                omnigent-conversation--request-start)
@@ -3033,7 +3039,10 @@ command, and see the block disappear when the processes finish."
       (get-text-property (point) 'face) 'omnigent-session-archived))
     (let ((prefix
            (overlay-get
-            omnigent-conversation--background-overlay 'line-prefix)))
+            (alist-get
+             "background:" omnigent-conversation--status-overlays
+             nil nil #'equal)
+            'line-prefix)))
       (should
        (eq
         (get-text-property 0 'face prefix) 'omnigent-status-running)))
@@ -3078,7 +3087,9 @@ command, and see the block disappear when the processes finish."
      (lambda ()
        (goto-char (point-min))
        (not (search-forward "background process" nil t))))
-    (should-not omnigent-conversation--background-overlay))))
+    (should-not
+     (alist-get "background:" omnigent-conversation--status-overlays
+                nil nil #'equal)))))
 
 ;; Journal plan and to-do list journeys
 
