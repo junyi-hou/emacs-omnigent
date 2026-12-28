@@ -14,13 +14,11 @@
              (last_run_status . "failed"))))))
     (should (= (length cells) 4))
     (should
-     (eq
-      (get-text-property 0 'face (aref cells 0))
-      'omnigent-automation-inactive))
+     (eq (get-text-property 0 'face (aref cells 0)) 'omnigent-shadow))
     (should
      (eq
       (get-text-property 0 'face (aref cells 3))
-      'omnigent-automation-failed))
+      'omnigent-status-failed))
     (should (string-prefix-p "! " (aref cells 3)))))
 
 (ert-deftest omnigent-automations-run-rendering ()
@@ -36,7 +34,7 @@
     (should
      (eq
       (get-text-property 0 'face (aref row 1))
-      'omnigent-automation-failed))
+      'omnigent-status-failed))
     (should
      (eq
       (get-text-property 7 'face (aref row 1))

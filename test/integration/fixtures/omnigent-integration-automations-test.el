@@ -90,7 +90,7 @@
       (lambda ()
         (and (equal id (tabulated-list-get-id))
              (eq
-              'omnigent-automation-inactive
+              'omnigent-shadow
               (get-text-property
                2 'face
                (aref (tabulated-list-get-entry) 0)))))))))

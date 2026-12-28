@@ -185,7 +185,7 @@ like a tool group, with the same indentation and blank lines. Give a block
 a fold marker only when it has more to show: the goal, the plan, tasks,
 and background processes. Show the text of a block without a fold where a
 fold heading starts. Close each fold by default. Show each heading in the
-`omnigent-session-archived` face, except where this section names another
+`omnigent-shadow` face, except where this section names another
 face. Show the text inside an open block in the default face. Keep point
 on a block when a fold in it opens or closes. While a block is busy, show
 the spinner in the two columns before its heading. Animate all spinners
@@ -210,11 +210,15 @@ rule, and the two can show at the same time. Both use this format, with
 
 The heading counts done steps out of all steps. Append `, N needs input`
 and `, N failed` when those counts are not zero. Show the heading in the
-`omnigent-conversation-error` face when a step failed. Otherwise, show it
+`omnigent-status-failed` face when a step failed. Otherwise, show it
 in the `omnigent-status-attention` face when a step needs input. Opening
 the block lists the steps in order, each with a status icon and its name.
 Use the tool call icons and faces for `started`, `done`, and `failed`.
-Show `[pending]` and `[needs_input]` for the other states. Show the name
+Show `○` for pending and `!` for needs input. Use the same face for an
+indicator and its text. Use `omnigent-shadow` for top-level status fold
+markers, including the goal. Nested fold markers retain
+`omnigent-conversation-fold-marker`. Use `omnigent-default` for nested
+names unless a warning or failure applies. Show the name
 line of a failed step in the error face and of a step that needs input in
 the attention face. A block is busy while one of its steps is `started`
 and the conversation shows its busy indicator.

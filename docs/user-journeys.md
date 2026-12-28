@@ -17,10 +17,10 @@ and how to update this list.
 | Jump between user and agent prompts | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
-| Follow delegated work, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
+| Follow delegated work with a Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
-| Follow the agent's plan in the status section, see a running step's spinner and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
-| Follow the agent's own to-do list in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
+| Follow the agent's plan in the status section, see pending, running, completed and failed steps and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
+| Follow the agent's own to-do list with ○, Braille dots and ✓ in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Read a table with symbol glyphs, such as ✓, aligned in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
 | Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
@@ -53,7 +53,7 @@ and how to update this list.
 | Cancel a Claude rewind, then restore, edit and resend a prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-rewind`) |
 | Set a goal and expand its objective above the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-goal`) |
 | Change the model, reasoning effort and permission mode, check the first header row, then check informational commands | `omnigent-integration-settings-test.el` |
-| Mute a session or toggle unread | none |
+| Mute a session with [x] or toggle its unread dot | `omnigent-integration-session-management-test.el` |
 | Create a session with Smart Routing | none |
 | Close and reopen a PR, convert it to draft and mark it ready | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-state`) |
 | Cancel a squash merge and then merge the selected PR head | `omnigent-integration-pull-request-test.el` (`omnigent-integration-pull-request-merge`) |

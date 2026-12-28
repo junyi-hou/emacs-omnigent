@@ -82,7 +82,7 @@
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, organize, archive, decline and accept restoration, delete projects, then decline and confirm session and worktree deletion."
+  "Create, mute, toggle unread, organize, archive, decline and accept restoration, delete projects, then decline and confirm session and worktree deletion."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -148,6 +148,52 @@
                   (omnigent-integration--wait
                    (lambda ()
                      (omnigent-integration--session-row id))))
+                 (goto-char (omnigent-integration--session-row id))
+                 (omnigent-integration-run-command
+                  'omnigent-session-toggle-mute)
+                 (ert-info
+                  ("The server stores the mute label and the title gains [x]")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (goto-char
+                      (omnigent-integration--session-row id))
+                     (and (looking-at " +\\[x\\] Draft")
+                          (equal
+                           (alist-get
+                            'omnigent.muted
+                            (alist-get
+                             'labels
+                             (omnigent-integration--get-json path)))
+                           "1")))))
+                 (omnigent-integration-run-command
+                  'omnigent-session-toggle-unread)
+                 (ert-info
+                  ("The unread dot and mute prefix can appear together")
+                  (goto-char (omnigent-integration--session-row id))
+                  (should (looking-at " +\\[x\\] Draft ● ")))
+                 (omnigent-integration-run-command
+                  'omnigent-session-toggle-unread)
+                 (ert-info
+                  ("Marking the session read removes the dot")
+                  (goto-char (omnigent-integration--session-row id))
+                  (should-not
+                   (search-forward "●" (line-end-position) t)))
+                 (omnigent-integration-run-command
+                  'omnigent-session-toggle-mute)
+                 (ert-info
+                  ("Unmuting removes the server label and prefix")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (goto-char
+                      (omnigent-integration--session-row id))
+                     (and (looking-at " +Draft")
+                          (not
+                           (alist-get
+                            'omnigent.muted
+                            (alist-get
+                             'labels
+                             (omnigent-integration--get-json
+                              path))))))))
                  (goto-char
                   (omnigent-integration--project-heading project))
                  (omnigent-integration-answering
@@ -512,7 +558,7 @@
                             (eq
                              (omnigent-integration--session-row-face
                               source)
-                             'omnigent-session-idle))))))
+                             'omnigent-default))))))
                  (let* ((items
                          (alist-get
                           'data

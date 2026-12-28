@@ -2281,56 +2281,12 @@ Confirm removal of managed worktrees and local branches before calling."
 (defvar omnigent-session--last-visits (make-hash-table :test 'equal)
   "Map session IDs to their last visit end times or the symbol `unread'.")
 
-(defun omnigent-session--fringe-p ()
-  "Return non-nil if the session list can display a left fringe."
-  (if-let* ((window (get-buffer-window (current-buffer) t)))
-      (and (display-graphic-p (window-frame window))
-           (>= (car (window-fringes window)) 8))
-    (and (display-graphic-p)
-         (>= (or (frame-parameter nil 'left-fringe) 8) 8))))
-
-(defun omnigent-session--put-fringe-marker (start bitmap face)
-  "Display BITMAP with FACE in the left fringe at START."
-  (let ((overlay (make-overlay start (1+ start))))
-    (overlay-put overlay 'evaporate t)
-    (overlay-put
-     overlay 'before-string
-     (propertize " " 'display (list 'left-fringe bitmap face)))))
-
-(defun omnigent-session--session-face (session)
-  "Return the face for SESSION."
-  (cond
-   ((eq (alist-get 'archived session) t)
-    'omnigent-session-archived)
-   ((or (equal (alist-get 'status session) "failed")
-        (and (not (alist-get 'status session))
-             (not (eq (alist-get 'busy session) t))
-             (equal
-              (alist-get 'current_task_status session) "failed")))
-    'omnigent-session-failed)
-   (t
-    'omnigent-session-idle)))
-
-(defvar-local omnigent-session--busy-overlays nil
-  "Spinner overlays for the visible busy session rows.")
-
 (defun omnigent-session--busy-p (session)
   "Return non-nil when SESSION needs a busy indicator."
   (let ((status (alist-get 'status session)))
     (and (not (eq (alist-get 'archived session) t))
          (or (member status '("running" "waiting"))
              (and (not status) (eq (alist-get 'busy session) t))))))
-
-(defun omnigent-session--busy-render (frame)
-  "Display FRAME on each busy session row."
-  (dolist (overlay omnigent-session--busy-overlays)
-    (overlay-put overlay 'display frame)))
-
-(defun omnigent-session--busy-stop ()
-  "Stop the session list spinner timer and remove its overlays."
-  (omnigent-spinner-stop)
-  (mapc #'delete-overlay omnigent-session--busy-overlays)
-  (setq omnigent-session--busy-overlays nil))
 
 (defun omnigent-session--update-time (session)
   "Return the update time for SESSION, or nil if it is unavailable."
@@ -2506,8 +2462,6 @@ Confirm removal of managed worktrees and local branches before calling."
               (goto-char (window-point window))
               (push (cons window (omnigent-session--row-preferences))
                     window-rows))))
-        (mapc #'delete-overlay omnigent-session--busy-overlays)
-        (setq omnigent-session--busy-overlays nil)
         (erase-buffer)
         (setq omnigent-session--family-members
               (make-hash-table :test 'equal))
@@ -2546,11 +2500,15 @@ Confirm removal of managed worktrees and local branches before calling."
                      last-session
                      (start (point))
                      (pending
-                      (and folded
-                           (seq-some
-                            #'omnigent-session--descendant-pending-p
-                            roots)))
-                     (fringe (omnigent-session--fringe-p))
+                      (and
+                       folded
+                       (seq-some
+                        (lambda (root)
+                          (or
+                           (omnigent-session--session-pending-p root)
+                           (omnigent-session--descendant-pending-p
+                            root)))
+                        roots)))
                      (name
                       (if (eq key 'unassigned)
                           "Unassigned"
@@ -2564,36 +2522,36 @@ Confirm removal of managed worktrees and local branches before calling."
                               :test #'equal))
                             key))))
                 (insert
-                 (propertize (concat
-                              (if folded
-                                  "▸ "
-                                "▾ ")
-                              (if (and pending (not fringe))
-                                  (concat
-                                   omnigent-indicator-warning " ")
-                                "")
-                              (if (omnigent-session--project-muted-p
-                                   key)
-                                  "[muted] "
-                                "")
-                              (replace-regexp-in-string
-                               "[\n\r]" " " name)
-                              "\n")
-                             'omnigent-session-project
-                             key
-                             'face
-                             'omnigent-session-project))
-                (when (and pending (not fringe))
-                  (put-text-property
-                   (+ start 2)
-                   (+ start 3)
-                   'face
-                   'omnigent-session-attention))
-                (when (and pending fringe)
-                  (omnigent-session--put-fringe-marker
-                   start
-                   'omnigent-session-exclamation
-                   'omnigent-session-attention))
+                 (if folded
+                     "▸ "
+                   "▾ "))
+                (let ((title
+                       (concat
+                        (when (omnigent-session--project-muted-p key)
+                          "[x] ")
+                        (replace-regexp-in-string
+                         "[\n\r]" " " name))))
+                  (insert
+                   (if pending
+                       (truncate-string-to-width title
+                                                 (max 1
+                                                      (- line-width
+                                                         9))
+                                                 nil nil "…")
+                     title)))
+                (when pending
+                  (omnigent-session--insert-status
+                   omnigent-indicator-warning
+                   'omnigent-status-attention
+                   nil))
+                (insert "\n")
+                (add-text-properties
+                 start (point)
+                 (list
+                  'omnigent-session-project key 'face
+                  (if pending
+                      'omnigent-status-attention
+                    'omnigent-session-project)))
                 (unless folded
                   (dolist (session roots)
                     (setq last-session session)
@@ -2615,15 +2573,8 @@ Confirm removal of managed worktrees and local branches before calling."
                                         (alist-get
                                          'archived last-session)
                                         t)
-                                   'omnigent-session-archived)))))))))
-        (if omnigent-session--busy-overlays
-            (progn
-              (add-hook
-               'change-major-mode-hook #'omnigent-session--busy-stop
-               nil t)
-              (omnigent-spinner-start
-               #'omnigent-session--busy-render))
-          (omnigent-session--busy-stop))
+                                   'omnigent-shadow)))))))))
+        (omnigent-indicators-refresh)
         (let ((positions (make-hash-table :test 'equal)))
           (goto-char (point-min))
           (while (not (eobp))
@@ -2720,6 +2671,20 @@ Use FACE for the PR state and preserve the check result face."
       'omnigent-session-project-id
       project))))
 
+(defun omnigent-session--insert-status (indicator face age)
+  "Align INDICATOR in FACE before the optional session AGE.
+Reserve four columns for the longest age and one for the separator."
+  (when indicator
+    (insert (propertize " " 'display '(space :align-to (- right 6))))
+    (when-let* ((overlay (omnigent-indicator-insert indicator face)))
+      (overlay-put overlay 'omnigent-session-busy t)))
+  (when age
+    (insert
+     (propertize " "
+                 'display
+                 `(space :align-to (- right ,(string-width age))))
+     age)))
+
 (defun omnigent-session--insert-session-row
     (session line-width depth project)
   "Insert SESSION and its unfolded rows within LINE-WIDTH at DEPTH in PROJECT."
@@ -2737,48 +2702,32 @@ Use FACE for the PR state and preserve the check result face."
           (or (omnigent-session--session-pending-p session)
               (and folded
                    (omnigent-session--descendant-pending-p session))))
-         (busy (omnigent-session--busy-p session))
-         (prefix-width
-          (+ indent 2
-             (if busy
-                 2
-               0)))
          (title (alist-get 'title session))
-         (state-face (omnigent-session--session-face session))
-         (failure
-          (if (eq state-face 'omnigent-session-failed)
-              "[failed] "
-            ""))
          (age (omnigent--session-age (alist-get 'updated_at session)))
-         (updated
-          (and (eq state-face 'omnigent-session-idle)
-               (not pending)
-               (not busy)
-               (not (eq (alist-get 'busy session) t))
-               (omnigent-session--updated-since-visit-p session)))
-         (fringe (omnigent-session--fringe-p))
-         (face
+         (status (alist-get 'status session))
+         (presentation
           (cond
+           ((eq (alist-get 'archived session) t)
+            '(omnigent-shadow))
            (pending
-            'omnigent-session-attention)
-           (updated
-            'omnigent-session-unread)
+            (cons
+             'omnigent-status-attention omnigent-indicator-warning))
+           ((omnigent-session--busy-p session)
+            (cons
+             'omnigent-status-running omnigent-indicator-running))
+           ((or (equal status "failed")
+                (and (not status)
+                     (equal
+                      (alist-get 'current_task_status session)
+                      "failed")))
+            (cons 'omnigent-status-failed omnigent-indicator-error))
+           ((and (not (eq (alist-get 'busy session) t))
+                 (omnigent-session--updated-since-visit-p session))
+            (cons 'omnigent-status-unread omnigent-indicator-new))
            (t
-            state-face)))
-         (updated-at
-          (cond
-           (fringe
-            age)
-           (pending
-            (if age
-                (concat omnigent-indicator-warning " " age)
-              omnigent-indicator-warning))
-           (updated
-            (if age
-                (concat omnigent-indicator-new " " age)
-              omnigent-indicator-new))
-           (t
-            age)))
+            '(omnigent-default))))
+         (face (car presentation))
+         (indicator (cdr presentation))
          (title
           (if (and (stringp title) (not (string-empty-p title)))
               (replace-regexp-in-string "[\n\r]" " " title)
@@ -2794,35 +2743,18 @@ Use FACE for the PR state and preserve the check result face."
        "▸ ")
       (t
        "▾ ")))
-    (when busy
-      (insert (aref omnigent--busy-frames 0) " ")
-      (let ((overlay (make-overlay (- (point) 2) (1- (point)) nil t)))
-        (overlay-put overlay 'omnigent-session-busy t)
-        (overlay-put overlay 'face 'omnigent-status-running)
-        (overlay-put overlay 'display (omnigent-spinner-frame))
-        (push overlay omnigent-session--busy-overlays)))
-
-    (insert failure)
     (insert
      (truncate-string-to-width (if (omnigent-session--muted-p session)
-                                   (concat "[muted] " title)
+                                   (concat "[x] " title)
                                  title)
                                (max 1
-                                    (- line-width prefix-width
-                                       (string-width failure)
-                                       (if updated-at
-                                           (+ 1
-                                              (string-width
-                                               updated-at))
+                                    (- line-width indent
+                                       2
+                                       (if (or age indicator)
+                                           7
                                          0)))
                                nil nil "…"))
-    (when updated-at
-      (insert
-       (propertize " "
-                   'display
-                   `(space
-                     :align-to (- right ,(string-width updated-at)))))
-      (insert updated-at))
+    (omnigent-session--insert-status indicator face age)
     (insert "\n")
     (add-text-properties
      start (point)
@@ -2833,13 +2765,6 @@ Use FACE for the PR state and preserve the check result face."
       project
       'face
       face))
-    (when (and fringe (or pending updated))
-      (omnigent-session--put-fringe-marker
-       start
-       (if pending
-           'omnigent-session-exclamation
-         'omnigent-session-dot)
-       face))
     (unless folded
       (dolist (pr (omnigent-session--display-pull-requests session))
         (let* ((state (downcase (or (alist-get 'state pr) "")))
@@ -2854,9 +2779,9 @@ Use FACE for the PR state and preserve the check result face."
                 (and (equal state "open") (alist-get 'checks pr)))
                (face
                 (pcase status
-                  ("draft" 'omnigent-status-inactive)
-                  ((or "merged" "closed") 'omnigent-pr-resolved)
-                  (_ 'link))))
+                  ("draft" 'omnigent-shadow)
+                  ((or "merged" "closed") 'omnigent-resolved)
+                  (_ 'omnigent-default))))
           (omnigent-session--insert-resource-row
            id (alist-get 'url pr)
            (concat

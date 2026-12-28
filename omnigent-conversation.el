@@ -1732,13 +1732,13 @@ Signal an error if point is not in a foldable block."
         (omnigent-conversation--transcript)))))
 
 (defun omnigent-conversation--fold
-    (id heading body &optional face body-mode)
+    (id heading body &optional face body-mode indicator)
   "Insert a fold for ID with HEADING, BODY, and optional FACE.
-BODY-MODE selects Markdown or Diff mode fontification for the open body.
+Show INDICATOR before HEADING in its face. BODY-MODE selects fontification.
 A nil BODY indicates a group header whose children render separately."
   (let ((marker-face
-         (if (member id '("background:" "plan:" "tasks:"))
-             'omnigent-session-archived
+         (if (member id '("goal:" "background:" "plan:" "tasks:"))
+             'omnigent-shadow
            'omnigent-conversation-fold-marker))
         (open (gethash id omnigent-conversation--folds))
         (start (point)))
@@ -1759,7 +1759,12 @@ A nil BODY indicates a group header whose children render separately."
                         #'omnigent-conversation--fold-button
                         'follow-link
                         t)
-    (insert " " heading)
+    (insert " ")
+    (when indicator
+      (omnigent-indicator-insert
+       indicator (get-text-property 0 'face heading))
+      (insert " "))
+    (insert heading)
     (when body
       (let ((start (point)))
         (insert "\n" body)
@@ -1852,6 +1857,9 @@ code, and the failure text that Claude Code and Codex write."
                   '(exit_code exitCode returncode))))
            (omnigent-conversation--tool-result-objects text))))))
 
+(defvar omnigent-conversation--nested-tool nil
+  "Non-nil while rendering a call in a tool group.")
+
 (defun omnigent-conversation--tool-render
     (id item outputs fallback &optional heading body body-mode)
   "Render tool ITEM and OUTPUTS for ID with optional FALLBACK heading.
@@ -1874,17 +1882,7 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
           (and (listp parsed) (alist-get 'description parsed))))
     (omnigent-conversation--fold
      id
-     (concat
-      (pcase status
-        ("running"
-         (propertize (concat omnigent-indicator-running " ")
-                     'face 'omnigent-status-running))
-        ("failed"
-         (propertize (concat omnigent-indicator-error " ")
-                     'face 'omnigent-status-failed))
-        (_
-         (propertize (concat omnigent-indicator-success " ")
-                     'face 'omnigent-status-succeeded)))
+     (propertize
       (truncate-string-to-width
        (replace-regexp-in-string
         "\n" " "
@@ -1894,7 +1892,15 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
             fallback
             (concat name " " args)))
        80
-       nil nil "…"))
+       nil nil "…")
+      'face
+      (cond
+       ((equal status "failed")
+        'omnigent-status-failed)
+       (omnigent-conversation--nested-tool
+        'omnigent-default)
+       (t
+        'omnigent-shadow)))
      (or
       body
       (concat
@@ -1913,7 +1919,11 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
          args)
        "\n\nOutput:\n" (omnigent-conversation--tool-output output)))
      nil
-     body-mode)))
+     body-mode
+     (pcase status
+       ("running" omnigent-indicator-running)
+       ("failed" omnigent-indicator-error)
+       (_ omnigent-indicator-success)))))
 
 (defun omnigent-conversation--tool-arguments (item)
   "Parse the JSON arguments of tool ITEM."
@@ -2556,25 +2566,26 @@ GROUPED displays reasoning text directly in its parent fold."
           id "Thinking" text
           'omnigent-conversation-reasoning)))
       ("function_call"
-       (omnigent-conversation--tool-dispatch id item outputs))
+       (let ((omnigent-conversation--nested-tool grouped))
+         (omnigent-conversation--tool-dispatch id item outputs)))
       ("compaction"
-       (insert
-        (if (equal (alist-get 'status item) "in_progress")
-            (propertize (concat
-                         omnigent-indicator-running
-                         " Compacting conversation")
-                        'face 'omnigent-status-running)
-          (propertize (concat
-                       omnigent-indicator-success
-                       " Conversation compacted")
-                      'face 'omnigent-status-succeeded))
-        "\n\n"))
+       (let ((running (equal (alist-get 'status item) "in_progress")))
+         (omnigent-indicator-insert
+          (if running
+              omnigent-indicator-running
+            omnigent-indicator-success)
+          'omnigent-shadow)
+         (insert
+          (propertize (if running
+                          " Compacting conversation"
+                        " Conversation compacted")
+                      'face 'omnigent-shadow)
+          "\n\n")))
       ("error"
        (insert
-        (propertize "Error:\n"
-                    'face
-                    'omnigent-conversation-error)
-        (or (alist-get 'message item) text) "\n\n"))
+        (propertize "Error:\n" 'face 'omnigent-status-failed)
+        (or (alist-get 'message item) text)
+        "\n\n"))
       (_
        (let ((user (equal (alist-get 'role item) "user")))
          (unless omit-heading
@@ -3709,7 +3720,7 @@ fetch the session once and return SENDER until the title arrives."
                 (omnigent-conversation--fold
                  fold-id
                  (propertize (car signature)
-                             'face 'omnigent-session-archived)
+                             'face 'omnigent-shadow)
                  nil))
                ((gethash id skills)
                 (let ((skill (gethash id skills)))
@@ -3890,7 +3901,7 @@ fetch the session once and return SENDER until the title arrives."
             (insert
              (propertize
               "Warning: the server may have accepted this message. Do not resend automatically.\n"
-              'face 'omnigent-conversation-error)))
+              'face 'omnigent-status-attention)))
           (insert "\n")
           (add-text-properties
            begin (point)
@@ -4222,7 +4233,7 @@ face."
                 (if-let* ((err (alist-get 'error status)))
                     (format " (%s)" err)
                   ""))
-        'omnigent-conversation-error))
+        'omnigent-status-failed))
       ("ready" nil)
       ("action_required"
        (cons
@@ -4504,29 +4515,6 @@ shows its `activeForm' as its name."
           (equal (alist-get 'state step) "started"))
         steps)))
 
-(defun omnigent-conversation--step-label (state)
-  "Return the status icon or label for step STATE."
-  (pcase state
-    ("started"
-     (propertize (concat omnigent-indicator-running " ")
-                 'face
-                 'omnigent-status-running))
-    ("done"
-     (propertize (concat omnigent-indicator-success " ")
-                 'face
-                 'omnigent-status-succeeded))
-    ("failed"
-     (propertize (concat omnigent-indicator-error " ")
-                 'face
-                 'omnigent-status-failed))
-    (_ (format "[%s] " state))))
-
-(defun omnigent-conversation--step-face (state)
-  "Return the face for the name of a step in STATE, or nil."
-  (pcase state
-    ("failed" 'omnigent-conversation-error)
-    ("needs_input" 'omnigent-status-attention)))
-
 (defun omnigent-conversation--steps-render (id label steps folds)
   "Insert the status block ID for STEPS with heading LABEL at point.
 Show nothing when no step remains to be done.  FOLDS non-nil shows each
@@ -4557,33 +4545,33 @@ block shows."
        nil
        (cond
         ((> failed 0)
-         'omnigent-conversation-error)
+         'omnigent-status-failed)
         ((> waiting 0)
          'omnigent-status-attention)))
       ;; As in the background block, insert the steps only while the
       ;; block is open, so no invisible text precedes the composer.
       (dolist (step (and open steps))
-        (let*
-            ((begin (point))
-             (state (alist-get 'state step))
-             (face (omnigent-conversation--step-face state))
-             (name
-              (truncate-string-to-width
-               (replace-regexp-in-string
-                "\n" " " (alist-get 'name step))
-               80
-               nil nil "…"))
-             (label (omnigent-conversation--step-label state))
-             ;; An icon keeps its status face; a text label takes the
-             ;; face of the name.
-             (heading
-              (if face
-                  (concat
-                   (if (get-text-property 0 'face label)
-                       label
-                     (propertize label 'face face))
-                   (propertize name 'face face))
-                (concat label name))))
+        (let* ((begin (point))
+               (state (alist-get 'state step))
+               (face
+                (pcase state
+                  ("failed" 'omnigent-status-failed)
+                  ("needs_input" 'omnigent-status-attention)
+                  (_ 'omnigent-default)))
+               (indicator
+                (pcase state
+                  ("started" omnigent-indicator-running)
+                  ("done" omnigent-indicator-success)
+                  ("failed" omnigent-indicator-error)
+                  ("needs_input" omnigent-indicator-warning)
+                  (_ omnigent-indicator-pending)))
+               (name
+                (truncate-string-to-width
+                 (replace-regexp-in-string
+                  "\n" " " (alist-get 'name step))
+                 80
+                 nil nil "…"))
+               (heading (propertize name 'face face)))
           (if folds
               (progn
                 (omnigent-conversation--fold
@@ -4591,13 +4579,15 @@ block shows."
                  heading
                  (alist-get 'body step)
                  nil
-                 t)
+                 t
+                 indicator)
                 (add-text-properties
                  begin (point)
                  '(line-prefix "     " wrap-prefix "     "))
                 (put-text-property
                  begin (1+ begin) 'line-prefix "    "))
-            (insert heading "\n\n")
+            (omnigent-indicator-insert indicator face)
+            (insert " " heading "\n\n")
             (add-text-properties
              begin (point)
              '(line-prefix "    " wrap-prefix "    ")))))
@@ -4640,25 +4630,13 @@ block shows."
     ("sandbox:" (omnigent-conversation--sandbox-animating-p))
     ("reconnect:" (and omnigent-conversation--reconnecting-send t))))
 
-(defun omnigent-conversation--status-animating-p ()
-  "Return non-nil when a shown status block has a spinner."
-  (and (not omnigent-conversation--invalid)
-       (seq-some
-        (lambda (entry)
-          (omnigent-conversation--status-busy-p (car entry)))
-        omnigent-conversation--status-overlays)))
-
 (defun omnigent-conversation--status-line (id text &optional face)
   "Insert the status block ID with TEXT and no fold at point.
 Start TEXT where a fold heading starts.  Show it in FACE, or in the
-archived face when FACE is nil."
+shadow face when FACE is nil."
   (let ((start (point)))
     (insert
-     "  "
-     (propertize text
-                 'face
-                 (or face 'omnigent-session-archived))
-     "\n\n")
+     "  " (propertize text 'face (or face 'omnigent-shadow)) "\n\n")
     ;; Line up continuation lines, such as multi-line instructions from
     ;; the server, with the text of the first line.
     (add-text-properties
@@ -4675,16 +4653,17 @@ archived face when FACE is nil."
        ,id))
     (put-text-property start (1+ start) 'line-prefix "  ")))
 
-(defun omnigent-conversation--status-spinners (frame)
-  "Show spinner FRAME before the heading of each busy status block.
-The spinner and a space fill the two columns before the fold marker."
+(defun omnigent-conversation--status-spinners ()
+  "Match each active status indicator to its heading text after the fold marker."
   (dolist (entry omnigent-conversation--status-overlays)
-    (overlay-put
-     (cdr entry) 'line-prefix
-     (and (not omnigent-conversation--invalid)
-          (omnigent-conversation--status-busy-p (car entry))
-          (concat
-           (propertize frame 'face 'omnigent-status-running) " ")))))
+    (let ((overlay (cdr entry)))
+      (omnigent-indicator-put
+       overlay 'line-prefix
+       (and (not omnigent-conversation--invalid)
+            (omnigent-conversation--status-busy-p (car entry))
+            omnigent-indicator-running)
+       (get-text-property (+ 2 (overlay-start overlay)) 'face) " ")))
+  (omnigent-indicators-refresh))
 
 (defun omnigent-conversation--status-blocks-render
     (block block-offset position)
@@ -4764,8 +4743,7 @@ hidden blocks."
           (seq-filter
            (lambda (entry) (member (car entry) shown))
            omnigent-conversation--status-overlays))
-    (omnigent-conversation--status-spinners
-     (omnigent-spinner-frame))))
+    (omnigent-conversation--status-spinners)))
 
 (defun omnigent-conversation--pending-fold-p (id)
   "Return non-nil when fold ID belongs to a status block above the composer."
@@ -4777,13 +4755,11 @@ hidden blocks."
 (defun omnigent-conversation--status-fold
     (id heading body &optional face)
   "Insert a read-only fold with ID, HEADING and BODY above the composer.
-Show HEADING in FACE, or in the archived face when FACE is nil."
+Show HEADING in FACE, or in the shadow face when FACE is nil."
   (let ((start (point)))
     (omnigent-conversation--fold
      id
-     (propertize heading
-                 'face (or face 'omnigent-session-archived))
-     body)
+     (propertize heading 'face (or face 'omnigent-shadow)) body)
     (add-text-properties
      start (point)
      `(line-prefix
@@ -4838,28 +4814,38 @@ its command.  Return non-nil when the block shows."
                   command)
                  (t
                   "Background process"))))
-          (omnigent-conversation--fold
-           (format "background:%s" (or (alist-get 'id task) index))
-           (concat
-            (pcase status
-              ((or "running" 'nil)
-               (propertize (concat omnigent-indicator-running " ")
-                           'face
-                           'omnigent-status-running))
-              ((or "failed" "error" "killed")
-               (propertize (concat omnigent-indicator-error " ")
-                           'face
-                           'omnigent-status-failed))
-              ((or "completed" "done" "exited")
-               (propertize (concat omnigent-indicator-success " ")
-                           'face
-                           'omnigent-status-succeeded))
-              (_ (format "[%s] " status)))
-            (truncate-string-to-width (replace-regexp-in-string
-                                       "\n" " " label)
-                                      80
-                                      nil nil "…"))
-           (or command ""))
+          (omnigent-conversation--fold (format "background:%s"
+                                               (or (alist-get
+                                                    'id task)
+                                                   index))
+                                       (propertize
+                                        (truncate-string-to-width
+                                         (replace-regexp-in-string
+                                          "\n" " " label)
+                                         80
+                                         nil nil "…")
+                                        'face
+                                        (if (member
+                                             status
+                                             '("failed"
+                                               "error"
+                                               "killed"))
+                                            'omnigent-status-failed
+                                          'omnigent-default))
+                                       (or command "")
+                                       nil nil
+                                       (pcase status
+                                         ((or "running" 'nil)
+                                          omnigent-indicator-running)
+                                         ((or "failed"
+                                              "error"
+                                              "killed")
+                                          omnigent-indicator-error)
+                                         ((or "completed"
+                                              "done"
+                                              "exited")
+                                          omnigent-indicator-success)
+                                         (_ (format "[%s]" status))))
           (add-text-properties
            begin (point)
            '(line-prefix "     " wrap-prefix "     "))
@@ -4882,16 +4868,6 @@ its command.  Return non-nil when the block shows."
            (member
             omnigent-conversation--status '("running" "waiting")))))
 
-(defun omnigent-conversation--busy-render (frame)
-  "Display FRAME on active conversation indicators."
-  (omnigent-conversation--status-spinners frame)
-  (when (overlayp omnigent-conversation--busy-overlay)
-    (overlay-put
-     omnigent-conversation--busy-overlay 'before-string
-     (if (omnigent-conversation--busy-p)
-         (propertize frame 'face 'omnigent-status-running)
-       " "))))
-
 (defvar-local omnigent-conversation--status-state nil
   "Session state that the status section last showed.
 It holds the reconnecting send, the sandbox status and compaction.")
@@ -4910,11 +4886,14 @@ Render the status section again when the session state it shows changed."
     (unless (equal state omnigent-conversation--status-state)
       (setq omnigent-conversation--status-state state)
       (omnigent-conversation--render-pending-inputs))
-    (if (and (not omnigent-conversation--invalid)
-             (or busy (omnigent-conversation--status-animating-p)))
-        (omnigent-spinner-start #'omnigent-conversation--busy-render)
-      (omnigent-spinner-stop)
-      (omnigent-conversation--busy-render (omnigent-spinner-frame)))
+    (when (overlayp omnigent-conversation--busy-overlay)
+      (omnigent-indicator-put
+       omnigent-conversation--busy-overlay 'before-string
+       (if busy
+           omnigent-indicator-running
+         " ")
+       'omnigent-conversation-prompt))
+    (omnigent-conversation--status-spinners)
     (when (and was-busy
                (not busy)
                (not omnigent-conversation--invalid)
@@ -4923,8 +4902,7 @@ Render the status section again when the session state it shows changed."
        omnigent-conversation-session-id))))
 
 (defun omnigent-conversation--busy-stop ()
-  "Stop the prompt animation when the conversation closes."
-  (omnigent-spinner-stop)
+  "Cancel pending transcript updates when the conversation closes."
   (when (timerp omnigent-conversation--transcript-timer)
     (cancel-timer omnigent-conversation--transcript-timer)
     (setq omnigent-conversation--transcript-timer nil)))
@@ -5123,7 +5101,7 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
       (insert
        (propertize (concat "  " errors)
                    'face
-                   'omnigent-conversation-error)))
+                   'omnigent-status-failed)))
     (insert "\n")))
 
 (defun omnigent-conversation--schema-fields (id params)
@@ -5332,7 +5310,7 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
             (insert
              (propertize (concat (cdr error) "\n")
                          'face
-                         'omnigent-conversation-error))))
+                         'omnigent-status-failed))))
         (when (> (point) fields-start)
           (insert "\n")))
       (dolist (entry

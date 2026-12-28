@@ -322,7 +322,6 @@
          (omnigent-session--last-visits
           (make-hash-table :test 'equal)))
     (cl-letf (((symbol-function 'omnigent-session-render) #'ignore)
-              ((symbol-function 'omnigent-session--fringe-p) #'ignore)
               ((symbol-function 'omnigent--session-age)
                (lambda (_) "1m"))
               ((symbol-function 'frame-visible-p)
@@ -343,8 +342,8 @@
             (should
              (eq
               (get-text-property (point) 'face)
-              'omnigent-session-unread))
-            (should (search-forward "• 1m" nil t))
+              'omnigent-status-unread))
+            (should (search-forward "● 1m" nil t))
             (call-interactively #'omnigent-session-toggle-unread)
             (should-not
              (omnigent-session--updated-since-visit-p session))
@@ -373,8 +372,7 @@
                      (lambda (_) "2d")))
             (omnigent-session-render))
           (should
-           (equal
-            (buffer-string) "▾ Unassigned\n    A very l… 2d\n")))
+           (equal (buffer-string) "▾ Unassigned\n    A ve… 2d\n")))
       (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
         (kill-buffer buffer)))))
 
@@ -464,34 +462,24 @@
           (goto-char (point-min))
           (search-forward "First")
           (beginning-of-line)
-          (should (looking-at "    | First ! "))
-          (should
-           (equal
-            (buffer-substring-no-properties
-             (+ (point) 14) (line-end-position))
-            (omnigent--session-age "2025-01-01")))
+          (should (looking-at "    First ! "))
           (should
            (eq
-            (get-text-property (+ (point) 12) 'face)
-            'omnigent-session-attention))
-          (should
-           (eq
-            (get-text-property (+ (point) 6) 'face)
-            'omnigent-session-attention))
-          (let* ((spinner (car omnigent-session--busy-overlays))
-                 (frame (overlay-get spinner 'display)))
-            (should (timerp omnigent--busy-timer))
-            (omnigent--spinner-tick
-             (current-buffer) #'omnigent-session--busy-render)
-            (should
-             (member
-              (overlay-get spinner 'display)
-              (append omnigent--busy-frames nil)))
-            (should-not (equal frame (overlay-get spinner 'display))))
+            (get-text-property (point) 'face)
+            'omnigent-status-attention))
+          (should-not omnigent--indicators)
+          (setf (alist-get
+                 'pending_elicitations_count (car omnigent-sessions))
+                0)
           (omnigent-session-render)
-          ;; Only the overlay animates.  Refreshing keeps the row text stable.
+          (let ((spinner (car omnigent--indicators)))
+            (should (timerp omnigent--indicator-timer))
+            (should (equal (overlay-get spinner 'display) "⠋"))
+            (omnigent--indicator-tick (current-buffer))
+            (should (equal (overlay-get spinner 'display) "⠙")))
+          (omnigent-session-render)
           (beginning-of-line)
-          (should (looking-at "    | First ! "))
+          (should (looking-at "    First ⠋ "))
           (should (equal (omnigent-session--session-id-at-point) "a"))
           (let ((omnigent-sessions
                  (cons
@@ -501,8 +489,8 @@
                 (omnigent-sessions--project-lists
                  (make-hash-table :test 'equal)))
             (omnigent-session-render)
-            (should-not omnigent-session--busy-overlays)
-            (should-not omnigent--busy-timer))
+            (should-not omnigent--indicators)
+            (should-not omnigent--indicator-timer))
           (should
            (equal
             (mapcar
@@ -795,21 +783,19 @@
              (omnigent-conversation-test--status-prefix
               "background:")))
         (should
-         (eq
-          (get-text-property 0 'face prefix)
-          'omnigent-status-running)))
+         (eq (get-text-property 0 'face prefix) 'omnigent-shadow)))
       (should
        (eq
         (get-text-property
          (marker-position omnigent-conversation--pending-start) 'face)
-        'omnigent-session-archived))
+        'omnigent-shadow))
       (save-excursion
         (goto-char omnigent-conversation--pending-start)
         (search-forward "2 background")
         (should
          (eq
           (get-text-property (match-beginning 0) 'face)
-          'omnigent-session-archived)))
+          'omnigent-shadow)))
       (should (string-suffix-p "> " (buffer-string)))
       (ert-info
        ("The closed block leaves no hidden text before the composer")
@@ -875,8 +861,8 @@
         (omnigent-conversation-test--background-text)
         (concat
          "▼ 2 background processes\n\n"
-         "▶ \uf252 Wait for CI\n\n"
-         "▶ \uf2d3 make test\n\n")))
+         "▶ ⠋ Wait for CI\n\n"
+         "▶ x make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "Wait")
       (should
@@ -899,9 +885,9 @@
         (omnigent-conversation-test--background-text)
         (concat
          "▼ 2 background processes\n\n"
-         "▼ \uf252 Wait for CI\n"
+         "▼ ⠋ Wait for CI\n"
          "sleep 120\n\n"
-         "▶ \uf2d3 make test\n\n")))
+         "▶ x make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "sleep")
       (should
@@ -911,7 +897,7 @@
       (omnigent-conversation-fold-at-point t)
       (should
        (string-suffix-p
-        "▼ \uf2d3 make test\nmake test\n\n"
+        "▼ x make test\nmake test\n\n"
         (omnigent-conversation-test--background-text)))
       (should (string-suffix-p "> " (buffer-string))))))
 
@@ -1021,14 +1007,11 @@ has the steps `look', `fix' and `ship'.  Record each path in
       "▶ Plan: 1/3 done\n\n"))
     (goto-char omnigent-conversation--pending-start)
     (should (equal (get-text-property (point) 'line-prefix) "  "))
-    (should
-     (eq
-      (get-text-property (point) 'face) 'omnigent-session-archived))
+    (should (eq (get-text-property (point) 'face) 'omnigent-shadow))
     (search-forward "Plan")
     (should
      (eq
-      (get-text-property (match-beginning 0) 'face)
-      'omnigent-session-archived))
+      (get-text-property (match-beginning 0) 'face) 'omnigent-shadow))
     (goto-char omnigent-conversation--pending-start)
     (push-button)
     (should (= (point) omnigent-conversation--pending-start))
@@ -1037,19 +1020,20 @@ has the steps `look', `fix' and `ship'.  Record each path in
       (omnigent-conversation-test--background-text)
       (concat
        "▼ Plan: 1/3 done\n\n"
-       "▶  Investigate\n\n"
-       "▶  Fix\n\n"
-       "▶ [pending] Ship\n\n")))
+       "▶ ✓ Investigate\n\n"
+       "▶ ⠋ Fix\n\n"
+       "▶ ○ Ship\n\n")))
     (search-forward "Investigate")
-    (should (eq (get-text-property (match-beginning 0) 'face) nil))
-    (search-backward "")
     (should
      (eq
-      (get-text-property (point) 'face) 'omnigent-status-succeeded))
+      (get-text-property (match-beginning 0) 'face)
+      'omnigent-default))
+    (search-backward "✓")
+    (should (eq (get-text-property (point) 'face) 'omnigent-default))
     (omnigent-conversation-fold-at-point t)
     (should
      (string-search
-      "▼  Investigate\nFound it\n\nFind the cause.\n\n"
+      "▼ ✓ Investigate\nFound it\n\nFind the cause.\n\n"
       (omnigent-conversation-test--background-text)))
     (should
      (equal
@@ -1078,21 +1062,20 @@ Hide the block when every step is done."
       (omnigent-conversation-test--background-text)
       (concat
        "▼ Plan: 1/3 done, 1 needs input, 1 failed\n\n"
-       "▶  Investigate\n\n"
-       "▶  Fix\n\n"
-       "▶ [needs_input] Ship\n\n")))
+       "▶ ✓ Investigate\n\n"
+       "▶ x Fix\n\n"
+       "▶ ! Ship\n\n")))
     (goto-char omnigent-conversation--pending-start)
     (search-forward "Plan:")
     (should
      (eq
       (get-text-property (match-beginning 0) 'face)
-      'omnigent-conversation-error))
+      'omnigent-status-failed))
     (search-forward " Fix")
     (should
      (eq
-      (get-text-property (1- (point)) 'face)
-      'omnigent-conversation-error))
-    (search-forward "[needs_input] Ship")
+      (get-text-property (1- (point)) 'face) 'omnigent-status-failed))
+    (search-forward "! Ship")
     (should
      (eq
       (get-text-property (1- (point)) 'face)
@@ -1255,18 +1238,16 @@ Ignore the harness's own task events and skip a disabled journal."
         (omnigent-conversation-test--background-text)
         "▶ Tasks: 1/3 done\n\n"))
       (goto-char omnigent-conversation--pending-start)
-      (should
-       (eq
-        (get-text-property (point) 'face) 'omnigent-session-archived))
+      (should (eq (get-text-property (point) 'face) 'omnigent-shadow))
       (push-button)
       (should
        (equal
         (omnigent-conversation-test--background-text)
         (concat
          "▼ Tasks: 1/3 done\n\n"
-         " Write tests\n\n"
-         " Fixing the bug\n\n"
-         "[pending] Ship\n\n")))
+         "✓ Write tests\n\n"
+         "⠋ Fixing the bug\n\n"
+         "○ Ship\n\n")))
       (search-forward "Write tests")
       (should
        (equal
@@ -1287,7 +1268,7 @@ Ignore the harness's own task events and skip a disabled journal."
        (should
         (equal
          (omnigent-conversation-test--background-text)
-         "▼ Tasks: 0/1 done\n\n Shipping\n\n")))
+         "▼ Tasks: 0/1 done\n\n⠋ Shipping\n\n")))
       (ert-info
        ("The block hides when every item is completed")
        (omnigent-conversation--event
@@ -1358,7 +1339,7 @@ Ignore the harness's own task events and skip a disabled journal."
           (should
            (eq
             (get-text-property 0 'face (spinner id))
-            'omnigent-status-running))))
+            'omnigent-shadow))))
        (ert-info
         ("The spinner sits on the heading line")
         (let ((overlay
@@ -1520,7 +1501,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
             " "))
           (omnigent-conversation--event
            "response.created" '((response . ((id . "response")))))
-          (should (timerp omnigent--busy-timer))
+          (should (timerp omnigent--indicator-timer))
           (omnigent-conversation--event
            "response.output_text.delta" '((delta . "streaming")))
           (omnigent-conversation--transcript-render)
@@ -1532,17 +1513,16 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
            (equal
             (overlay-get
              omnigent-conversation--busy-overlay 'before-string)
-            "|"))
-          (omnigent--spinner-tick
-           (current-buffer) #'omnigent-conversation--busy-render)
+            "⠋"))
+          (omnigent--indicator-tick (current-buffer))
           (should
            (equal
             (overlay-get
              omnigent-conversation--busy-overlay 'before-string)
-            "/"))
+            "⠙"))
           (omnigent-conversation--event
            "response.completed" '((response . ((id . "response")))))
-          (should-not omnigent--busy-timer)
+          (should-not omnigent--indicator-timer)
           (should
            (equal
             (overlay-get
@@ -1564,7 +1544,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
            "response.created" '((response . ((id . "delivery")))))
           (omnigent-conversation--event
            "response.completed" '((response . ((id . "delivery")))))
-          (should (timerp omnigent--busy-timer))
+          (should (timerp omnigent--indicator-timer))
           (should-not
            (equal
             (overlay-get
@@ -1573,7 +1553,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
           (omnigent-conversation--event
            "session.status"
            '((status . "idle") (response_id . "native")))
-          (should-not omnigent--busy-timer))
+          (should-not omnigent--indicator-timer))
       (omnigent-conversation--busy-stop))))
 
 (ert-deftest
@@ -1583,15 +1563,14 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--event
      "session.status" '((status . "running")))
-    (should (timerp omnigent--busy-timer))
+    (should (timerp omnigent--indicator-timer))
     (omnigent-conversation--event
      "response.created" '((response . ((id . "follow-up")))))
-    (should (timerp omnigent--busy-timer))
+    (should (timerp omnigent--indicator-timer))
     (omnigent-conversation--event
      "response.completed" '((response . ((id . "follow-up")))))
-    (should (timerp omnigent--busy-timer))
-    (omnigent--spinner-tick
-     (current-buffer) #'omnigent-conversation--busy-render)
+    (should (timerp omnigent--indicator-timer))
+    (omnigent--indicator-tick (current-buffer))
     (should-not
      (equal
       (overlay-get
@@ -1599,7 +1578,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
       " "))
     (omnigent-conversation--event
      "session.status" '((status . "idle")))
-    (should-not omnigent--busy-timer)))
+    (should-not omnigent--indicator-timer)))
 
 (ert-deftest omnigent-conversation-refreshes-session-tree-after-turn
     ()
@@ -1642,10 +1621,10 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
              (pending_elicitations . []))))
       (omnigent-conversation--snapshot
        200 (cons '(status . "running") snapshot))
-      (should (timerp omnigent--busy-timer))
+      (should (timerp omnigent--indicator-timer))
       (omnigent-conversation--snapshot
        200 (cons '(status . "idle") snapshot))
-      (should-not omnigent--busy-timer))))
+      (should-not omnigent--indicator-timer))))
 
 (ert-deftest
     omnigent-conversation-busy-indicator-ignores-late-session-list-update
@@ -1661,14 +1640,14 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
         (omnigent-conversation--event
          "session.status"
          '((status . "running") (response_id . "turn")))
-        (should (timerp omnigent--busy-timer))
+        (should (timerp omnigent--indicator-timer))
         (omnigent-conversation--event
          "session.status" '((status . "idle") (response_id . "turn")))
-        (should-not omnigent--busy-timer)
+        (should-not omnigent--indicator-timer)
         (omnigent-sessions--frame
          '((type . "changed")
            (items . [((id . "conv_test") (status . "running"))])))
-        (should-not omnigent--busy-timer)))))
+        (should-not omnigent--indicator-timer)))))
 
 (ert-deftest
     omnigent-conversation-sandbox-progress-recovers-and-clears
@@ -1685,7 +1664,7 @@ in the attention face and a failure in the error face, without a spinner."
       (omnigent-conversation--snapshot
        200 (cons '(sandbox_status (stage . "cloning")) snapshot))
       (should-not buffer-read-only)
-      (should (timerp omnigent--busy-timer))
+      (should (timerp omnigent--indicator-timer))
       (ert-info
        ("A running stage shows in the status section with a spinner")
        (should
@@ -1697,17 +1676,17 @@ in the attention face and a failure in the error face, without a spinner."
          (get-text-property
           (+ 2 (omnigent-conversation-test--status-line "Cloning"))
           'face)
-         'omnigent-session-archived))
+         'omnigent-shadow))
        (should
         (eq
          (get-text-property
           0 'face
           (omnigent-conversation-test--status-prefix "sandbox:"))
-         'omnigent-status-running)))
+         'omnigent-shadow)))
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "action_required")))
       (should-not buffer-read-only)
-      (should-not omnigent--busy-timer)
+      (should-not omnigent--indicator-timer)
       (ert-info
        ("An action request uses the attention face without a spinner")
        (should
@@ -1738,7 +1717,7 @@ in the attention face and a failure in the error face, without a spinner."
        "session.sandbox_status"
        '((stage . "failed") (error . "Provider unavailable")))
       (should-not buffer-read-only)
-      (should-not omnigent--busy-timer)
+      (should-not omnigent--indicator-timer)
       (ert-info
        ("A failure uses the error face without a spinner")
        (should
@@ -1750,7 +1729,7 @@ in the attention face and a failure in the error face, without a spinner."
          (get-text-property
           (+ 2 (omnigent-conversation-test--status-line "Sandbox"))
           'face)
-         'omnigent-conversation-error)))
+         'omnigent-status-failed)))
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "ready")))
       (should-not buffer-read-only)
@@ -1805,7 +1784,7 @@ composer, each with its own spinner."
            (get-text-property
             0 'face
             (omnigent-conversation-test--status-prefix id))
-           'omnigent-status-running))))
+           'omnigent-shadow))))
       (ert-info
        ("Blocks without folds have no fold marker")
        (goto-char
@@ -2342,8 +2321,8 @@ composer, each with its own spinner."
          (type . "function_call_output")
          (call_id . "c")
          (output . "workspace")))))
-    (should (= (how-many "▶ \uf14a shell" (point-min) (point-max)) 1))
-    (should (string-match-p "\uf14a shell pwd" (buffer-string)))
+    (should (= (how-many "▶ ✓ shell" (point-min) (point-max)) 1))
+    (should (string-match-p "✓ shell pwd" (buffer-string)))
     (should
      (string-match-p
       "Arguments:\npwd\n\nOutput:\nworkspace" (buffer-string)))
@@ -2674,7 +2653,7 @@ composer, each with its own spinner."
             "[{\"type\":\"text\",\"text\":\"{\\\"error\\\": \\\"refused\\\"}\"}]")))))
       (omnigent-conversation--transcript-render)
       (goto-char (point-min))
-      (should (search-forward "\uf2d3 Message @Reviewer" nil t))
+      (should (search-forward "x Message @Reviewer" nil t))
       (should
        (eq
         (get-text-property (match-beginning 0) 'face)
@@ -2710,9 +2689,7 @@ composer, each with its own spinner."
     (goto-char (point-min))
     (should (looking-at "▶ Ran 1 command, read 1 file, made 1 edit"))
     (should
-     (eq
-      (get-text-property (+ (point) 2) 'face)
-      'omnigent-session-archived))
+     (eq (get-text-property (+ (point) 2) 'face) 'omnigent-shadow))
     (search-forward "ls -la")
     (should (invisible-p (match-beginning 0)))
     (goto-char (point-min))
@@ -2720,16 +2697,12 @@ composer, each with its own spinner."
     (should
      (looking-at "▼ Ran 1 command, read 1 file, made 1 edit\n\n▶"))
     (should
-     (eq
-      (get-text-property (+ (point) 2) 'face)
-      'omnigent-session-archived))
+     (eq (get-text-property (+ (point) 2) 'face) 'omnigent-shadow))
     (forward-line 2)
     (should (equal (get-text-property (point) 'line-prefix) "    "))
     (should (equal (get-text-property (point) 'wrap-prefix) "     "))
     (should-not
-     (eq
-      (get-text-property (+ (point) 2) 'face)
-      'omnigent-session-archived))
+     (eq (get-text-property (+ (point) 2) 'face) 'omnigent-shadow))
     (search-forward "ls -la")
     (goto-char (match-beginning 0))
     (should-not (invisible-p (point)))
@@ -2929,7 +2902,7 @@ ls -la
               (progn
                 (should
                  (string-prefix-p
-                  (concat "▼ \uf14a " heading "\n" body) text))
+                  (concat "▼ ✓ " heading "\n" body) text))
                 (when (member name '("shell" "Bash"))
                   (let ((fence (string-search "```" text)))
                     (should (get-text-property fence 'face text))))
@@ -2937,8 +2910,7 @@ ls -la
                        name '("web_search" "WebSearch" "WebFetch"))
                   (should
                    (equal
-                    text
-                    (concat "▼ \uf14a " heading "\n" body "\n\n")))))
+                    text (concat "▼ ✓ " heading "\n" body "\n\n")))))
             (should (string-empty-p text))))))))
 
 (ert-deftest omnigent-conversation-edit-tool-renders-diff-mode-patch
@@ -2957,7 +2929,7 @@ ls -la
       (omnigent-conversation--tool-dispatch "edit" item outputs)
       (let* ((text (buffer-string))
              (patch-start (string-match "--- a/file.el" text)))
-        (should (string-match-p "▶ \uf14a edit /repo/file.el" text))
+        (should (string-match-p "▶ ✓ edit /repo/file.el" text))
         (should patch-start)
         (should (get-text-property patch-start 'invisible text))
         (puthash "edit" t omnigent-conversation--folds)
@@ -3886,11 +3858,11 @@ Pass the prefix argument through to choose steering or queueing."
       (should (eq canceled 'timer))
       (should-not omnigent--refresh-timer))))
 
-(ert-deftest omnigent-session-graphical-status-markers-use-left-fringe
-    ()
-  "Use the same status face for each row and its left fringe marker."
+(ert-deftest omnigent-session-row-indicator-column ()
+  "Align pending and unread indicators and propagate root requests."
   (let ((omnigent-session--last-visits (make-hash-table :test 'equal))
         (omnigent-session--visiting nil)
+        (omnigent-session--folded-projects nil)
         (omnigent-sessions
          '(((id . "pending")
             (title . "Pending")
@@ -3902,33 +3874,30 @@ Pass the prefix argument through to choose steering or queueing."
     (unwind-protect
         (with-current-buffer (get-buffer-create "*omnigent-sessions*")
           (omnigent-session-mode)
-          (cl-letf (((symbol-function 'display-graphic-p)
-                     (lambda (&optional _) t))
-                    ((symbol-function 'omnigent--session-age)
+          (cl-letf (((symbol-function 'omnigent--session-age)
                      (lambda (_) "1hr")))
             (omnigent-session-render)
             (goto-char (point-min))
             (dolist (row
-                     '(("Pending"
-                        omnigent-session-exclamation
-                        omnigent-session-attention)
-                       ("Updated"
-                        omnigent-session-dot
-                        omnigent-session-unread)))
+                     '(("Pending ! 1hr" omnigent-status-attention)
+                       ("Updated ● 1hr" omnigent-status-unread)))
               (search-forward (car row))
-              (should (looking-at " 1hr$"))
               (should
                (eq
-                (get-text-property (1- (point)) 'face) (nth 2 row)))
+                (get-text-property (- (point) 5) 'face) (cadr row)))
               (should
-               (seq-some
-                (lambda (overlay)
-                  (when-let* ((marker
-                               (overlay-get overlay 'before-string)))
-                    (equal
-                     (get-text-property 0 'display marker)
-                     (cons 'left-fringe (cdr row)))))
-                (overlays-at (line-beginning-position)))))
+               (equal
+                (get-text-property
+                 (- (point) 6) 'display)
+                '(space :align-to (- right 6)))))
+            (let ((omnigent-session--folded-projects '(unassigned)))
+              (omnigent-session-render)
+              (goto-char (point-min))
+              (should (looking-at "▸ Unassigned !$"))
+              (should
+               (eq
+                (get-text-property (point) 'face)
+                'omnigent-status-attention)))
             (setq omnigent-session--visiting "updated")
             (omnigent-session-render)
             (goto-char (point-min))
@@ -3936,7 +3905,7 @@ Pass the prefix argument through to choose steering or queueing."
             (should
              (eq
               (get-text-property (1- (point)) 'face)
-              'omnigent-session-idle))
+              'omnigent-default))
             (should-not (overlays-at (line-beginning-position)))))
       (kill-buffer "*omnigent-sessions*"))))
 
@@ -3968,7 +3937,7 @@ Pass the prefix argument through to choose steering or queueing."
                 (search-forward "Title ")
                 (should
                  (eq
-                  (not (null omnigent-session--busy-overlays))
+                  (not (null omnigent--indicators))
                   (not
                    (null
                     (and state
@@ -3978,15 +3947,21 @@ Pass the prefix argument through to choose steering or queueing."
                  (eq
                   (get-text-property (line-beginning-position) 'face)
                   (cond
+                   ((member '(status . "idle") state)
+                    'omnigent-default)
                    (state
-                    'omnigent-session-idle)
+                    'omnigent-status-running)
                    (t
-                    'omnigent-session-unread))))
+                    'omnigent-status-unread))))
                 (should
                  (looking-at
-                  (if state
-                      "1hr$"
-                    "• 1hr$")))))))
+                  (cond
+                   ((not state)
+                    "● 1hr$")
+                   ((member '(status . "idle") state)
+                    "1hr$")
+                   (t
+                    "⠋ 1hr$"))))))))
       (kill-buffer "*omnigent-sessions*"))))
 
 (ert-deftest omnigent-session-side-window-size ()
@@ -4332,11 +4307,11 @@ Pass the prefix argument through to choose steering or queueing."
        (status . "failed"))
      80 0 nil)
     (goto-char (point-min))
-    (search-forward "[failed] Build")
+    (search-forward "Build x")
     (should
      (eq
       (get-text-property (match-beginning 0) 'face)
-      'omnigent-session-failed))))
+      'omnigent-status-failed))))
 
 (ert-deftest omnigent-session-pr-status-faces ()
   "Keep the PR state and check result distinct in one button."
@@ -4344,32 +4319,40 @@ Pass the prefix argument through to choose steering or queueing."
          (make-hash-table :test 'equal))
         (url "https://github.com/example/project/pull/42"))
     (pcase-dolist (`(,state ,draft ,checks ,status ,face)
-                   '(("OPEN" :json-false nil "open" link)
-                     ("OPEN" nil "passed" "open · checks passed" link)
-                     ("OPEN" nil "failed" "open · checks failed" link)
+                   '(("OPEN" :json-false nil "open" omnigent-default)
+                     ("OPEN"
+                      nil
+                      "passed"
+                      "open · checks passed"
+                      omnigent-default)
+                     ("OPEN"
+                      nil
+                      "failed"
+                      "open · checks failed"
+                      omnigent-default)
                      ("OPEN"
                       nil
                       "running"
                       "open · checks running"
-                      link)
-                     ("OPEN" t nil "draft" omnigent-status-inactive)
+                      omnigent-default)
+                     ("OPEN" t nil "draft" omnigent-shadow)
                      ("OPEN"
                       t
                       "passed"
                       "draft · checks passed"
-                      omnigent-status-inactive)
+                      omnigent-shadow)
                      ("OPEN"
                       t
                       "failed"
                       "draft · checks failed"
-                      omnigent-status-inactive)
+                      omnigent-shadow)
                      ("OPEN"
                       t
                       "running"
                       "draft · checks running"
-                      omnigent-status-inactive)
-                     ("MERGED" nil nil "merged" omnigent-pr-resolved)
-                     ("CLOSED" t nil "closed" omnigent-pr-resolved)))
+                      omnigent-shadow)
+                     ("MERGED" nil nil "merged" omnigent-resolved)
+                     ("CLOSED" t nil "closed" omnigent-resolved)))
       (puthash
        "items"
        `(((url . ,url)
@@ -4780,7 +4763,7 @@ Pass the prefix argument through to choose steering or queueing."
             (point-min) omnigent-conversation--request-start)))
       (should
        (string-suffix-p
-        "\n\n\uf14a Conversation compacted\n\nYou:\nHello\n\n" text))
+        "\n\n✓ Conversation compacted\n\nYou:\nHello\n\n" text))
       (should-not (string-match-p "User asked" text)))))
 
 (defun omnigent-conversation-test--transcript-text ()
@@ -4816,8 +4799,8 @@ block to the transcript."
        (get-text-property
         0 'face
         (omnigent-conversation-test--status-prefix "compaction:"))
-       'omnigent-status-running))
-     (should (timerp omnigent--busy-timer)))
+       'omnigent-shadow))
+     (should (timerp omnigent--indicator-timer)))
     (omnigent-conversation--event
      "response.compaction.completed" '((total_tokens . 8)))
     (ert-info
@@ -4825,13 +4808,11 @@ block to the transcript."
      (should
       (equal
        (omnigent-conversation-test--transcript-text)
-       "\uf14a Conversation compacted\n\n"))
+       "✓ Conversation compacted\n\n"))
      (should
-      (eq
-       (get-text-property (point-min) 'face)
-       'omnigent-status-succeeded))
+      (eq (get-text-property (point-min) 'face) 'omnigent-shadow))
      (should (equal (omnigent-conversation-test--background-text) ""))
-     (should-not omnigent--busy-timer))))
+     (should-not omnigent--indicator-timer))))
 
 (ert-deftest omnigent-conversation-compaction-failure-removes-block ()
   "Remove the compaction status block when compaction fails.
@@ -4871,7 +4852,7 @@ Add nothing to the transcript."
     (should
      (equal
       (omnigent-conversation-test--transcript-text)
-      "\uf14a Conversation compacted\n\n"))))
+      "✓ Conversation compacted\n\n"))))
 
 (ert-deftest omnigent-conversation-refresh-preserves-active-region ()
   "Keep both ends of a selection when the reply and earlier text grow."

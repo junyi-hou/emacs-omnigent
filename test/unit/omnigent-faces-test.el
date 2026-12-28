@@ -3,46 +3,57 @@
 (require 'ert)
 (require 'omnigent-faces)
 
-(ert-deftest omnigent-spinner-lifecycle ()
-  "Reuse one timer per buffer and stop it on mode changes and buffer death."
-  (let ((buffer (generate-new-buffer " *omnigent-spinner*"))
-        timer
-        frame)
+(ert-deftest omnigent-indicators-share-animation ()
+  "Animate unrelated lists in sync without changing static indicators."
+  (let ((buffer (generate-new-buffer " *omnigent-indicators*"))
+        timer)
     (unwind-protect
         (with-current-buffer buffer
-          (let ((render (lambda (glyph) (setq frame glyph))))
-            (omnigent-spinner-start render)
-            (setq timer omnigent--busy-timer)
-            (should (equal frame "|"))
-            (omnigent--spinner-tick (current-buffer) render)
-            (omnigent-spinner-start render)
-            (should (eq timer omnigent--busy-timer))
-            (should (equal frame "/"))
-            (fundamental-mode)
-            (should-not (memq timer timer-list))
-            (omnigent-spinner-start render)
-            (setq timer omnigent--busy-timer)
-            (should (equal frame "|"))))
+          (omnigent-indicator-insert "!" 'omnigent-status-attention)
+          (should-not omnigent--indicator-timer)
+          (let ((first
+                 (omnigent-indicator-insert
+                  '("a" "b") 'omnigent-default)))
+            (setq timer omnigent--indicator-timer)
+            (let ((second
+                   (omnigent-indicator-insert
+                    '("1" "2" "3") 'omnigent-shadow)))
+              (should (eq timer omnigent--indicator-timer))
+              (dotimes (_ 2)
+                (omnigent--indicator-tick buffer))
+              (should (equal (overlay-get first 'display) "a"))
+              (should (equal (overlay-get second 'display) "3"))
+              (should
+               (eq
+                (get-text-property 0 'face
+                                   (overlay-get second 'display))
+                'omnigent-shadow))
+              (should (equal (buffer-string) "!a1"))
+              (erase-buffer)
+              (omnigent--indicator-tick buffer)
+              (should-not (memq timer timer-list))))
+          (omnigent-indicator-insert
+           omnigent-indicator-running 'omnigent-default)
+          (setq timer omnigent--indicator-timer)
+          (fundamental-mode)
+          (should-not (memq timer timer-list))
+          (omnigent-indicator-insert
+           omnigent-indicator-running 'omnigent-default)
+          (setq timer omnigent--indicator-timer))
       (kill-buffer buffer))
     (should-not (memq timer timer-list))))
 
 (ert-deftest omnigent-status-inheritance ()
-  "Keep existing face names and share their default meanings."
+  "Use shared faces with theme defaults."
   (pcase-dolist (`(,face ,parent)
-                 '((omnigent-session-failed omnigent-status-failed)
-                   (omnigent-conversation-error
-                    omnigent-status-failed)
-                   (omnigent-session-attention
-                    omnigent-status-attention)
-                   (omnigent-session-archived
-                    omnigent-status-inactive)
-                   (omnigent-automation-failed omnigent-status-failed)
-                   (omnigent-automation-running
-                    omnigent-status-running)
-                   (omnigent-automation-succeeded
-                    omnigent-status-succeeded)
-                   (omnigent-automation-inactive
-                    omnigent-status-inactive)))
+                 '((omnigent-default default)
+                   (omnigent-shadow shadow)
+                   (omnigent-resolved omnigent-shadow)
+                   (omnigent-status-running warning)
+                   (omnigent-status-succeeded success)
+                   (omnigent-status-unread success)
+                   (omnigent-status-attention warning)
+                   (omnigent-status-failed error)))
     (should (eq (face-attribute face :inherit) parent))))
 
 (provide 'omnigent-faces-test)

@@ -28,6 +28,11 @@ end the group. When a group contains reasoning and calls, use a summary such as
 fold state. Opening the group shows reasoning text and individual call folds in
 transcript order. A call keeps its fold state when the group closes.
 
+Use `omnigent-shadow` for top-level tool headings and `omnigent-default`
+for nested calls. Use `omnigent-status-failed` for failures. Give each
+indicator the face of its text. Keep `omnigent-conversation-fold-marker`
+on tool folds at both levels.
+
 Separate blocks with a blank line. Use distinct headings and faces for error
 and elicitation blocks, without literal borders. A fold has a `▶` or `▼`
 header followed by its body. Bodies are flush left. Reasoning, tool groups,
@@ -44,7 +49,7 @@ both limits deterministically on refresh. Fetching omitted content is deferred;
 mark the constants with a `ponytail:` comment naming that upgrade path.
 
 Faces: `omnigent-conversation-prompt` for the composer prompt and message labels,
-`omnigent-conversation-reasoning` for reasoning, and `omnigent-conversation-error`
+`omnigent-conversation-reasoning` for reasoning, and `omnigent-status-failed`
 for error headings and interrupt markers. Apply Markdown to ready messages and
 highlight composer text as described in [Markdown](#markdown).
 Show the session plan in the plan block described in

@@ -321,10 +321,15 @@ nearest surviving row before it. Indent each child session one level
 below its parent. Apply the same rule to descendants at every level.
 Follow the [child session freshness rules](#child-session-freshness).
 
-Show each session on one line. Show the conversation spinner before the
-title of each running or waiting session. Show `!` in the left fringe
-when an elicitation is pending. If the fringe is unavailable, show `!`
-next to the age. Use the child's WebSocket `pending_elicitations_count`
+Show each session on one line. Reserve one indicator column between
+the title and the right-aligned age. Keep it aligned across all depths
+and age lengths. Leave it empty when idle. Prefix muted project and
+session titles with `[x]`. Muting does not occupy the indicator column.
+
+Show `!` on a collapsed project when any root or descendant needs input.
+Use the attention face for the project heading and its indicator. When
+the project is open, show the request on the visible session instead.
+Use the child's WebSocket `pending_elicitations_count`
 for its marker. If a fold hides a child with a pending request, show
 the marker on the visible folded ancestor. Stop using a child's cached
 count for that ancestor when its watch ends. Keep
@@ -384,32 +389,32 @@ Use `M-x customize-face` to change a status across buffers. The shared
 faces inherit theme colors and specify no background. Keep the labels,
 markers and spinners visible when the current line is highlighted.
 
-| Shared face | Inherits | Indicators |
+| Face | Inherits | Use |
 |---|---|---|
-| `omnigent-status-running` | `font-lock-keyword-face` | Session and conversation spinners, connection progress, active tools, background work, compaction, running PR checks and starting or running automations |
-| `omnigent-status-succeeded` | `success` | Successful tools, completed background work and compaction, passed PR checks and successful runs |
-| `omnigent-status-failed` | `error` | Failed sessions, conversation errors, failed tools, background processes, sandbox failures, failed PR checks and failed runs |
-| `omnigent-status-attention` | `warning` | Session and project requests, conversation prompts for action, sandbox requests and run approvals |
-| `omnigent-status-inactive` | `shadow` | Archived sessions, draft PRs, paused or completed automations and skipped runs |
+| `omnigent-resolved` | `omnigent-shadow` with strike-through | Closed or merged PRs |
+| `omnigent-default` | `default` | Idle sessions, open or unknown PRs and nested items |
+| `omnigent-shadow` | `shadow` | Archived sessions, draft PRs, inactive automations, tool and status headings |
+| `omnigent-status-running` | `warning` | Busy sessions, running PR checks and active automation runs |
+| `omnigent-status-succeeded` | `success` | Passed PR checks and successful runs |
+| `omnigent-status-failed` | `error` | Failures and errors |
+| `omnigent-status-attention` | `warning` | Requests for input |
+| `omnigent-status-unread` | `success` | Unread sessions |
 
-Existing session, conversation and automation faces inherit these defaults.
-An explicit customization of a child face still takes precedence. Session
-and project requests now share `omnigent-session-attention`. Unread rows
-inherit `success` directly, so changes to the shared outcome face do not
-affect them. Idle sessions keep `omnigent-session-idle`. Prefix failed
-sessions with `[failed]`. The conversation SVG header contains settings
-and usage only. It keeps `diff-header`.
+Use these faces directly. The indicator takes the face of the text it
+belongs to. Use Braille dots for busy work, `✓` for done, `x` for
+failure, `!` for attention, `●` for unread and `○` for pending.
+Define each indicator in `omnigent-faces.el`. Use a string for a static
+glyph and a list of strings for animation. Advance all lists with one
+timer per buffer. Each list wraps at its own length.
 
-Use `omnigent-session-attention` for a session row with `!` and its marker. Show a
-dot in the left fringe of an idle session when its server update time
-is later than the end of its last visit. If the fringe is unavailable,
-show the dot before the age. Use `omnigent-session-unread` for the row and its
-dot. The attention marker takes priority. A visit lasts while the
-conversation is selected in a visible window. Clear the dot when a
-visit starts. For rows without a marker, use the idle, failed, or
-archived face. Use the archived face for these rows regardless of the
-reported status of the archived session. Omit the spinner for archived
-sessions.
+Choose the session face and indicator together. Attention takes priority
+over busy, busy over unread, and unread over idle. Show `x` for a failed
+session. Archived rows stay muted without an indicator. Mark an idle
+session unread when the server update time is later than the end of
+its last visit. A visit lasts while the conversation is selected in a
+visible window. Clear the dot when a visit starts. The conversation SVG
+header keeps `diff-header` for settings and usage.
+
 Show failed actions with the action, session title, and available status and
 diagnostics. Follow the [API callback
 design](transport.md#validation-and-error-presentation) for one-shot

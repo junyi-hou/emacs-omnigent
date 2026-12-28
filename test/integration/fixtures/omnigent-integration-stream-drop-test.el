@@ -58,7 +58,7 @@
            (not (omnigent-conversation--busy-p))
            (eq
             (omnigent-integration--session-row-face id)
-            'omnigent-session-idle))))))
+            'omnigent-default))))))
 
 (defun omnigent-integration--status-section-text ()
   "Return the text of the current conversation's status section.
@@ -190,7 +190,7 @@ and ends at the composer."
                          nil
                          #'equal)
                         'line-prefix))
-                      'omnigent-status-running))))
+                      'omnigent-shadow))))
                  (ert-info
                   ("The numbered reply begins streaming after reconnect")
                   (omnigent-integration--wait
@@ -312,8 +312,8 @@ and ends at the composer."
                               (memq
                                (omnigent-integration--session-row-face
                                 id)
-                               '(omnigent-session-idle
-                                 omnigent-session-unread))))))
+                               '(omnigent-default
+                                 omnigent-status-unread))))))
                       (ert-test-failed
                        (let* ((current-stream
                                omnigent-conversation--stream)
