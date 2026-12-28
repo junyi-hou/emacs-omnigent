@@ -12,7 +12,7 @@
 ;;; Status indicators
 
 (defconst omnigent-indicator-running
-  '("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
+  '("⡹" "⢸" "⣱" "⣬" "⣎" "⡇" "⢏" "⡛")
   "Frames for work in progress.")
 
 (defconst omnigent-indicator-success "✓"

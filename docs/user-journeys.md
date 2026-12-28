@@ -17,10 +17,10 @@ and how to update this list.
 | Jump between user and agent prompts | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
-| Follow delegated work with a Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
+| Follow delegated work with a full-height Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
 | Follow the agent's plan in the status section, see pending, running, completed and failed steps and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
-| Follow the agent's own to-do list with ○, Braille dots and ✓ in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
+| Follow the agent's own to-do list with ○, full-height Braille dots and ✓ in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
 | Read a table with symbol glyphs, such as ✓, aligned in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
 | Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |

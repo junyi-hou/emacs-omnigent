@@ -474,12 +474,12 @@
           (omnigent-session-render)
           (let ((spinner (car omnigent--indicators)))
             (should (timerp omnigent--indicator-timer))
-            (should (equal (overlay-get spinner 'display) "⠋"))
+            (should (equal (overlay-get spinner 'display) "⡹"))
             (omnigent--indicator-tick (current-buffer))
-            (should (equal (overlay-get spinner 'display) "⠙")))
+            (should (equal (overlay-get spinner 'display) "⢸")))
           (omnigent-session-render)
           (beginning-of-line)
-          (should (looking-at "    First ⠋ "))
+          (should (looking-at "    First ⡹ "))
           (should (equal (omnigent-session--session-id-at-point) "a"))
           (let ((omnigent-sessions
                  (cons
@@ -861,7 +861,7 @@
         (omnigent-conversation-test--background-text)
         (concat
          "▼ 2 background processes\n\n"
-         "▶ ⠋ Wait for CI\n\n"
+         "▶ ⡹ Wait for CI\n\n"
          "▶ x make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
       (search-forward "Wait")
@@ -885,7 +885,7 @@
         (omnigent-conversation-test--background-text)
         (concat
          "▼ 2 background processes\n\n"
-         "▼ ⠋ Wait for CI\n"
+         "▼ ⡹ Wait for CI\n"
          "sleep 120\n\n"
          "▶ x make test\n\n")))
       (goto-char omnigent-conversation--pending-start)
@@ -1021,7 +1021,7 @@ has the steps `look', `fix' and `ship'.  Record each path in
       (concat
        "▼ Plan: 1/3 done\n\n"
        "▶ ✓ Investigate\n\n"
-       "▶ ⠋ Fix\n\n"
+       "▶ ⡹ Fix\n\n"
        "▶ ○ Ship\n\n")))
     (search-forward "Investigate")
     (should
@@ -1246,7 +1246,7 @@ Ignore the harness's own task events and skip a disabled journal."
         (concat
          "▼ Tasks: 1/3 done\n\n"
          "✓ Write tests\n\n"
-         "⠋ Fixing the bug\n\n"
+         "⡹ Fixing the bug\n\n"
          "○ Ship\n\n")))
       (search-forward "Write tests")
       (should
@@ -1268,7 +1268,7 @@ Ignore the harness's own task events and skip a disabled journal."
        (should
         (equal
          (omnigent-conversation-test--background-text)
-         "▼ Tasks: 0/1 done\n\n⠋ Shipping\n\n")))
+         "▼ Tasks: 0/1 done\n\n⡹ Shipping\n\n")))
       (ert-info
        ("The block hides when every item is completed")
        (omnigent-conversation--event
@@ -1513,13 +1513,13 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
            (equal
             (overlay-get
              omnigent-conversation--busy-overlay 'before-string)
-            "⠋"))
+            "⡹"))
           (omnigent--indicator-tick (current-buffer))
           (should
            (equal
             (overlay-get
              omnigent-conversation--busy-overlay 'before-string)
-            "⠙"))
+            "⢸"))
           (omnigent-conversation--event
            "response.completed" '((response . ((id . "response")))))
           (should-not omnigent--indicator-timer)
@@ -4095,7 +4095,7 @@ Pass the prefix argument through to choose steering or queueing."
                    ((member '(status . "idle") state)
                     "1hr$")
                    (t
-                    "⠋ 1hr$"))))))))
+                    "⡹ 1hr$"))))))))
       (kill-buffer "*omnigent-sessions*"))))
 
 (ert-deftest omnigent-session-side-window-size ()
