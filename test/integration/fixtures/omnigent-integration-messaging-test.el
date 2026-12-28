@@ -1333,6 +1333,41 @@ Submit a text field, then pick one dropdown and leave another unanswered."
        "Decline"
        '((action . "decline"))))
      (ert-info
+      ("Inspect a whole native call and its grants before approving")
+      (let ((command (concat "echo " (make-string 2000 ?x))))
+        (omnigent-integration--answer-request
+         id
+         "elicit_integration_whole_call"
+         "Run the long build?"
+         `(,@approval
+           (content_preview . "Bash({\"command\": \"echo xx")
+           (tool_input
+            .
+            ((command . ,command)
+             (networkApprovalContext
+              . ((host . "pypi.org") (protocol . "https")))
+             (environmentId . "env_1"))))
+         "Approve"
+         '((action . "accept"))
+         (lambda ()
+           (let ((text
+                  (buffer-substring-no-properties
+                   omnigent-conversation--request-start
+                   omnigent-conversation--pending-start)))
+             (ert-info
+              ("The whole command appears, not the cut preview")
+              (should
+               (string-search (concat "\n" command "\n") text)))
+             (ert-info
+              ("The requested grants appear")
+              (should
+               (string-search
+                (concat
+                 "Grants requested:\n\n"
+                 "- Network host: `https://pypi.org`\n"
+                 "- Environment: `env_1`")
+                text))))))))
+     (ert-info
       ("Submit a schema answer")
       (omnigent-integration--answer-request
        id
