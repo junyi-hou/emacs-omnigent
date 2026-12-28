@@ -1096,14 +1096,14 @@
             (should
              (equal omnigent-conversation--response-id "native"))
             (should omnigent-conversation--section-id)
-            (should (timerp omnigent-conversation--busy-timer))
+            (should (timerp omnigent--busy-timer))
             (omnigent-conversation--event
              "session.status" `((status . ,status)))
-            (should-not omnigent-conversation--busy-timer)
+            (should-not omnigent--busy-timer)
             (should-not omnigent-conversation--response-id)
             (should-not omnigent-conversation--section-id))
-        (when omnigent-conversation--busy-timer
-          (cancel-timer omnigent-conversation--busy-timer))))))
+        (when omnigent--busy-timer
+          (cancel-timer omnigent--busy-timer))))))
 
 (ert-deftest omnigent-conversation-idless-sections-reconcile-in-order
     ()
@@ -1886,7 +1886,7 @@
           (omnigent-conversation-send)
           (should (= starts 2))
           (should-not buffer-read-only)
-          (should (timerp omnigent-conversation--busy-timer))
+          (should (timerp omnigent--busy-timer))
           (should
            (string-search
             "  Reconnecting session\n\n"
@@ -1914,7 +1914,7 @@
             (when (memq 'snapshot order)
               '("send this"))))
           (should-not omnigent-conversation--reconnecting-send)
-          (should-not omnigent-conversation--busy-timer)
+          (should-not omnigent--busy-timer)
           (should-not buffer-read-only)
           (should
            (string-suffix-p
