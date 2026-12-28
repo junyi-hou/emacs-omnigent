@@ -163,17 +163,33 @@ pending messages. Keep the target session clear in each buffer. See
 [composer.md](composer.md) for the composer and
 [transcript-rendering.md](transcript-rendering.md) for transcript blocks.
 
+### Sections
+
+The buffer has three sections, from top to bottom:
+
+1. **History** holds the session's items: the transcript, then pending
+   requests, then pending messages. Incoming output goes into the
+   transcript.
+2. **Status** holds a status block for each part of the session's current
+   state. See [Status blocks](#status-blocks). Status blocks are not
+   transcript items.
+3. **Composer** holds the prompt and the input. The turn's busy indicator
+   stays in the prompt's column. See [composer.md](composer.md).
+
 ### Status blocks
 
-Show up to four status blocks between the pending messages and the
-composer, in this order: the goal, the plan, tasks, and background
-processes. Format each block like a tool group, with the same indentation
-and blank lines. Close each block by default. Show each heading in the
+Show a status block for each active state, in this order: the goal, the
+plan, tasks, background processes, compaction, sandbox provisioning, and
+reconnection. Show all active blocks at the same time. Format each block
+like a tool group, with the same indentation and blank lines. Give a block
+a fold marker only when it has more to show: the goal, the plan, tasks,
+and background processes. Show the text of a block without a fold where a
+fold heading starts. Close each fold by default. Show each heading in the
 `omnigent-session-archived` face, except where this section names another
 face. Show the text inside an open block in the default face. Keep point
 on a block when a fold in it opens or closes. While a block is busy, show
-the spinner in the two columns before its heading's fold marker. Animate
-all spinners with the same frame.
+the spinner in the two columns before its heading. Animate all spinners
+with the same frame.
 
 When a Codex session has a goal, show `Goal: STATUS` as its heading. Open
 the fold to read the objective. Close the fold when the objective changes.
@@ -252,6 +268,8 @@ and `activeForm`, and can have an `id`:
   `activeForm` instead, such as `Fixing the bug` for `Fix the bug`.
 - Show to-dos without folds. They have no further text to show.
 
+#### Background processes block
+
 While background processes run, show a block with this heading format:
 
 ```
@@ -270,6 +288,28 @@ snapshot, a `session.status` event that carries the count, and the
 `session.background_tasks` event. A `session.status` event without a count
 keeps the processes. A failed status clears them. Do not detect background
 processes in the client.
+
+#### Session state blocks
+
+These blocks have no fold:
+
+- **Compaction** shows `Compacting conversation` while the server compacts
+  the conversation, and is busy while it shows. Hide it when compaction
+  completes or fails, and after a snapshot. A completed compaction adds a
+  transcript block. See
+  [transcript-rendering.md](transcript-rendering.md#blocks-and-folds).
+- **Sandbox provisioning** shows the stage of a managed sandbox while the
+  agent starts: `Provisioning sandbox`, `Cloning repositories`,
+  `Connecting host`, or `Starting agent`. It is busy in these stages. When
+  provisioning fails, show `Sandbox provisioning failed (ERROR)` in the
+  error face. When the provider needs user action, show the server's
+  instructions, or `Sandbox provisioning needs your attention`, in the
+  `omnigent-status-attention` face. Hide the block when the sandbox is
+  ready. See
+  [session-tree.md](session-tree.md#managed-sandbox-provisioning).
+- **Reconnection** shows `Reconnecting session` while a send waits for the
+  session to reconnect, and is busy while it shows. See
+  [reconnection.md](reconnection.md).
 
 ### Header
 
@@ -293,8 +333,7 @@ snapshots and stream events.
 ### Boundaries
 
 The conversation implementation must keep separate boundaries for transcript,
-request blocks, pending messages, the goal, the plan, tasks, background
-processes, and composer.
+request blocks, pending messages, each status block, and composer.
 Place request blocks above pending messages. Stream insertion and transcript
 refresh must not overwrite request drafts or composer text. Incoming output
 must not move point from the composer or interrupt typing. Follow incoming
