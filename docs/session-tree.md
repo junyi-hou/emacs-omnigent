@@ -394,7 +394,7 @@ markers and spinners visible when the current line is highlighted.
 | `omnigent-resolved` | `omnigent-shadow` with strike-through | Closed or merged PRs |
 | `omnigent-default` | `default` | Idle sessions, open or unknown PRs and nested items |
 | `omnigent-shadow` | `shadow` | Archived sessions, draft PRs, inactive automations, tool and status headings |
-| `omnigent-status-running` | `warning` | Busy sessions, running PR checks and active automation runs |
+| `omnigent-status-running` | `font-lock-function-name-face` | Busy sessions, running PR checks and active automation runs |
 | `omnigent-status-succeeded` | `success` | Passed PR checks and successful runs |
 | `omnigent-status-failed` | `error` | Failures and errors |
 | `omnigent-status-attention` | `warning` | Requests for input |
