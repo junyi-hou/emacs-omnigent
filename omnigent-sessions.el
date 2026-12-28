@@ -2795,7 +2795,7 @@ Use FACE for the PR state and preserve the check result face."
       (t
        "▾ ")))
     (when busy
-      (insert (omnigent-spinner-frame) " ")
+      (insert (aref omnigent--busy-frames 0) " ")
       (let ((overlay (make-overlay (- (point) 2) (1- (point)) nil t)))
         (overlay-put overlay 'omnigent-session-busy t)
         (overlay-put overlay 'face 'omnigent-status-running)

@@ -489,6 +489,9 @@
               (append omnigent--busy-frames nil)))
             (should-not (equal frame (overlay-get spinner 'display))))
           (omnigent-session-render)
+          ;; Only the overlay animates.  Refreshing keeps the row text stable.
+          (beginning-of-line)
+          (should (looking-at "    | First ! "))
           (should (equal (omnigent-session--session-id-at-point) "a"))
           (let ((omnigent-sessions
                  (cons
