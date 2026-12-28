@@ -477,7 +477,15 @@ requests, not transcript items. Do not move point when a new request
 arrives. Use the same display indentation as transcript
 messages. Format the heading and reason as Markdown. Show the command
 in a fenced code block and the working directory as inline code in a
-block quote when the request includes them. Use the request message as
+block quote when the request includes them. Show the whole native call
+when the request includes it, because `content_preview` is cut off. Take
+the command from `tool_input.command` when `command` is absent. Show the
+`tool_input` description when it differs from the reason. Show the
+remaining `tool_input` fields as a JSON block. List
+`networkApprovalContext`, `additionalPermissions` and `environmentId`
+under `Grants requested`. Show a Claude `file_edit` as a `diff` block
+under its file path. Codex posts a pending file change to the
+transcript before its approval. Use the request message as
 the prompt for questions and for approvals without a reason or
 command. Show `Approve` and `Decline` for approvals and `Submit` and
 `Decline` for questions. Treat an internal `/approve/...` URL as an

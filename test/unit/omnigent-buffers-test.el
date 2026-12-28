@@ -3404,6 +3404,140 @@ ls -la
        omnigent-conversation--widgets)
       '(decline accept)))))
 
+(defun omnigent-conversation-test--approval-text (params)
+  "Return the approval block rendered for PARAMS without its buttons."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation--event
+     "response.elicitation_request"
+     `((elicitation_id . "whole-call") (params . ,params)))
+    (goto-char omnigent-conversation--request-start)
+    (buffer-substring-no-properties
+     (point) (search-forward "[Approve]"))))
+
+(ert-deftest omnigent-conversation-approval-shows-whole-claude-command
+    ()
+  "Show a Claude command and its other input from `tool_input'."
+  (let ((command (concat "echo " (make-string 2000 ?x))))
+    (should
+     (equal
+      (omnigent-conversation-test--approval-text
+       `((policy_name . "claude_native_permission")
+         (message . "Claude wants to call **Bash**")
+         (content_preview . "Bash({\"command\": \"echo xx")
+         (tool_input
+          .
+          ((command . ,command)
+           (description . "Print a long line")
+           (timeout . 600)))))
+      (concat
+       "# Approval required\n\n"
+       "> Claude wants to call **Bash**\n\n"
+       "> Print a long line\n\n"
+       "```\n"
+       command
+       "\n```\n\n"
+       "Input:\n\n```json\n{\n  \"timeout\": 600\n}\n```\n\n"
+       "[Approve]")))))
+
+(ert-deftest omnigent-conversation-approval-shows-whole-tool-input ()
+  "Show a non-shell tool's whole `tool_input' as JSON."
+  (should
+   (equal
+    (omnigent-conversation-test--approval-text
+     '((policy_name . "claude_native_permission")
+       (message . "Claude wants to call **WebFetch**")
+       (tool_input
+        . ((url . "https://example.com") (prompt . "Summarize")))))
+    (concat
+     "# Approval required\n\n"
+     "> Claude wants to call **WebFetch**\n\n"
+     "Input:\n\n```json\n{\n  \"url\": \"https://example.com\",\n"
+     "  \"prompt\": \"Summarize\"\n}\n```\n\n"
+     "[Approve]"))))
+
+(ert-deftest omnigent-conversation-approval-shows-codex-grants ()
+  "Show Codex grants without repeating its command or reason."
+  (should
+   (equal
+    (omnigent-conversation-test--approval-text
+     '((policy_name . "codex_native_permission")
+       (message . "Codex wants to run a command")
+       (reason . "Install the package")
+       (command . "pip install foo")
+       (cwd . "/repo")
+       (tool_input
+        .
+        ((command . "pip install foo")
+         (kind . "command")
+         (networkApprovalContext
+          . ((host . "pypi.org") (protocol . "https")))
+         (additionalPermissions
+          .
+          ((fileSystem . ((write . ["/repo/build"])))
+           (network . ((enabled . t)))))
+         (environmentId . "env_1")
+         (description . "Install the package")))))
+    (concat
+     "# Approval required\n\n"
+     "> Install the package\n\n"
+     "```\npip install foo\n```\n\n"
+     "> cwd: `/repo`\n\n"
+     "Grants requested:\n\n"
+     "- Network host: `https://pypi.org`\n"
+     "- File system write: `/repo/build`\n"
+     "- Network: enabled\n"
+     "- Environment: `env_1`\n\n"
+     "[Approve]"))))
+
+(ert-deftest omnigent-conversation-approval-shows-file-edit-diff ()
+  "Show a Claude file edit as a diff of its whole input."
+  (should
+   (equal
+    (omnigent-conversation-test--approval-text
+     '((policy_name . "claude_native_permission")
+       (message . "Claude wants to call **Edit**")
+       (file_edit
+        .
+        ((tool_name . "Edit")
+         (tool_input
+          .
+          ((file_path . "/repo/a.el")
+           (old_string . "(old)\n(same)")
+           (new_string . "(new)")))))))
+    (concat
+     "# Approval required\n\n"
+     "> Claude wants to call **Edit**\n\n"
+     "> File: `/repo/a.el`\n\n"
+     "```diff\n-(old)\n-(same)\n+(new)\n```\n\n"
+     "[Approve]")))
+  (should
+   (string-search
+    "```diff\n-a\n+b\n@@ @@\n-c\n+d\n```"
+    (omnigent-conversation-test--approval-text
+     '((policy_name . "claude_native_permission")
+       (file_edit
+        .
+        ((tool_name . "MultiEdit")
+         (tool_input
+          .
+          ((file_path . "/repo/a.el")
+           (edits
+            .
+            [((old_string . "a") (new_string . "b"))
+             ((old_string . "c") (new_string . "d"))])))))))))
+  (should
+   (string-search
+    "> File: `/repo/new.el`\n\n```diff\n+line 1\n+line 2\n```"
+    (omnigent-conversation-test--approval-text
+     '((policy_name . "claude_native_permission")
+       (file_edit
+        .
+        ((tool_name . "Write")
+         (tool_input
+          .
+          ((file_path . "/repo/new.el")
+           (content . "line 1\nline 2\n"))))))))))
+
 (ert-deftest omnigent-conversation-quote-response-appends-to-prompt ()
   "Quote selected agent lines after the draft and before attachments."
   (omnigent-conversation-test--buffer

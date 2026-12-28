@@ -5233,6 +5233,150 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
        (apply-partially #'omnigent--action-result "Answer" id)
        choice))))
 
+(defconst omnigent-conversation--approval-grant-keys
+  '(networkApprovalContext additionalPermissions environmentId)
+  "Keys of a native `tool_input' that describe what approving grants.")
+
+(defun omnigent-conversation--approval-json (value)
+  "Return VALUE as indented JSON text."
+  (with-temp-buffer
+    (insert (json-encode value))
+    (let ((json-encoding-default-indentation "  "))
+      (json-pretty-print (point-min) (point-max)))
+    (buffer-string)))
+
+(defun omnigent-conversation--approval-code (value)
+  "Return VALUE as inline Markdown code, or as JSON when it is not a string."
+  (let* ((text
+          (if (stringp value)
+              value
+            (json-encode value)))
+         (fence "`"))
+    (while (string-search fence text)
+      (setq fence (concat fence "`")))
+    (concat fence text fence)))
+
+(defun omnigent-conversation--approval-grants (tool-input)
+  "Return Markdown list lines for the grants that TOOL-INPUT requests."
+  (let ((network (alist-get 'networkApprovalContext tool-input))
+        (permissions (alist-get 'additionalPermissions tool-input))
+        (environment (alist-get 'environmentId tool-input))
+        lines)
+    (when network
+      (let ((host (and (listp network) (alist-get 'host network)))
+            (protocol
+             (and (listp network) (alist-get 'protocol network))))
+        (push (concat
+               "- Network host: "
+               (omnigent-conversation--approval-code
+                (if (stringp host)
+                    (concat
+                     (if (stringp protocol)
+                         (concat protocol "://")
+                       "")
+                     host)
+                  network)))
+              lines)))
+    (dolist (entry (and (listp permissions) permissions))
+      (let ((value (cdr entry)))
+        (pcase (car entry)
+          ('fileSystem
+           (dolist (access (and (listp value) value))
+             (let ((paths (cdr access)))
+               (dolist (path
+                        (if (vectorp paths)
+                            (append paths nil)
+                          (list paths)))
+                 (push (concat
+                        "- File system "
+                        (symbol-name (car access))
+                        ": "
+                        (omnigent-conversation--approval-code path))
+                       lines)))))
+          ('network
+           (let ((enabled (and (listp value) (assq 'enabled value))))
+             (push (if enabled
+                       (concat
+                        "- Network: "
+                        (if (eq (cdr enabled) t)
+                            "enabled"
+                          "disabled"))
+                     (concat
+                      "- Network: "
+                      (omnigent-conversation--approval-code value)))
+                   lines)))
+          (key
+           (push (concat
+                  "- " (symbol-name key) ": "
+                  (omnigent-conversation--approval-code value))
+                 lines)))))
+    (when environment
+      (push (concat
+             "- Environment: "
+             (omnigent-conversation--approval-code environment))
+            lines))
+    (nreverse lines)))
+
+(defun omnigent-conversation--approval-input (tool-input shown)
+  "Return TOOL-INPUT without its SHOWN keys and grant context."
+  (let (rest)
+    (dolist (entry (and (listp tool-input) tool-input))
+      (unless (or (memq (car entry) shown)
+                  (memq
+                   (car entry)
+                   omnigent-conversation--approval-grant-keys)
+                  (and (eq (car entry) 'kind)
+                       (equal (cdr entry) "command")))
+        (push entry rest)))
+    (nreverse rest)))
+
+(defun omnigent-conversation--approval-diff-lines (prefix text)
+  "Return the lines of TEXT, each starting with PREFIX."
+  (mapcar
+   (lambda (line) (concat prefix line))
+   (split-string (string-remove-suffix "\n" text) "\n")))
+
+(defun omnigent-conversation--approval-file-edit (file-edit)
+  "Return (PATH . DIFF) for the Claude FILE-EDIT, or nil when unknown."
+  (let* ((input (alist-get 'tool_input file-edit))
+         (path
+          (or (alist-get 'file_path input)
+              (alist-get 'notebook_path input)))
+         (pair
+          (lambda (edit)
+            (let ((old (alist-get 'old_string edit))
+                  (new (alist-get 'new_string edit)))
+              (when (and (stringp old) (stringp new))
+                (append
+                 (omnigent-conversation--approval-diff-lines "-" old)
+                 (omnigent-conversation--approval-diff-lines
+                  "+" new))))))
+         (lines
+          (cond
+           ((vectorp (alist-get 'edits input))
+            (let (hunks)
+              (mapc
+               (lambda (edit)
+                 (when-let* ((hunk (funcall pair edit)))
+                   (push hunk hunks)))
+               (alist-get 'edits input))
+              (when hunks
+                (apply #'append
+                       (car (last hunks))
+                       (mapcar
+                        (lambda (hunk) (cons "@@ @@" hunk))
+                        (cdr (reverse hunks)))))))
+           ((alist-get 'old_string input)
+            (funcall pair input))
+           ((stringp (alist-get 'content input))
+            (omnigent-conversation--approval-diff-lines
+             "+" (alist-get 'content input)))
+           ((stringp (alist-get 'new_source input))
+            (omnigent-conversation--approval-diff-lines
+             "+" (alist-get 'new_source input))))))
+    (when lines
+      (cons path (mapconcat #'identity lines "\n")))))
+
 (defun omnigent-conversation--request (request)
   "Insert one temporary REQUEST and its response widgets."
   (let* ((id (alist-get 'elicitation_id request))
@@ -5253,12 +5397,36 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
                (omnigent-conversation--approval-choices params)))
          (target (alist-get 'target_session_id params))
          (plan (alist-get 'plan (alist-get 'exit_plan_mode params)))
-         (command (and approval (alist-get 'command params)))
+         (tool-input (and approval (alist-get 'tool_input params)))
+         (tool-input (and (listp tool-input) tool-input))
+         (input-command (alist-get 'command tool-input))
+         (input-command (and (stringp input-command) input-command))
+         (file-edit
+          (and approval
+               (omnigent-conversation--approval-file-edit
+                (alist-get 'file_edit params))))
+         (command
+          (and approval
+               (or (alist-get 'command params) input-command)))
          (cwd (and approval (alist-get 'cwd params)))
          (reason
           (or (and approval (alist-get 'reason params))
-              (unless command
+              (unless (alist-get 'command params)
                 (alist-get 'message params))))
+         (description
+          (let ((text (alist-get 'description tool-input)))
+            (and (stringp text)
+                 (not (string-empty-p text))
+                 (not (equal text reason))
+                 text)))
+         (grants (omnigent-conversation--approval-grants tool-input))
+         (input
+          (omnigent-conversation--approval-input
+           tool-input
+           (append
+            (and input-command '(command))
+            (and (stringp (alist-get 'description tool-input))
+                 '(description)))))
          (pending (omnigent-conversation-elicitation-submitting-p id))
          (start (point)))
     (insert
@@ -5275,6 +5443,21 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
     (when (and (stringp reason) (not (string-empty-p reason)))
       (insert
        "> " (replace-regexp-in-string "\n" "\n> " reason) "\n\n"))
+    (when description
+      (insert
+       "> "
+       (replace-regexp-in-string "\n" "\n> " description)
+       "\n\n"))
+    (when file-edit
+      (when (stringp (car file-edit))
+        (insert
+         "> File: "
+         (omnigent-conversation--approval-code (car file-edit))
+         "\n\n"))
+      (insert
+       (omnigent-conversation--tool-code-block
+        "diff" (cdr file-edit))
+       "\n\n"))
     (when (and (stringp command) (not (string-empty-p command)))
       (let ((fence
              (make-string
@@ -5286,6 +5469,17 @@ CHOICES is a widget choice list; REQUIRED and SECRET control input handling."
         (insert fence "\n" command "\n" fence "\n\n")))
     (when (and (stringp cwd) (not (string-empty-p cwd)))
       (insert "> cwd: `" cwd "`\n\n"))
+    (when input
+      (insert
+       "Input:\n\n"
+       (omnigent-conversation--tool-code-block
+        "json" (omnigent-conversation--approval-json input))
+       "\n\n"))
+    (when grants
+      (insert
+       "Grants requested:\n\n"
+       (mapconcat #'identity grants "\n")
+       "\n\n"))
     (when (stringp plan)
       (insert plan "\n\n"))
     (omnigent-conversation--markdown-apply start (point) t)
