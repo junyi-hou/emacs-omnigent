@@ -3114,6 +3114,25 @@ tools, so the mock model can write the plan in a real turn."
     (when (re-search-forward "^. Plan: " nil t)
       (match-beginning 0))))
 
+(defun omnigent-integration--report-plan (id)
+  "Print the plan state of session ID for a failed plan journey.
+Print the conversation's step statuses and text after the transcript,
+then the server's journal, so the log shows which side is stale."
+  (let ((statuses nil))
+    (when omnigent-conversation--plan-statuses
+      (maphash
+       (lambda (step status)
+         (push (cons step status) statuses))
+       omnigent-conversation--plan-statuses))
+    (message "Plan statuses: %S" statuses)
+    (message "Conversation tail:\n%s"
+             (buffer-substring-no-properties
+              (max (point-min) (- (point-max) 3000)) (point-max)))
+    (message "Journal: %S"
+             (omnigent-integration--get-json
+              (format "/v1/sessions/%s/journal?order=asc&limit=50"
+                      id)))))
+
 (ert-deftest omnigent-integration-messaging-plan ()
   "See the agent's plan above the composer and read a failed step.
 See the spinner on the plan while a step runs, the failure in the
@@ -3261,11 +3280,16 @@ every step is done."
                  (omnigent-integration-send id retry)
                  (ert-info
                   ("The plan disappears when every step is done")
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (and
-                      (omnigent-conversation-ready-p)
-                      (not (omnigent-integration--plan-heading)))))
+                  (condition-case err
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (and
+                          (omnigent-conversation-ready-p)
+                          (not
+                           (omnigent-integration--plan-heading)))))
+                    (ert-test-failed
+                     (omnigent-integration--report-plan id)
+                     (signal (car err) (cdr err))))
                   (should-not
                    (alist-get
                     "plan:" omnigent-conversation--status-overlays
