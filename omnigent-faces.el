@@ -124,7 +124,8 @@ A string is static, a list of strings animates, and nil clears the display."
 
 ;;; Shared status faces
 
-(defface omnigent-status-running '((t :inherit warning))
+(defface omnigent-status-running
+  '((t :inherit font-lock-function-name-face))
   "Face for work in progress."
   :group 'omnigent)
 

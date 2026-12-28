@@ -49,7 +49,7 @@
                  '((omnigent-default default)
                    (omnigent-shadow shadow)
                    (omnigent-resolved omnigent-shadow)
-                   (omnigent-status-running warning)
+                   (omnigent-status-running font-lock-function-name-face)
                    (omnigent-status-succeeded success)
                    (omnigent-status-unread success)
                    (omnigent-status-attention warning)
