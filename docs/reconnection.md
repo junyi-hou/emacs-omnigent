@@ -69,8 +69,9 @@ interactive loading of older history remains deferred.
 2. Retry automatically with capped backoff when the
    [retry rule](#retry-rule) allows it. Otherwise, reconnect when the rule
    allows it again, when the user sends a prompt, or when the user invokes
-   `C-c C-r`. Show an animated indicator for prompt-triggered recovery and
-   retain the draft if reconnection fails. Keep at most one active process
+   `C-c C-r`. Show the reconnection status block for prompt-triggered
+   recovery and retain the draft if reconnection fails. See
+   [conversation-buffer.md](conversation-buffer.md#session-state-blocks). Keep at most one active process
    and reconnect timer per stream handle.
 3. Start the session SSE request, then fetch session metadata and bounded committed
    history without waiting for the SSE response. Buffer events during the snapshot read.

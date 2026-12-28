@@ -187,9 +187,11 @@ request behavior.
 
 #### Managed sandbox provisioning
 
-Open a managed session or fork when the server returns its ID. Show an
-animated status block before the composer while the agent starts. Keep
-the status outside the saved transcript and preserve any composer text.
+Open a managed session or fork when the server returns its ID. Show the
+sandbox provisioning status block while the agent starts. See
+[conversation-buffer.md](conversation-buffer.md#session-state-blocks).
+Keep the status outside the saved transcript and preserve any composer
+text.
 Users can edit the composer while the conversation loads and during
 provisioning. A send waits for the initial snapshot and stream. During
 provisioning, the server queues the message until the agent can receive it.
