@@ -7,6 +7,83 @@
 
 (require 'omnigent-options)
 
+;;; Status indicators
+
+(defconst omnigent-indicator-running "\uf252"
+  "Indicator for an in-progress entry in a list or transcript.")
+
+(defconst omnigent-indicator-success "\uf14a"
+  "Indicator for a successful result.")
+
+(defconst omnigent-indicator-error "\uf2d3"
+  "Indicator for a failed result.")
+
+(defconst omnigent-indicator-warning "!"
+  "Indicator for a request that needs attention.")
+
+(defconst omnigent-indicator-new "•"
+  "Indicator for unread activity.")
+
+(define-fringe-bitmap
+  'omnigent-session-exclamation
+  [#x18 #x18 #x18 #x18 #x18 #x00 #x18 #x18]
+  nil
+  8
+  'center)
+
+(define-fringe-bitmap 'omnigent-session-dot [#x18 #x3c #x3c #x18]
+  nil
+  8
+  'center)
+
+(defconst omnigent--busy-frames ["|" "/" "-" "\\"]
+  "Frames for the conversation and session list spinners.")
+
+(defconst omnigent--busy-interval 0.15
+  "Seconds between frames of a busy spinner.")
+
+(defvar-local omnigent--busy-timer nil
+  "Timer for all animated indicators in this buffer.")
+
+(defvar-local omnigent--busy-frame 0
+  "Current spinner frame index in this buffer.")
+
+(defun omnigent-spinner-frame ()
+  "Return the current spinner glyph without a face or spacing."
+  (aref omnigent--busy-frames omnigent--busy-frame))
+
+(defun omnigent--spinner-tick (buffer render)
+  "Advance the spinner in BUFFER and call RENDER with its glyph."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq omnigent--busy-frame
+            (mod
+             (1+ omnigent--busy-frame)
+             (length omnigent--busy-frames)))
+      (funcall render (omnigent-spinner-frame)))))
+
+(defun omnigent-spinner-stop ()
+  "Stop this buffer's spinner and reset its frame."
+  (when omnigent--busy-timer
+    (cancel-timer omnigent--busy-timer)
+    (setq
+     omnigent--busy-timer nil
+     omnigent--busy-frame 0)))
+
+(defun omnigent-spinner-start (render)
+  "Call RENDER with each spinner glyph in the current buffer.
+Reuse the buffer's timer when refreshing the same indicators."
+  (unless omnigent--busy-timer
+    (add-hook 'kill-buffer-hook #'omnigent-spinner-stop nil t)
+    (add-hook 'change-major-mode-hook #'omnigent-spinner-stop nil t)
+    (setq omnigent--busy-timer
+          (run-at-time omnigent--busy-interval
+                       omnigent--busy-interval
+                       #'omnigent--spinner-tick
+                       (current-buffer)
+                       render)))
+  (funcall render (omnigent-spinner-frame)))
+
 ;;; Shared status faces
 
 (defface omnigent-status-running

@@ -1883,10 +1883,14 @@ HEADING and BODY override the defaults.  BODY-MODE fontifies the open body."
      (concat
       (pcase status
         ("running"
-         (propertize "\uf252 " 'face 'omnigent-status-running))
+         (propertize (concat omnigent-indicator-running " ")
+                     'face 'omnigent-status-running))
         ("failed"
-         (propertize "\uf2d3 " 'face 'omnigent-status-failed))
-        (_ (propertize "\uf14a " 'face 'omnigent-status-succeeded)))
+         (propertize (concat omnigent-indicator-error " ")
+                     'face 'omnigent-status-failed))
+        (_
+         (propertize (concat omnigent-indicator-success " ")
+                     'face 'omnigent-status-succeeded)))
       (truncate-string-to-width
        (replace-regexp-in-string
         "\n" " "
@@ -2562,12 +2566,14 @@ GROUPED displays reasoning text directly in its parent fold."
       ("compaction"
        (insert
         (if (equal (alist-get 'status item) "in_progress")
-            (propertize "\uf252 Compacting conversation"
-                        'face
-                        'omnigent-status-running)
-          (propertize "\uf14a Conversation compacted"
-                      'face
-                      'omnigent-status-succeeded))
+            (propertize (concat
+                         omnigent-indicator-running
+                         " Compacting conversation")
+                        'face 'omnigent-status-running)
+          (propertize (concat
+                       omnigent-indicator-success
+                       " Conversation compacted")
+                      'face 'omnigent-status-succeeded))
         "\n\n"))
       ("error"
        (insert
@@ -4205,8 +4211,6 @@ the text area.  Keep the rows, joined by newlines, in
   "Overlay for the sandbox status block before the composer.")
 (defvar-local omnigent-conversation--was-busy nil
   "Non-nil if the conversation was busy at the last indicator update.")
-(defvar-local omnigent-conversation--busy-timer nil)
-(defvar-local omnigent-conversation--busy-frame 0)
 (defvar-local omnigent-conversation--transcript-timer nil)
 
 (defun omnigent-conversation--sandbox-animating-p ()
@@ -4544,9 +4548,18 @@ shows its `activeForm' as its name."
 (defun omnigent-conversation--step-label (state)
   "Return the status icon or label for step STATE."
   (pcase state
-    ("started" (propertize " " 'face 'omnigent-status-running))
-    ("done" (propertize " " 'face 'omnigent-status-succeeded))
-    ("failed" (propertize " " 'face 'omnigent-status-failed))
+    ("started"
+     (propertize (concat omnigent-indicator-running " ")
+                 'face
+                 'omnigent-status-running))
+    ("done"
+     (propertize (concat omnigent-indicator-success " ")
+                 'face
+                 'omnigent-status-succeeded))
+    ("failed"
+     (propertize (concat omnigent-indicator-error " ")
+                 'face
+                 'omnigent-status-failed))
     (_ (format "[%s] " state))))
 
 (defun omnigent-conversation--step-face (state)
@@ -4725,11 +4738,7 @@ hidden blocks."
            (lambda (entry) (member (car entry) shown))
            omnigent-conversation--status-overlays))
     (omnigent-conversation--status-spinners
-     (aref
-      omnigent--busy-frames
-      (mod
-       omnigent-conversation--busy-frame
-       (length omnigent--busy-frames))))))
+     (omnigent-spinner-frame))))
 
 (defun omnigent-conversation--pending-fold-p (id)
   "Return non-nil when fold ID belongs to a status block above the composer."
@@ -4811,11 +4820,15 @@ its command.  The spinner takes the place of the count line's prefix."
            (concat
             (pcase status
               ((or "running" 'nil)
-               (propertize "\uf252 " 'face 'omnigent-status-running))
+               (propertize (concat omnigent-indicator-running " ")
+                           'face
+                           'omnigent-status-running))
               ((or "failed" "error" "killed")
-               (propertize "\uf2d3 " 'face 'omnigent-status-failed))
+               (propertize (concat omnigent-indicator-error " ")
+                           'face
+                           'omnigent-status-failed))
               ((or "completed" "done" "exited")
-               (propertize "\uf14a "
+               (propertize (concat omnigent-indicator-success " ")
                            'face
                            'omnigent-status-succeeded))
               (_ (format "[%s] " status)))
@@ -4843,11 +4856,7 @@ its command.  The spinner takes the place of the count line's prefix."
       (move-overlay
        omnigent-conversation--background-overlay start (1+ start))
       (omnigent-conversation--background-spinner
-       (aref
-        omnigent--busy-frames
-        (mod
-         omnigent-conversation--busy-frame
-         (length omnigent--busy-frames)))))))
+       (omnigent-spinner-frame)))))
 
 (defun omnigent-conversation--background-spinner (frame)
   "Show spinner FRAME in the prefix of the background process count line.
@@ -4867,67 +4876,31 @@ the block lines up with tool groups."
            (member
             omnigent-conversation--status '("running" "waiting")))))
 
-(defun omnigent-conversation--busy-tick (buffer)
-  "Advance busy indicators in BUFFER."
-  (when (buffer-live-p buffer)
-    (with-current-buffer buffer
-      (let* ((responding (omnigent-conversation--busy-p))
-             (frame
-              (aref
-               omnigent--busy-frames
-               (mod
-                omnigent-conversation--busy-frame
-                (length omnigent--busy-frames)))))
-        (when (or responding
-                  omnigent-conversation--reconnecting-send
-                  (omnigent-conversation--sandbox-animating-p)
-                  (omnigent-conversation--background-running-p))
-          (cl-incf omnigent-conversation--busy-frame))
-        (omnigent-conversation--background-spinner frame)
-        (omnigent-conversation--status-spinners frame)
-        (when (overlayp omnigent-conversation--busy-overlay)
-          (overlay-put
-           omnigent-conversation--busy-overlay 'before-string
-           (if responding
-               (propertize frame 'face 'omnigent-status-running)
-             " ")))
-        (omnigent-conversation--sandbox-render frame)))))
+(defun omnigent-conversation--busy-render (frame)
+  "Display FRAME on active conversation indicators."
+  (omnigent-conversation--background-spinner frame)
+  (omnigent-conversation--status-spinners frame)
+  (when (overlayp omnigent-conversation--busy-overlay)
+    (overlay-put
+     omnigent-conversation--busy-overlay 'before-string
+     (if (omnigent-conversation--busy-p)
+         (propertize frame 'face 'omnigent-status-running)
+       " ")))
+  (omnigent-conversation--sandbox-render frame))
 
 (defun omnigent-conversation--busy-update ()
   "Update busy indicators and refresh this session tree at turn end."
   (let ((busy (omnigent-conversation--busy-p))
         (was-busy omnigent-conversation--was-busy))
     (setq omnigent-conversation--was-busy busy)
-    (cond
-     ((and (not omnigent-conversation--invalid)
-           (or busy
-               omnigent-conversation--reconnecting-send
-               (omnigent-conversation--sandbox-animating-p)
-               (omnigent-conversation--background-running-p)))
-      (if omnigent-conversation--busy-timer
-          (progn
-            (unless busy
-              (overlay-put
-               omnigent-conversation--busy-overlay
-               'before-string
-               " "))
-            (omnigent-conversation--sandbox-render
-             (aref
-              omnigent--busy-frames
-              (mod
-               (1- omnigent-conversation--busy-frame)
-               (length omnigent--busy-frames)))))
-        (omnigent-conversation--busy-tick (current-buffer))
-        (setq omnigent-conversation--busy-timer
-              (run-at-time omnigent--busy-interval
-                           omnigent--busy-interval
-                           #'omnigent-conversation--busy-tick
-                           (current-buffer)))))
-     (t
-      (when omnigent-conversation--busy-timer
-        (cancel-timer omnigent-conversation--busy-timer)
-        (setq omnigent-conversation--busy-timer nil))
-      (omnigent-conversation--busy-tick (current-buffer))))
+    (if (and (not omnigent-conversation--invalid)
+             (or busy
+                 omnigent-conversation--reconnecting-send
+                 (omnigent-conversation--sandbox-animating-p)
+                 (omnigent-conversation--background-running-p)))
+        (omnigent-spinner-start #'omnigent-conversation--busy-render)
+      (omnigent-spinner-stop)
+      (omnigent-conversation--busy-render (omnigent-spinner-frame)))
     (when (and was-busy
                (not busy)
                (not omnigent-conversation--invalid)
@@ -4937,9 +4910,7 @@ the block lines up with tool groups."
 
 (defun omnigent-conversation--busy-stop ()
   "Stop the prompt animation when the conversation closes."
-  (when omnigent-conversation--busy-timer
-    (cancel-timer omnigent-conversation--busy-timer)
-    (setq omnigent-conversation--busy-timer nil))
+  (omnigent-spinner-stop)
   (when (timerp omnigent-conversation--transcript-timer)
     (cancel-timer omnigent-conversation--transcript-timer)
     (setq omnigent-conversation--transcript-timer nil)))

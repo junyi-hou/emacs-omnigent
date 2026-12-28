@@ -480,8 +480,9 @@
             'omnigent-session-attention))
           (let* ((spinner (car omnigent-session--busy-overlays))
                  (frame (overlay-get spinner 'display)))
-            (should (timerp omnigent-session--busy-timer))
-            (omnigent-session--busy-tick (current-buffer))
+            (should (timerp omnigent--busy-timer))
+            (omnigent--spinner-tick
+             (current-buffer) #'omnigent-session--busy-render)
             (should
              (member
               (overlay-get spinner 'display)
@@ -498,7 +499,7 @@
                  (make-hash-table :test 'equal)))
             (omnigent-session-render)
             (should-not omnigent-session--busy-overlays)
-            (should-not omnigent-session--busy-timer))
+            (should-not omnigent--busy-timer))
           (should
            (equal
             (mapcar
@@ -1500,7 +1501,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
             " "))
           (omnigent-conversation--event
            "response.created" '((response . ((id . "response")))))
-          (should (timerp omnigent-conversation--busy-timer))
+          (should (timerp omnigent--busy-timer))
           (omnigent-conversation--event
            "response.output_text.delta" '((delta . "streaming")))
           (omnigent-conversation--transcript-render)
@@ -1513,7 +1514,8 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
             (overlay-get
              omnigent-conversation--busy-overlay 'before-string)
             "|"))
-          (omnigent-conversation--busy-tick (current-buffer))
+          (omnigent--spinner-tick
+           (current-buffer) #'omnigent-conversation--busy-render)
           (should
            (equal
             (overlay-get
@@ -1521,7 +1523,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
             "/"))
           (omnigent-conversation--event
            "response.completed" '((response . ((id . "response")))))
-          (should-not omnigent-conversation--busy-timer)
+          (should-not omnigent--busy-timer)
           (should
            (equal
             (overlay-get
@@ -1543,7 +1545,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
            "response.created" '((response . ((id . "delivery")))))
           (omnigent-conversation--event
            "response.completed" '((response . ((id . "delivery")))))
-          (should (timerp omnigent-conversation--busy-timer))
+          (should (timerp omnigent--busy-timer))
           (should-not
            (equal
             (overlay-get
@@ -1552,7 +1554,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
           (omnigent-conversation--event
            "session.status"
            '((status . "idle") (response_id . "native")))
-          (should-not omnigent-conversation--busy-timer))
+          (should-not omnigent--busy-timer))
       (omnigent-conversation--busy-stop))))
 
 (ert-deftest
@@ -1562,14 +1564,15 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--event
      "session.status" '((status . "running")))
-    (should (timerp omnigent-conversation--busy-timer))
+    (should (timerp omnigent--busy-timer))
     (omnigent-conversation--event
      "response.created" '((response . ((id . "follow-up")))))
-    (should (timerp omnigent-conversation--busy-timer))
+    (should (timerp omnigent--busy-timer))
     (omnigent-conversation--event
      "response.completed" '((response . ((id . "follow-up")))))
-    (should (timerp omnigent-conversation--busy-timer))
-    (omnigent-conversation--busy-tick (current-buffer))
+    (should (timerp omnigent--busy-timer))
+    (omnigent--spinner-tick
+     (current-buffer) #'omnigent-conversation--busy-render)
     (should-not
      (equal
       (overlay-get
@@ -1577,7 +1580,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
       " "))
     (omnigent-conversation--event
      "session.status" '((status . "idle")))
-    (should-not omnigent-conversation--busy-timer)))
+    (should-not omnigent--busy-timer)))
 
 (ert-deftest omnigent-conversation-refreshes-session-tree-after-turn
     ()
@@ -1620,10 +1623,10 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
              (pending_elicitations . []))))
       (omnigent-conversation--snapshot
        200 (cons '(status . "running") snapshot))
-      (should (timerp omnigent-conversation--busy-timer))
+      (should (timerp omnigent--busy-timer))
       (omnigent-conversation--snapshot
        200 (cons '(status . "idle") snapshot))
-      (should-not omnigent-conversation--busy-timer))))
+      (should-not omnigent--busy-timer))))
 
 (ert-deftest
     omnigent-conversation-busy-indicator-ignores-late-session-list-update
@@ -1639,14 +1642,14 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
         (omnigent-conversation--event
          "session.status"
          '((status . "running") (response_id . "turn")))
-        (should (timerp omnigent-conversation--busy-timer))
+        (should (timerp omnigent--busy-timer))
         (omnigent-conversation--event
          "session.status" '((status . "idle") (response_id . "turn")))
-        (should-not omnigent-conversation--busy-timer)
+        (should-not omnigent--busy-timer)
         (omnigent-sessions--frame
          '((type . "changed")
            (items . [((id . "conv_test") (status . "running"))])))
-        (should-not omnigent-conversation--busy-timer)))))
+        (should-not omnigent--busy-timer)))))
 
 (ert-deftest
     omnigent-conversation-sandbox-progress-recovers-and-clears
@@ -1661,7 +1664,7 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
       (omnigent-conversation--snapshot
        200 (cons '(sandbox_status (stage . "cloning")) snapshot))
       (should-not buffer-read-only)
-      (should (timerp omnigent-conversation--busy-timer))
+      (should (timerp omnigent--busy-timer))
       (should
        (string-match-p
         "Cloning repositories"
@@ -1670,12 +1673,12 @@ Index 4 is the baseline offset, which is often 0, not the ascent."
       (omnigent-conversation--event
        "session.sandbox_status" '((stage . "action_required")))
       (should-not buffer-read-only)
-      (should-not omnigent-conversation--busy-timer)
+      (should-not omnigent--busy-timer)
       (omnigent-conversation--event
        "session.sandbox_status"
        '((stage . "failed") (error . "Provider unavailable")))
       (should-not buffer-read-only)
-      (should-not omnigent-conversation--busy-timer)
+      (should-not omnigent--busy-timer)
       (should
        (string-match-p
         "Provider unavailable"

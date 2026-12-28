@@ -2281,18 +2281,6 @@ Confirm removal of managed worktrees and local branches before calling."
 (defvar omnigent-session--last-visits (make-hash-table :test 'equal)
   "Map session IDs to their last visit end times or the symbol `unread'.")
 
-(define-fringe-bitmap
-  'omnigent-session-exclamation
-  [#x18 #x18 #x18 #x18 #x18 #x00 #x18 #x18]
-  nil
-  8
-  'center)
-
-(define-fringe-bitmap 'omnigent-session-dot [#x18 #x3c #x3c #x18]
-  nil
-  8
-  'center)
-
 (defun omnigent-session--fringe-p ()
   "Return non-nil if the session list can display a left fringe."
   (if-let* ((window (get-buffer-window (current-buffer) t)))
@@ -2323,20 +2311,8 @@ Confirm removal of managed worktrees and local branches before calling."
    (t
     'omnigent-session-idle)))
 
-(defconst omnigent--busy-frames ["|" "/" "-" "\\"]
-  "Frames for the conversation and session list spinners.")
-
-(defconst omnigent--busy-interval 0.15
-  "Seconds between frames of a busy spinner.")
-
 (defvar-local omnigent-session--busy-overlays nil
   "Spinner overlays for the visible busy session rows.")
-
-(defvar-local omnigent-session--busy-timer nil
-  "Timer that animates the session list spinners.")
-
-(defvar-local omnigent-session--busy-frame 0
-  "Index of the current session list spinner frame.")
 
 (defun omnigent-session--busy-p (session)
   "Return non-nil when SESSION needs a busy indicator."
@@ -2345,27 +2321,16 @@ Confirm removal of managed worktrees and local branches before calling."
          (or (member status '("running" "waiting"))
              (and (not status) (eq (alist-get 'busy session) t))))))
 
-(defun omnigent-session--busy-tick (buffer)
-  "Advance the session list spinners in BUFFER."
-  (with-current-buffer buffer
-    (setq omnigent-session--busy-frame
-          (mod
-           (1+ omnigent-session--busy-frame)
-           (length omnigent--busy-frames)))
-    (dolist (overlay omnigent-session--busy-overlays)
-      (overlay-put
-       overlay 'display
-       (aref omnigent--busy-frames omnigent-session--busy-frame)))))
+(defun omnigent-session--busy-render (frame)
+  "Display FRAME on each busy session row."
+  (dolist (overlay omnigent-session--busy-overlays)
+    (overlay-put overlay 'display frame)))
 
 (defun omnigent-session--busy-stop ()
   "Stop the session list spinner timer and remove its overlays."
-  (when omnigent-session--busy-timer
-    (cancel-timer omnigent-session--busy-timer)
-    (setq omnigent-session--busy-timer nil))
+  (omnigent-spinner-stop)
   (mapc #'delete-overlay omnigent-session--busy-overlays)
-  (setq
-   omnigent-session--busy-overlays nil
-   omnigent-session--busy-frame 0))
+  (setq omnigent-session--busy-overlays nil))
 
 (defun omnigent-session--update-time (session)
   "Return the update time for SESSION, or nil if it is unavailable."
@@ -2604,7 +2569,8 @@ Confirm removal of managed worktrees and local branches before calling."
                                   "▸ "
                                 "▾ ")
                               (if (and pending (not fringe))
-                                  "! "
+                                  (concat
+                                   omnigent-indicator-warning " ")
                                 "")
                               (if (omnigent-session--project-muted-p
                                    key)
@@ -2650,21 +2616,14 @@ Confirm removal of managed worktrees and local branches before calling."
                                          'archived last-session)
                                         t)
                                    'omnigent-session-archived)))))))))
-        (cond
-         ((not omnigent-session--busy-overlays)
+        (if omnigent-session--busy-overlays
+            (progn
+              (add-hook
+               'change-major-mode-hook #'omnigent-session--busy-stop
+               nil t)
+              (omnigent-spinner-start
+               #'omnigent-session--busy-render))
           (omnigent-session--busy-stop))
-         ((not omnigent-session--busy-timer)
-          (add-hook 'kill-buffer-hook #'omnigent-session--busy-stop
-                    nil
-                    t)
-          (add-hook
-           'change-major-mode-hook #'omnigent-session--busy-stop
-           nil t)
-          (setq omnigent-session--busy-timer
-                (run-at-time omnigent--busy-interval
-                             omnigent--busy-interval
-                             #'omnigent-session--busy-tick
-                             buffer))))
         (let ((positions (make-hash-table :test 'equal)))
           (goto-char (point-min))
           (while (not (eobp))
@@ -2812,12 +2771,12 @@ Use FACE for the PR state and preserve the check result face."
             age)
            (pending
             (if age
-                (concat "! " age)
-              "!"))
+                (concat omnigent-indicator-warning " " age)
+              omnigent-indicator-warning))
            (updated
             (if age
-                (concat "• " age)
-              "•"))
+                (concat omnigent-indicator-new " " age)
+              omnigent-indicator-new))
            (t
             age)))
          (title
@@ -2836,13 +2795,11 @@ Use FACE for the PR state and preserve the check result face."
       (t
        "▾ ")))
     (when busy
-      (insert (aref omnigent--busy-frames 0) " ")
+      (insert (omnigent-spinner-frame) " ")
       (let ((overlay (make-overlay (- (point) 2) (1- (point)) nil t)))
         (overlay-put overlay 'omnigent-session-busy t)
         (overlay-put overlay 'face 'omnigent-status-running)
-        (overlay-put
-         overlay 'display
-         (aref omnigent--busy-frames omnigent-session--busy-frame))
+        (overlay-put overlay 'display (omnigent-spinner-frame))
         (push overlay omnigent-session--busy-overlays)))
 
     (insert failure)
