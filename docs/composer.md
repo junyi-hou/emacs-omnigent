@@ -108,8 +108,9 @@ after that turn ends. Each queued message shows a `[queued]` label and these key
 active only while point is on the message:
 
 - `e` opens the message in an edit buffer, displayed with `pop-to-buffer`. `C-c C-c` saves the edit and
-  `C-c C-k` discards it. The message keeps its place in the queue. Attachments are kept;
-  only the prompt text is edited.
+  `C-c C-k` discards it. The message keeps its place in the queue. The edit buffer works
+  like the composer: it shows the attachments in a block, completes `@` mentions, and
+  `DEL` after an attachment name removes it.
 - `d` deletes the message.
 - `s` steers the message immediately.
 - `r` resumes a paused queue.
@@ -145,14 +146,13 @@ read-only session rejects quoting.
 
 With a prefix argument, collect quotes in a dedicated edit buffer instead.
 While that buffer exists, later quotes from the same conversation also go
-there. The edit buffer completes `@` mentions as the composer does. A completed
-session mention becomes a button, and a completed file stays as text and is
-attached to the composer when the text is sent. In the edit buffer, `C-c C-c`
-appends the text to the composer draft and sends both together, `C-c C-s` sends
-the text in a new side chat, and `C-c C-k` discards the quotes. During a running
-turn, both send commands steer or queue as
-`omnigent-conversation-default-delivery` says. A prefix argument uses the other
-mode.
+there. The edit buffer completes `@` mentions as the composer does, with
+completed files in an attachment block that moves to the composer or side chat
+when the text is sent. In the edit buffer, `C-c C-c` appends the text to the
+composer draft and sends both together, `C-c C-s` sends the text in a new side
+chat, and `C-c C-k` discards the quotes. During a running turn, both send
+commands steer or queue as `omnigent-conversation-default-delivery` says. A
+prefix argument uses the other mode.
 
 ## Attachments
 

@@ -3093,8 +3093,9 @@ Return nil unless the message carries a queue entry."
   "Queue messages during a turn, edit, delete, and steer them.
 Journeys, in order:
 1. Queue two messages with a prefix argument while a reply streams.
-2. Press e on the first queued message, edit it in its own buffer, and
-   see the message after it held until the edit is saved.
+2. Press e on the first queued message, edit it in its own buffer,
+   mention a session there with completion, and see the message after
+   it held until the edit is saved.
 3. Press d on the second queued message to delete it.
 4. Queue a third message and press s to steer it into the running turn.
 5. See the edited message sent when the turn ends, and reopen the
@@ -3104,8 +3105,10 @@ Journeys, in order:
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-session
    (run id "Messaging queue journey")
-   (let
+   (let*
        ((buffer (current-buffer))
+        (target
+         (omnigent-integration--mock-session run "QueueTargetUnique"))
         (first "Queue fixture first queued")
         (edited "Queue fixture revised message")
         (second "Queue fixture second queued")
@@ -3158,7 +3161,16 @@ Journeys, in order:
           (should
            (equal (omnigent-integration--queue-label second) "held")))
         (erase-buffer)
-        (insert edited)
+        (insert edited " @QueueTarget")
+        (ert-info
+         ("Completion in the queue editor inserts a session button")
+         (omnigent-integration--wait
+          (lambda () (omnigent-integration--session-row target)))
+         (omnigent-integration-run-command #'completion-at-point)
+         (should
+          (equal
+           (get-text-property (1- (point)) 'omnigent-session-mention)
+           (cons target "QueueTargetUnique"))))
         (omnigent-integration-press "C-c C-c")
         (should-not (buffer-live-p edit)))
       (set-buffer buffer)

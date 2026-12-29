@@ -48,7 +48,7 @@ and how to update this list.
 | Resume editing at the end of each quote in Markdown, mention sessions with completion, and send the draft from the composer or a side chat | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-quote`) |
 | Paste text and an image into the composer and reject multiple files | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-paste`) |
 | Upload a file into the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-upload`) |
-| Queue, edit, delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
+| Queue, edit (with mention completion), delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
 | Mention a session in the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-mention`) |
 | Show a workspace image inline and open it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
 | See which workspace commit comparison failed | `omnigent-integration-conversation-directory-test.el` |

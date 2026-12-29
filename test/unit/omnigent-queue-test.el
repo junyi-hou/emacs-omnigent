@@ -177,27 +177,61 @@ Bind `posted' to the list of posted texts and `callbacks' to their callbacks."
     (should (string-match-p "C-c C-k" header-line-format))))
 
 (ert-deftest omnigent-queue-edit-commit-keeps-place ()
-  "Saving an edit replaces the prompt text and keeps attachments and order."
+  "Edit a queued message and its attachments as in the composer.
+The editor shows the attachments in a block, completes @ mentions, lets
+DEL remove an attachment, and saves the text, paths and prompt in place."
   (omnigent-queue-test--with-session
     (setq omnigent-conversation--queue
           (list
            (list
-            (cons 'state 'editing)
-            (cons 'text "old\n[file]")
+            (cons 'state 'queued)
+            (cons 'text "old\n\n[Attached (files): f]")
             (cons 'paths '("f"))
             (cons 'prompt "old"))
            (list (cons 'state 'queued) (cons 'text "z"))))
     (let ((source (current-buffer))
-          (entry (car omnigent-conversation--queue)))
-      (with-temp-buffer
-        (insert "new")
-        (setq
-         omnigent-queue-edit--source source
-         omnigent-queue-edit--entry entry)
-        (omnigent-queue-edit-commit))
+          (entry (car omnigent-conversation--queue))
+          (omnigent--file-search-support
+           (list
+            omnigent-transport--generation
+            (cons (list "session") 'unsupported))))
+      (cl-letf (((symbol-function 'pop-to-buffer) #'set-buffer)
+                ((symbol-function 'omnigent--conversation-queue-entry-at-point)
+                 (lambda () entry)))
+        (omnigent-conversation-queue-edit))
+      (should (derived-mode-p 'omnigent-queue-edit-mode))
+      (should (equal omnigent-conversation-session-id "session"))
+      (should (equal (omnigent--attachment-paths) '("f")))
       (should
-       (equal (omnigent-queue-test--texts) '("new\n[file]" "z")))
-      (should (equal (alist-get 'prompt entry) "new"))
+       (equal
+        (buffer-substring-no-properties
+         (point-min) (car (omnigent--attachment-bounds)))
+        "old"))
+      (puthash
+       "" '(((name . "README.md"))) omnigent--file-completion-cache)
+      (goto-char (point-min))
+      (delete-region (point-min) (car (omnigent--attachment-bounds)))
+      (insert "new @READ")
+      (let ((completion-in-region-function #'completion--in-region)
+            (completion-cycle-threshold nil))
+        (completion-at-point))
+      (should (equal (omnigent--attachment-paths) '("f" "README.md")))
+      ;; Delete the first attachment from just after its name.
+      (goto-char (car (omnigent--attachment-bounds)))
+      (search-forward ": f")
+      (call-interactively (key-binding (kbd "DEL")))
+      (should (equal (omnigent--attachment-paths) '("README.md")))
+      (let ((edit (current-buffer)))
+        (cl-letf (((symbol-function 'quit-window) #'ignore))
+          (omnigent-queue-edit-commit))
+        (should-not (buffer-live-p edit)))
+      (set-buffer source)
+      (should
+       (equal
+        (omnigent-queue-test--texts)
+        '("new \n\n[Attached (files): README.md]" "z")))
+      (should (equal (alist-get 'paths entry) '("README.md")))
+      (should (equal (alist-get 'prompt entry) "new "))
       (should (eq (alist-get 'state entry) 'queued)))))
 
 (ert-deftest omnigent-queue-echo-help-at-point ()
