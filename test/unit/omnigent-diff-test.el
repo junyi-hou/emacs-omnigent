@@ -408,3 +408,43 @@
       (setq choice 'default)
       (omnigent-diff--workspace-commit "s" t)
       (should-not requested))))
+
+(ert-deftest omnigent-diff-mode-map-bindings ()
+  "Bind comment keys in the customizable diff keymap."
+  (should (custom-variable-p 'omnigent-diff-mode-map))
+  (should
+   (eq
+    (lookup-key omnigent-diff-mode-map (kbd "C-c a"))
+    #'omnigent-diff-add-comment))
+  (should
+   (eq
+    (lookup-key omnigent-diff-mode-map (kbd "C-c C-c"))
+    #'omnigent-diff-attach-comments)))
+
+(ert-deftest omnigent-diff-add-comment-current-line ()
+  "Start a comment on the line at point when no region is active."
+  (with-temp-buffer
+    (insert
+     "diff --git a/demo b/demo\n--- a/demo\n+++ b/demo\n"
+     "@@ -2 +4,2 @@\n-old\n+first\n+second\n")
+    (omnigent-diff-mode)
+    (setq
+     omnigent-diff--revision '("https://example.org/pr/1" "base" "head")
+     omnigent--workspace-id "session")
+    (with-silent-modifications
+      (omnigent-diff--index-lines))
+    (let ((transient-mark-mode t)
+          started)
+      (goto-char (omnigent-diff--line-position "demo" "RIGHT" 5))
+      (forward-char 2)
+      (deactivate-mark)
+      (cl-letf (((symbol-function 'omnigent-diff--review-supported)
+                 (lambda (callback) (funcall callback)))
+                ((symbol-function 'omnigent-diff--edit-comment)
+                 (lambda (file anchor)
+                   (setq started (cons file anchor)))))
+        (call-interactively #'omnigent-diff-add-comment))
+      (should (equal (car started) "demo"))
+      (should (equal (alist-get 'side (cdr started)) "RIGHT"))
+      (should (= (alist-get 'line (cdr started)) 5))
+      (should-not (alist-get 'start_line (cdr started))))))

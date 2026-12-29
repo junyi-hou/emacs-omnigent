@@ -7174,9 +7174,13 @@ compare a selected commit to the PR head."
 
 (defun omnigent-diff-add-comment (&optional begin end)
   "Comment on lines from BEGIN to END, or save the draft.
+Interactively, comment on the active region or the line at point.
 Append workspace comments directly to the session chat draft."
   (interactive (unless omnigent-diff--editor
-                 (list (region-beginning) (region-end))))
+                 (if (use-region-p)
+                     (list (region-beginning) (region-end))
+                   (list
+                    (line-beginning-position) (line-end-position)))))
   (if omnigent-diff--editor
       (omnigent-diff--submit-comment)
     (pcase-let* ((`(,file . ,anchor) (omnigent-diff--range begin end))

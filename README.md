@@ -316,20 +316,22 @@ view the full PR diff, select a commit by short SHA and subject, or select
 a base commit and compare it to the pinned PR head. The picker labels
 commits that head related PRs when the server supplies this information.
 
-In a workspace diff, select lines on one side of a hunk and press
-`C-c C-c`. Type a comment and press `RET` to add it to the session’s
-chat draft. Send the draft when you finish the review.
+In a workspace diff, select lines on one side of a hunk, or move point
+to one line, and press `C-c a`. Type a comment and press `RET` to add
+it to the session’s chat draft. Send the draft when you finish the
+review.
 
 To write review comments, use a server that supports PR comments. Open
-the full PR diff and select lines on one side of a single hunk.
+the full PR diff and select lines on one side of a single hunk, or
+move point to one line.
 
 | Key | Command | Review action |
 |---|---|---|
-| `C-c C-c` | `omnigent-diff-add-comment` | Start a comment on the selected lines. Press again in the editor to save it. |
+| `C-c a` | `omnigent-diff-add-comment` | Start a comment on the selected lines, or on the line at point. Press `C-c C-c` in the editor to save it. |
 | `C-c C-k` | `omnigent-diff-cancel-comment` | Discard the current draft. |
 | `C-c C-e` | `omnigent-diff-edit-comment` | Edit the saved comment at point. |
 | `C-c C-d` | `omnigent-diff-delete-comment` | Delete the saved comment at point after confirmation. |
-| `C-c C-a` | `omnigent-diff-attach-comments` | Choose saved comments to attach to the session's chat draft. |
+| `C-c C-c` | `omnigent-diff-attach-comments` | Choose saved comments to attach to the session's chat draft. |
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
@@ -341,6 +343,7 @@ session workspace.
 
 | Option | Default | Description |
 |---|---|---|
+| `omnigent-diff-mode-map` | See bindings above. | Customize diff review bindings. |
 | `omnigent-host-address-function` | Server hostname lookup. | Resolve a runner address from a session or host alist for file access. |
 
 See [workspace changes](docs/workspace.md#workspace-patches) for details on Git baselines

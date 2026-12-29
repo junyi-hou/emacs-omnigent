@@ -266,7 +266,7 @@
 Journeys, in order:
 1. Select a line in the PR diff, write a comment, and save it.
 2. Edit the saved comment.
-3. Start a second comment and discard it.
+3. Start a second comment on the line at point and discard it.
 4. Attach the saved comment to the chat draft.
 5. Decline, then confirm, deleting the comment."
   (omnigent-integration-with-run
@@ -312,7 +312,7 @@ Journeys, in order:
                         ("Select a line, write a comment, and save it")
                         (omnigent-integration--select-added-line
                          "+after")
-                        (omnigent-integration-press "C-c C-c")
+                        (omnigent-integration-press "C-c a")
                         (with-current-buffer
                             (omnigent-integration--review-draft)
                           (insert "Rename this value")
@@ -370,14 +370,15 @@ Journeys, in order:
                               id))
                             '("Rename this value to result")))))
                        (ert-info
-                        ("Start a second comment and discard it")
+                        ("Start a second comment on the line at point and discard it")
                         (omnigent-integration--wait
                          (lambda ()
                            (not
                             (get-buffer "*Omnigent review draft*"))))
-                        (omnigent-integration--select-added-line
-                         "+after")
-                        (omnigent-integration-press "C-c C-c")
+                        (goto-char (point-min))
+                        (search-forward "+after")
+                        (deactivate-mark)
+                        (omnigent-integration-press "C-c a")
                         (let ((draft
                                (omnigent-integration--review-draft)))
                           (with-current-buffer draft
@@ -396,7 +397,7 @@ Journeys, in order:
                             ,(lambda (_prompt choices)
                                (should (= (length choices) 1))
                                (list (caar choices)))))
-                         (omnigent-integration-press "C-c C-a")
+                         (omnigent-integration-press "C-c C-c")
                          (with-current-buffer conversation
                            (omnigent-integration--wait
                             (lambda ()
