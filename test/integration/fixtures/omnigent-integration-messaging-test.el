@@ -2480,7 +2480,7 @@ EVENTS lists the session events of the source conversation as
 
 (ert-deftest omnigent-integration-messaging-side-chat ()
   "Open side chats with /side and /btw, then ask a question with /btw.
-Reopen the chat from the session list and ask through the Lisp API."
+Reopen it, ask through the Lisp API and archive the source and side chat."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -2631,8 +2631,25 @@ Reopen the chat from the session list and ask through the Lisp API."
                       "The source transcript excludes side chat text %S"
                       text))
                     (should-not
-                     (omnigent-integration--message-position
-                      text)))))))
+                     (omnigent-integration--message-position text)))))
+               (let ((side-id
+                      (buffer-local-value
+                       'omnigent-conversation-session-id side)))
+                 (with-current-buffer source
+                   (omnigent-integration-press "C-c C-a"))
+                 (ert-info
+                  ("Archiving the source archives its saved side chat")
+                  (omnigent-integration--wait
+                   (lambda () (not (buffer-live-p source))))
+                  (dolist (session (list side-id id))
+                    (should
+                     (eq
+                      t
+                      (alist-get
+                       'archived
+                       (omnigent-integration--get-json
+                        (omnigent-transport--session-path
+                         session))))))))))
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-messaging-interrupt-and-continue ()

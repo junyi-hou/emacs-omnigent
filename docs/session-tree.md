@@ -36,8 +36,9 @@ Use the confirmed title after a rename. Update each row as its archive or delete
 request succeeds. Refresh loaded pages for affected projects after the writes.
 
 Toggle Archive reads the selected session’s current server state. It archives
-or unarchives that session and all its descendants. Both operations preserve
-history and parent-child links.
+or unarchives the session, its subagents and its saved side chats. Read all
+pages of both `child_sessions` and `side_chats` before changing any session.
+Both operations preserve history and parent-child links.
 Press `A` to search archived titles and messages. Send `search_query` with
 `visibility=archived` to `GET /v1/sessions`. Follow `last_id` with `after` while
 `has_more` is true. Show each page in the same completion session. After

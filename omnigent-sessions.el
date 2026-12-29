@@ -2179,7 +2179,7 @@ Non-nil DELETE-WORKTREE requests worktree removal."
    t))
 
 (defun omnigent-sessions-toggle-archive (id callback &optional record)
-  "Toggle ID's server archive state and apply it to all descendants.
+  "Toggle archive for ID, its subagents and saved side chats.
 CALLBACK receives the HTTP status and response body.  When RECORD is
 non-nil, the success body contains the prior states of changed sessions
 as an alist of session IDs and archive booleans in descendant-first order."
@@ -2268,7 +2268,8 @@ as an alist of session IDs and archive booleans in descendant-first order."
                   (nreverse previous)
                 body)))
            (when (or record check-cleanup)
-             #'prepare)))))))))
+             #'prepare)
+           t))))))))
 
 (defun omnigent-sessions-restore-archive (states callback)
   "Restore each session's prior archive state in STATES.

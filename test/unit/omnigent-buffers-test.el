@@ -1818,6 +1818,7 @@ composer, each with its own spinner."
            (copy-tree
             '(("parent" . :json-false)
               ("active" . :json-false)
+              ("side" . :json-false)
               ("archived" . t))))
           project
           fail-archive-write)
@@ -1848,10 +1849,18 @@ composer, each with its own spinner."
                                     ((id . "archived"))]))
                               '((data . []))))))
                 ((symbol-function 'omnigent-transport--request)
-                 (lambda (_id method _path done body)
-                   (should (equal method "PATCH"))
-                   (setq project (cdr (assoc "project_id" body)))
-                   (funcall done 200 nil)))
+                 (lambda (id method path done &optional body)
+                   (if (equal method "GET")
+                       (progn
+                         (should (string-suffix-p "/side_chats" path))
+                         (funcall done
+                                  200
+                                  (if (equal id "parent")
+                                      '((data . [((id . "side"))]))
+                                    '((data . [])))))
+                     (should (equal method "PATCH"))
+                     (setq project (cdr (assoc "project_id" body)))
+                     (funcall done 200 nil))))
                 ((symbol-function
                   'omnigent-transport-set-session-archived)
                  (lambda (id archived done)
@@ -1880,6 +1889,7 @@ composer, each with its own spinner."
           states
           '(("parent" . :json-false)
             ("active" . :json-false)
+            ("side" . :json-false)
             ("archived" . t))))
         (should (equal project "project"))
         (omnigent-session-undo-action)
