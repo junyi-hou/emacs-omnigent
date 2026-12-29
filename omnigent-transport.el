@@ -610,13 +610,15 @@ Use HEADERS when supplied."
      (omnigent-transport-request "GET" path callback))))
 
 (defun omnigent-transport-search-archived (query after callback)
-  "Search archived titles and messages for QUERY after AFTER and call CALLBACK."
+  "Search archived titles and messages for QUERY after AFTER and call CALLBACK.
+An empty QUERY lists the 10 most recently updated archived sessions."
   (omnigent-transport-request
    "GET"
    (concat
-    "/v1/sessions?visibility=archived&include_archived=true&sort_by=updated_at&order=desc&limit=50"
-    "&search_query="
-    (url-hexify-string query)
+    "/v1/sessions?visibility=archived&include_archived=true&sort_by=updated_at&order=desc"
+    (if (string-empty-p query)
+        "&limit=10"
+      (concat "&limit=50&search_query=" (url-hexify-string query)))
     (when after
       (concat "&after=" (url-hexify-string after))))
    callback))

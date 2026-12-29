@@ -516,6 +516,31 @@
          (lambda (row) (alist-get 'id row)) results)
         '("old"))))))
 
+(ert-deftest omnigent-archived-search-lists-recent-without-query ()
+  "Request the 10 most recent archived sessions without paging."
+  (let (requests
+        results)
+    (cl-letf (((symbol-function 'omnigent-transport-request)
+               (lambda (_method path callback &rest _)
+                 (push (cons path callback) requests))))
+      (omnigent-sessions-search-archived
+       "" #'always
+       (lambda (rows) (setq results rows)))
+      (should (string-match-p "visibility=archived" (caar requests)))
+      (should (string-match-p "&limit=10" (caar requests)))
+      (should-not (string-match-p "search_query" (caar requests)))
+      (funcall (cdar requests)
+               200
+               '((data . [((id . "old") (archived . t))])
+                 (has_more . t)
+                 (last_id . "old")))
+      (should (= 1 (length requests)))
+      (should
+       (equal
+        (mapcar
+         (lambda (row) (alist-get 'id row)) results)
+        '("old"))))))
+
 (ert-deftest omnigent-archived-search-confirms-before-opening ()
   "Only open the selected session after a confirmed successful restore."
   (let (confirm
