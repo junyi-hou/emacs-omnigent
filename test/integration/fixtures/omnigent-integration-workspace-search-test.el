@@ -5,12 +5,16 @@
 (require 'omnigent-integration-fixture)
 (require 'omnigent-integration-steps)
 
-(defun omnigent-integration-workspace-search--start (id)
-  "Start the runner of session ID with one mock turn.
-Search and saves need a session runner."
+(defun omnigent-integration-workspace-search--start (run id)
+  "Start the runner of session ID in RUN with one mock turn.
+Search and saves need a session runner.  Each session gets its own mock
+reply, because the mock model answers each configured reply once."
+  (let ((prompt (format "Start the workspace search fixture %s" id)))
+    (omnigent-integration-mock-reply
+     run prompt '(((text . "OMNIGENT_INTEGRATION_RESPONSE")))))
   (with-current-buffer (omnigent-integration--open-session-row id)
     (goto-char (point-max))
-    (insert "Start the workspace search fixture")
+    (insert (format "Start the workspace search fixture %s" id))
     (omnigent-integration-press "C-c C-c")
     (ert-info
      ("The workspace session receives its initial reply")
@@ -104,7 +108,7 @@ when two sessions hold the same path."
                       (cadr workspaces)))
                     result
                     preview)
-               (omnigent-integration-workspace-search--start id)
+               (omnigent-integration-workspace-search--start run id)
                (dolist (query '("" "srchsmp" "src/srchsmp"))
                  (setq result nil)
                  (omnigent--file-search
@@ -163,7 +167,7 @@ when two sessions hold the same path."
                     (omnigent-integration-workspace-search--contents
                      (car files))
                     "Changed by the agent\n"))))
-               (omnigent-integration-workspace-search--start other)
+               (omnigent-integration-workspace-search--start run other)
                (setq preview
                      (omnigent-integration-workspace-search--open
                       other path "other needle"))
