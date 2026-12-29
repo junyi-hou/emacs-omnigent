@@ -47,19 +47,28 @@ agents. This design gives you four benefits.
 
 ## Features
 
+The demo below opens a session from the project tree, steers the agent while
+it works, and sends review comments from the workspace diff back to the chat.
+
 ![Omnigent for Emacs demo](assets/example.gif)
 
-### Current limitations
+Other supported features:
 
-- **Pull requests.** The client supports GitHub only.
-- **Permissions and MCP.** Inline approvals work. Changing the agent's
-  permission mode requires agent support. You cannot manage MCP connections.
-- **History and recovery.** Conversations load a bounded history. There is no
-  command to fetch older items on demand. A failed send can leave its outcome
-  unknown, so the client does not automatically retry it.
-- **Composer.** The composer has no built-in dictation.
-- **Workspace diffs.** Diffs require Git. A missing baseline can produce an
-  incomplete or misleading diff.
+- Create, rename, archive, and move sessions and projects.
+- Answer agent questions and approval requests inline.
+- Use slash commands, `@` file references, and file or image uploads.
+- Open a private side chat with `/btw`.
+- Review GitHub pull requests in Emacs, and merge them or change their status.
+- Browse read-only files in the remote workspace.
+- Schedule automations with `M-x omnigent-automations` (preliminary, see
+  below).
+
+### Scope
+
+This package supports Emacs-native workflows for communicating with coding
+agents and reviewing their work. Feature parity with other Omnigent clients
+is not a goal. Support for automations is preliminary. See the [automation
+design](docs/automations.md).
 
 ## Installation
 
