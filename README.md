@@ -59,7 +59,7 @@ Other supported features:
 - Use slash commands, `@` file references, and file or image uploads.
 - Open a private side chat with `/btw`.
 - Review GitHub pull requests in Emacs, and merge them or change their status.
-- Browse read-only files in the remote workspace.
+- Browse, edit, and save files in the remote workspace.
 - Schedule automations with `M-x omnigent-automations` (preliminary, see
   below).
 
@@ -179,7 +179,7 @@ list its contents, or enter a file path relative to the directory shown.
 With Consult installed, run `M-x omnigent-workspace-search-content` from a
 conversation or session row. Type text to search the workspace on the server.
 The minibuffer updates with matching paths and lines. Select a match to open
-a read-only copy at that line. The runner needs workspace access and ripgrep.
+an editable copy at that line. The runner needs workspace access and ripgrep.
 
 Set `omnigent-workspace-search-delay` to change how long Emacs waits after
 you type before it requests matching file names. The default is 0.5
@@ -508,9 +508,12 @@ settings. Omnigent requests workspace changes through its server and
 displays the patch in Emacs.
 
 When you open a workspace file from a transcript link or attachment button,
-Emacs downloads it through the session API and opens a read-only local copy.
-The preview keeps the session and the original server path to attach the file
-or selected lines.
+Emacs downloads it through the session API and opens a local copy. The copy
+keeps the session and the original server path to attach the file or
+selected lines. Save the copy with `C-x C-s` to upload it to that session and
+path. If the file changed in the workspace after Emacs read it, Emacs keeps
+your edits unsaved and does not overwrite the change. Reopen the file to
+compare. Only UTF-8 text files can be saved.
 
 From a regular remote file buffer, `omnigent-attach-file-to-session` checks
 whether the file path starts with a session's mapped workspace directory,

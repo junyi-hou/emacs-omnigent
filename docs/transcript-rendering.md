@@ -192,8 +192,8 @@ conversation, less the line prefix. Never enlarge an image. Keep the
 downloaded bytes for the buffer, so a resize re-fits the image without
 a new download. These bytes are file content, not a Markdown cache.
 
-Keep the image text a link that opens the file in a read-only
-buffer. If the download fails or the bytes are not an image, show the
+Keep the image text a link that opens the file in a workspace
+copy. If the download fails or the bytes are not an image, show the
 link.
 
 ### Performance boundaries

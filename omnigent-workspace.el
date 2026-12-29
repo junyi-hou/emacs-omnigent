@@ -228,12 +228,8 @@ status and workspace-relative paths, or the error response."
       ("base64" (base64-decode-string content))
       (_ (error "Unknown workspace file encoding")))))
 
-(defun omnigent-workspace-read-family-file (session-id path callback)
-  "Read absolute host PATH from a workspace in SESSION-ID's family.
-The server picks the same-host family session whose workspace holds
-PATH.  Call CALLBACK with (STATUS BYTES) on success or (STATUS ERROR)
-on failure.  Reject a response the server does not mark as a family
-read, so older servers cannot return an unrelated file."
+(defun omnigent-workspace--check-host-path (path)
+  "Check that PATH names a file by its absolute path on the host."
   (unless (and (stringp path)
                (string-prefix-p "/" path)
                (not (string-prefix-p "//" path))
@@ -244,7 +240,15 @@ read, so older servers cannot return an unrelated file."
                  (lambda (part)
                    (member part '("" "." "..")))
                  (cdr (split-string path "/")))))
-    (user-error "Expected an absolute host file path"))
+    (user-error "Expected an absolute host file path")))
+
+(defun omnigent-workspace-read-family-file (session-id path callback)
+  "Read absolute host PATH from a workspace in SESSION-ID's family.
+The server picks the same-host family session whose workspace holds
+PATH.  Call CALLBACK with (STATUS BYTES) on success or (STATUS ERROR)
+on failure.  Reject a response the server does not mark as a family
+read, so older servers cannot return an unrelated file."
+  (omnigent-workspace--check-host-path path)
   (omnigent-transport--request
    session-id "GET"
    (concat
@@ -272,6 +276,44 @@ read, so older servers cannot return an unrelated file."
          (if (stringp result)
              (funcall callback status result)
            (funcall callback nil (error-message-string result)))))))))
+
+(defun omnigent-workspace-etag (bytes)
+  "Return the strong ETag that the server gives file BYTES."
+  (format "\"%s\"" (secure-hash 'sha256 bytes)))
+
+(defun omnigent-workspace-write-file
+    (session-id path bytes etag callback)
+  "Replace PATH in SESSION-ID with BYTES if its content matches ETAG.
+PATH is relative to the workspace or absolute on the host.  Call
+CALLBACK with (STATUS BODY).  The server answers 412 when the file no
+longer matches ETAG.  The server stores only text, so BYTES that are
+not UTF-8 fail with a nil STATUS."
+  (if (file-name-absolute-p path)
+      (omnigent-workspace--check-host-path path)
+    (omnigent-workspace--check-path path)
+    (when (or (string-empty-p path) (directory-name-p path))
+      (user-error "Expected a workspace file")))
+  (let ((text (decode-coding-string bytes 'utf-8-unix)))
+    (if (seq-some
+         (lambda (char) (eq (char-charset char) 'eight-bit)) text)
+        (funcall callback nil "Only UTF-8 text files can be saved")
+      (omnigent-transport--request
+       session-id "PUT"
+       (if (file-name-absolute-p path)
+           (concat
+            (omnigent-workspace--filesystem-path
+             session-id (substring path 1))
+            "?base=host")
+         (omnigent-workspace--filesystem-path session-id path))
+       callback
+       (encode-coding-string
+        (json-encode
+         `((content . ,text) (encoding . "utf-8")))
+        'utf-8)
+       (omnigent-transport--merge-headers
+        (omnigent-transport--request-headers session-id)
+        `(("Content-Type" . "application/json")
+          ("If-Match" . ,etag)))))))
 
 (defun omnigent-workspace-read-file (session-id path callback)
   "Read relative PATH in SESSION-ID asynchronously.
