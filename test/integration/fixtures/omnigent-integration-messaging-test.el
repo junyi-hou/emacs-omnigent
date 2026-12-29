@@ -2168,7 +2168,7 @@ Journeys, in order:
       (should (string-suffix-p "> " (buffer-string)))))))
 
 (ert-deftest omnigent-integration-messaging-rewind ()
-  "Cancel /rewind, restore the second Claude prompt, edit it and resend."
+  "Cancel /rewind, archive the original tree, edit the restored prompt and resend."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -2267,6 +2267,16 @@ Journeys, in order:
                    (and (not (buffer-live-p source))
                         (window-live-p window)
                         (setq replacement (window-buffer window))))))
+               (ert-info
+                ("Rewind archives the original with a searchable title")
+                (should-not (omnigent-sessions-row id))
+                (let ((original
+                       (omnigent-integration--get-json
+                        (omnigent-transport--session-path id))))
+                  (should (eq (alist-get 'archived original) t))
+                  (should
+                   (string-prefix-p
+                    "[rewined]" (alist-get 'title original)))))
                (with-current-buffer replacement
                  (let ((target omnigent-conversation-session-id))
                    (ert-info

@@ -54,8 +54,8 @@ Delete permanently removes the selected session and all its descendants.
 Before deleting the subtree, ask for confirmation with `y-or-n-p`. Warn
 that the server removes managed worktrees and their local Git branches.
 This can discard uncommitted changes and unmerged commits. Git cleanup
-can fail even if the session deletion succeeds. Rewind omits
-`delete_branch` to keep the worktree for the replacement session.
+can fail even if the session deletion succeeds. Rewind archives the original
+session, its subagents and its side chats. It keeps the shared worktree.
 Do not use deletion as a close operation.
 
 Both commands fetch all pages of the subtree before making changes. They

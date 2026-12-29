@@ -887,16 +887,24 @@
       '(("type" . "input_text") ("text" . "Edited prompt"))))
     (should (equal (aref content 1) attachment))))
 
-(ert-deftest omnigent-rewind-opens-fork-before-deleting-source ()
-  "Keep the window and title and delete only the old session without Git cleanup."
+(ert-deftest omnigent-rewind-opens-fork-before-archiving-source ()
+  "Discard an edited draft and archive descendants before the original."
   (let ((source (generate-new-buffer " *rewind source*"))
         (target (generate-new-buffer " *rewind target*"))
-        delete-path
+        (omnigent-sessions '(((id . "conv_source"))))
+        (omnigent-sessions--rewinding nil)
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        archived
         refreshed)
     (unwind-protect
         (save-window-excursion
           (switch-to-buffer source)
-          (insert "/rewind")
+          (insert "Edited during rewind")
+          (add-hook 'kill-buffer-hook
+                    (lambda () (should (equal (buffer-string) "")))
+                    nil
+                    t)
           (setq-local omnigent-conversation--prompt-start
                       (copy-marker (point-min)))
           (with-current-buffer target
@@ -910,29 +918,47 @@
                   target))
                ((symbol-function 'omnigent-transport--request)
                 (lambda (id method path callback &rest args)
-                  (should (equal id "conv_source"))
-                  (should-not args)
                   (should (eq (window-buffer) target))
-                  (if (equal method "GET")
-                      (progn
-                        (should
-                         (member
-                          path
-                          '("/v1/sessions/conv_source/child_sessions?limit=1"
-                            "/v1/sessions/conv_source/side_chats?limit=1")))
-                        (funcall callback
-                                 200
-                                 '((data . [])
-                                   (has_more . :json-false))))
-                    (should (equal method "DELETE"))
-                    (setq delete-path path)
-                    (funcall callback 200 nil))))
+                  (cond
+                   ((equal method "GET")
+                    (funcall
+                     callback
+                     200
+                     `((data
+                        .
+                        ,(pcase path
+                           ("/v1/sessions/conv_source/child_sessions"
+                            [((id . "child"))])
+                           ("/v1/sessions/child/child_sessions"
+                            [((id . "grandchild"))])
+                           ("/v1/sessions/conv_source/side_chats"
+                            [((id . "side"))])
+                           (_ [])))
+                       (has_more . :json-false))))
+                   (t
+                    (should (equal method "PATCH"))
+                    (push id archived)
+                    (if (equal id "conv_source")
+                        (progn
+                          (should
+                           (equal
+                            args
+                            '((("title" . "[rewined] Original name")
+                               ("archived" . t)))))
+                          (should
+                           (member id omnigent-sessions--rewinding))
+                          (omnigent-sessions--refresh-children
+                           id source)
+                          (should-not
+                           (gethash
+                            id omnigent-sessions--child-requests)))
+                      (should (equal args '((("archived" . t))))))
+                    (funcall callback 200 nil)))))
                ((symbol-function 'omnigent-session-refresh)
                 (lambda () (setq refreshed t))))
             (omnigent--conversation-rewind-result
              source
              (selected-window)
-             "/rewind"
              "conv_source"
              "Original name"
              200
@@ -945,7 +971,14 @@
                   (filename . "brief.pdf"))]))))
           (should (eq (window-buffer) target))
           (should-not (buffer-live-p source))
-          (should (equal delete-path "/v1/sessions/conv_source"))
+          (should (equal (car archived) "conv_source"))
+          (should
+           (member "grandchild" (cdr (member "child" archived))))
+          (should (member "side" archived))
+          (should (= (length archived) 4))
+          (should (alist-get 'archived (car omnigent-sessions)))
+          (should-not (omnigent-sessions-row "conv_source"))
+          (should-not omnigent-sessions--rewinding)
           (should refreshed)
           (with-current-buffer target
             (should
@@ -974,29 +1007,47 @@
       (should (equal (buffer-string) "/rewind")))))
 
 
-(ert-deftest omnigent-rewind-preserves-source-with-child-sessions ()
-  "Keep the original session when the server would delete a child with it."
+(ert-deftest omnigent-rewind-missing-child-stops-queued-refresh ()
+  "Discard a deleted child and skip its queued refresh."
+  (let ((omnigent-sessions--children (make-hash-table :test 'equal))
+        (omnigent-sessions--child-requests
+         (make-hash-table :test 'equal))
+        callbacks
+        errors)
+    (puthash "source" '(((id . "child"))) omnigent-sessions--children)
+    (cl-letf (((symbol-function
+                'omnigent-transport-list-child-sessions)
+               (lambda (_id callback &rest _)
+                 (push callback callbacks)))
+              ((symbol-function 'omnigent-sessions--error)
+               (lambda (&rest args) (push args errors))))
+      (dotimes (_ 2)
+        (omnigent-sessions--refresh-children "child" nil))
+      (funcall (pop callbacks)
+               404
+               '((error
+                  .
+                  ((code . "not_found")
+                   (message . "Session not found")))))
+      (should-not errors)
+      (should-not callbacks)
+      (should-not (omnigent-sessions-children "source")))))
+
+(ert-deftest omnigent-rewind-archive-failure-keeps-source ()
+  "Show the original again if the server refuses to archive it."
   (with-temp-buffer
-    (let (requests)
+    (let ((omnigent-sessions--rewinding (list "source"))
+          (source (current-buffer)))
       (cl-letf (((symbol-function 'omnigent-transport--request)
-                 (lambda (_id method path callback &rest _)
-                   (push (cons method path) requests)
-                   (should (equal method "GET"))
-                   (funcall callback
-                            200
-                            '((data . [((id . "conv_child"))])
-                              (has_more . :json-false))))))
-        (omnigent--conversation-rewind-delete-source
-         (current-buffer)
-         "conv_source"
-         "/rewind"
-         '("/child_sessions" "/side_chats"))
-        (should
-         (equal
-          requests
-          '(("GET"
-             .
-             "/v1/sessions/conv_source/child_sessions?limit=1"))))))))
+                 (lambda (_id _method _path callback &rest _)
+                   (funcall callback 403 nil)))
+                ((symbol-function 'omnigent-session-refresh)
+                 #'ignore))
+        (omnigent--conversation-rewind-archive-source
+         source "source" "Original")
+        (should (buffer-live-p source))
+        (should-not omnigent-sessions--rewinding)))))
+
 (ert-deftest omnigent-file-search-probes-once-per-host ()
   "Share an unsupported probe across sessions until the connection changes."
   (let ((omnigent--file-search-support nil)
