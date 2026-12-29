@@ -4734,9 +4734,9 @@ Add a tool hint for session mentions unless VERBATIM is non-nil."
        (alist-get 'id item)))))
 
 (defun omnigent--conversation-rewind-request
-    (source window draft id cursor choices)
+    (source window id cursor choices)
   "Read a page of prompts from ID, after CURSOR, and add them to CHOICES.
-SOURCE owns the request, WINDOW shows the replacement, and DRAFT is the command."
+SOURCE owns the request and WINDOW shows the replacement."
   (omnigent-transport--request
    id "GET"
    (omnigent-transport--session-path
@@ -4782,7 +4782,7 @@ SOURCE owns the request, WINDOW shows the replacement, and DRAFT is the command.
                               (not (equal next cursor)))
                          (progn
                            (omnigent--conversation-rewind-request
-                            source window draft id next choices)
+                            source window id next choices)
                            (setq continued t))
                        (message "Invalid rewind prompt cursor"))
                    (when choices
@@ -4818,7 +4818,7 @@ SOURCE owns the request, WINDOW shows the replacement, and DRAFT is the command.
                              id "/rewind")
                             (apply-partially
                              #'omnigent--conversation-rewind-result
-                             source window draft id title)
+                             source window id title)
                             `(("item_id" . ,item-id)))
                            (setq continued t)))))
                    (unless choices
@@ -4870,10 +4870,13 @@ RESULT contains the blocks already resolved, in reverse order."
     (funcall done (nreverse result))))
 
 (defun omnigent--conversation-rewind-open
-    (source window draft id title target prompt attachments)
-  "Open TARGET with TITLE, PROMPT and ATTACHMENTS in WINDOW and delete ID.
-SOURCE holds the original DRAFT."
+    (source window id title target prompt attachments)
+  "Open TARGET with TITLE, PROMPT and ATTACHMENTS in WINDOW and archive ID.
+Close SOURCE after the archive succeeds."
   (let ((buffer (omnigent--conversation-buffer target title)))
+    (push id omnigent-sessions--rewinding)
+    (remhash id omnigent-sessions--child-requests)
+    (omnigent-session-render)
     (with-current-buffer buffer
       (when (= omnigent-conversation--prompt-start (point-max))
         (let ((inhibit-read-only t))
@@ -4883,52 +4886,51 @@ SOURCE holds the original DRAFT."
     (when (and (window-live-p window)
                (eq (window-buffer window) source))
       (set-window-buffer window buffer))
-    (omnigent--conversation-rewind-delete-source
-     source id draft '("/child_sessions" "/side_chats"))))
+    (omnigent--conversation-rewind-archive-source source id title)))
 
-(defun omnigent--conversation-rewind-delete-source
-    (source id draft checks)
-  "Delete ID after CHECKS confirm it has no child or side chats.
-Keep SOURCE available if its DRAFT has changed."
-  (if-let* ((path (car checks)))
-      (omnigent-transport--request
-       id
-       "GET"
-       (omnigent-transport--session-path id (concat path "?limit=1"))
-       (lambda (status body)
-         (let ((rows (and (listp body) (alist-get 'data body))))
-           (if (and (omnigent-transport-success-p status)
-                    (vectorp rows)
-                    (= (length rows) 0)
-                    (eq (alist-get 'has_more body) :json-false))
-               (omnigent--conversation-rewind-delete-source
-                source id draft (cdr checks))
-             (message
-              "Rewind kept the original session because it has or may have related chats")))))
-    ;; DELETE without delete_branch preserves the shared worktree.
-    (omnigent-transport-delete-session
+(defun omnigent--conversation-rewind-archive-source (source id title)
+  "Archive the tree rooted at ID, mark TITLE and discard the SOURCE draft."
+  ;; The server limits user titles to 200 characters.
+  (let* ((name (string-trim-right (concat "[rewined] " title)))
+         (marked (substring name 0 (min 200 (length name)))))
+    (omnigent-sessions--mutate-subtree
      id
+     (lambda (session done)
+       ;; The fork still uses the worktree.  Never request cleanup.
+       (if (not (equal session id))
+           (omnigent-sessions--write-archive session t done)
+         (omnigent-sessions--row-write
+          id `((title . ,marked) (archived . t))
+          (lambda (receive)
+            (omnigent-transport--request
+             id
+             "PATCH"
+             (omnigent-transport--session-path id)
+             receive
+             `(("title" . ,marked) ("archived" . t))))
+          (lambda (status body projects _current)
+            (funcall done status body projects)))))
      (lambda (status body)
+       (setq omnigent-sessions--rewinding
+             (delete id omnigent-sessions--rewinding))
        (if (omnigent-transport-success-p status)
-           (progn
-             (when (buffer-live-p source)
-               (with-current-buffer source
-                 (if (equal
-                      draft
-                      (buffer-substring-no-properties
-                       omnigent-conversation--prompt-start
-                       (point-max)))
-                     (kill-buffer source)
-                   (omnigent-conversation--freeze))))
-             (omnigent-session-refresh))
+           (when (buffer-live-p source)
+             (with-current-buffer source
+               (let ((inhibit-read-only t))
+                 (delete-region
+                  omnigent-conversation--prompt-start (point-max)))
+               (kill-buffer source)))
+         (omnigent-session-render)
          (message "%s"
                   (omnigent-transport-error-message
-                   "Delete original session" status body)))))))
+                   "Archive original session tree" status body)))
+       (omnigent-session-refresh))
+     nil t)))
 
 (defun omnigent--conversation-rewind-result
-    (source window draft id title status body)
+    (source window id title status body)
   "Use rewind response STATUS and BODY for ID to replace SOURCE in WINDOW.
-DRAFT is the original composer command.  The server copies TITLE to the fork."
+The server copies TITLE to the fork."
   (when (buffer-live-p source)
     (with-current-buffer source
       (let ((target (and (listp body) (alist-get 'session_id body)))
@@ -4958,7 +4960,6 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
                        (omnigent--conversation-rewind-open
                         source
                         window
-                        draft
                         id
                         title
                         target
@@ -5000,7 +5001,7 @@ DRAFT is the original composer command.  The server copies TITLE to the fork."
                             (listp body)
                             (eq (alist-get 'session_rewind body) t))
                        (omnigent--conversation-rewind-request
-                        source window text id nil nil)
+                        source window id nil nil)
                      (setq
                       omnigent--conversation-rewind-pending nil
                       omnigent-conversation--sending nil)

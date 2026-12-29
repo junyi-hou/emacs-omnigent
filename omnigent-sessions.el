@@ -379,6 +379,14 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
                   on-success)
                (remhash id omnigent-sessions--child-requests)
                (cond
+                ((and (eql status 404)
+                      (equal
+                       (omnigent-transport-error-detail body)
+                       "not_found: Session not found"))
+                 ;; A parent deletion can also remove this descendant.
+                 (setcar request nil)
+                 (omnigent-sessions--remove-child id)
+                 (omnigent-session-render))
                 ((not (omnigent-transport-success-p status))
                  (omnigent-sessions--error
                   "List child sessions" status
@@ -420,11 +428,15 @@ Track ROWS and CURSORS for REQUEST. Call ON-SUCCESS with the refreshed rows."
        (omnigent-sessions--error "List child sessions" nil
                                  (error-message-string err))))))
 
+(defvar omnigent-sessions--rewinding nil
+  "Session IDs hidden while rewind archives the original session.")
+
 (defun omnigent-sessions--refresh-children
     (id buffer &optional on-success)
   "Refresh children of ID for BUFFER and call ON-SUCCESS with the rows.
 Nil BUFFER requests reconciliation of a retained child list."
-  (when (or (null buffer) (buffer-live-p buffer))
+  (when (and (or (null buffer) (buffer-live-p buffer))
+             (not (member id omnigent-sessions--rewinding)))
     (let ((request (gethash id omnigent-sessions--child-requests)))
       (if (and request
                (or (eq buffer (nth 1 request))
@@ -1263,6 +1275,7 @@ Pass the status and response body to CALLBACK when supplied."
    omnigent-sessions--refresh-live-rows nil)
   (clrhash omnigent-sessions--children)
   (clrhash omnigent-sessions--child-requests)
+  (setq omnigent-sessions--rewinding nil)
   (clrhash omnigent-sessions--side-chats)
   (clrhash omnigent-sessions--side-chat-requests)
   (setq omnigent-sessions--watched-ids nil)
@@ -2074,10 +2087,11 @@ Stop at the first failure. Refresh projects affected by confirmed writes."
      (next order))))
 
 (defun omnigent-sessions--mutate-subtree
-    (id mutate callback &optional prepare)
+    (id mutate callback &optional prepare include-side-chats)
   "Discover ID's subtree, then call MUTATE on each ID, descendants first.
 Pass the first failure or the selected session's result to CALLBACK.
-When PREPARE is supplied, pass it the ordered IDs and write continuation."
+When PREPARE is supplied, pass it the ordered IDs and write continuation.
+With INCLUDE-SIDE-CHATS, also traverse each session's saved side chats."
   (let ((pending (list id))
         (seen (make-hash-table :test 'equal))
         order)
@@ -2096,32 +2110,47 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
              (funcall prepare order #'write-next)
            (write-next))))
       (read-page
-       (session cursors)
-       (omnigent-transport-list-child-sessions
-        session
-        (lambda (status body)
-          (cond
-           ((not (omnigent-transport-success-p status))
-            (funcall callback status body))
-           ((not (omnigent-sessions--rows-p body 'data 'id))
-            (funcall callback nil "Invalid child session list"))
-           (t
-            (seq-doseq (row (alist-get 'data body))
-              (let ((child (alist-get 'id row)))
-                (unless (gethash child seen)
-                  (puthash child t seen)
-                  (push child pending))))
-            (if (eq (alist-get 'has_more body) t)
-                (let ((cursor (alist-get 'last_id body)))
-                  (if (and (stringp cursor)
-                           (not (string-empty-p cursor))
-                           (not (member cursor cursors)))
-                      (read-page session (cons cursor cursors))
-                    (funcall callback
-                             nil
-                             "Invalid child session pagination")))
-              (read-next)))))
-        (car cursors))))
+       (session cursors &optional side)
+       (let ((receive
+              (apply-partially #'receive-page session cursors side)))
+         (if side
+             (omnigent-transport--request
+              session "GET"
+              (omnigent-transport--session-path
+               session
+               (concat
+                "/side_chats"
+                (when cursors
+                  (concat
+                   "?after=" (url-hexify-string (car cursors))))))
+              receive)
+           (omnigent-transport-list-child-sessions
+            session receive (car cursors)))))
+      (receive-page
+       (session cursors side status body)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (funcall callback status body))
+        ((not (omnigent-sessions--rows-p body 'data 'id))
+         (funcall callback nil "Invalid child session list"))
+        (t
+         (seq-doseq (row (alist-get 'data body))
+           (let ((child (alist-get 'id row)))
+             (unless (gethash child seen)
+               (puthash child t seen)
+               (push child pending))))
+         (if (eq (alist-get 'has_more body) t)
+             (let ((cursor (alist-get 'last_id body)))
+               (if (and (stringp cursor)
+                        (not (string-empty-p cursor))
+                        (not (member cursor cursors)))
+                   (read-page session (cons cursor cursors) side)
+                 (funcall callback
+                          nil
+                          "Invalid child session pagination")))
+           (if (and include-side-chats (not side))
+               (read-page session nil t)
+             (read-next)))))))
      (read-next))))
 
 (defun omnigent-sessions--write-archive
@@ -2441,7 +2470,12 @@ Confirm removal of managed worktrees and local branches before calling."
               (list (cons nil (omnigent-session--row-preferences))))
              (inhibit-read-only t)
              (sessions
-              (sort (copy-sequence (omnigent-sessions-visible))
+              (sort (seq-remove
+                     (lambda (row)
+                       (member
+                        (alist-get 'id row)
+                        omnigent-sessions--rewinding))
+                     (omnigent-sessions-visible))
                     (lambda (a b)
                       (let ((left-archived
                              (eq (alist-get 'archived a) t))

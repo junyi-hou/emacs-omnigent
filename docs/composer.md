@@ -231,10 +231,11 @@ Rewind requires Claude SDK or Claude Code native and a server that reports
 `session_rewind`. Choose an earlier user prompt. The server creates a session
 with the history before that prompt and copies the title. Emacs opens the new
 session in the same window and puts the prompt and its attachments in the
-composer. After the new session opens, Emacs deletes the source session without
-asking for confirmation. The delete request keeps the worktree. Emacs keeps the
-source session if it has child or side chats, or if the server cannot check
-for them. Emacs reports a failed deletion and keeps the new session open.
+composer. Emacs hides the original session and archives its subagents and
+side chats first. It adds the `[rewined]` prefix to the original title and
+archives the original session. It discards any edits to the original draft
+and closes that buffer. Both sessions share the worktree. If a request fails,
+Emacs shows the original again. Sessions already archived stay archived.
 
 The installed server's `compact` control event forwards only the event type to the
 runner. The official frontend instead sends `/compact` as a message for some
