@@ -6665,7 +6665,8 @@ When DIRECTION is undo or redo, move the entry between history lists."
   (omnigent-session--adjust-project-limit (- amount)))
 
 (defun omnigent--read-archived-session ()
-  "Read an archived session using server matches in one completion session."
+  "Read an archived session using server matches in one completion session.
+Start with the most recent archived sessions; typed input searches the server."
   (let ((generation omnigent-transport--generation)
         (choices (make-hash-table :test 'equal))
         labels
@@ -6703,19 +6704,21 @@ When DIRECTION is undo or redo, move the entry between history lists."
             labels nil
             query input
             revision (list input))
-           (unless (string-empty-p input)
-             (let ((buffer (current-buffer))
-                   (token revision))
-               (setq timer
-                     (run-at-time
-                      0.3 nil #'omnigent-sessions-search-archived
-                      input
-                      (lambda ()
-                        (and (eq token revision)
-                             (buffer-live-p buffer)
-                             (= generation
-                                omnigent-transport--generation)))
-                      (lambda (rows) (receive buffer rows))))))))))
+           (let ((buffer (current-buffer))
+                 (token revision))
+             (setq timer
+                   (run-at-time
+                    (if (string-empty-p input)
+                        0
+                      0.3)
+                    nil #'omnigent-sessions-search-archived
+                    input
+                    (lambda ()
+                      (and
+                       (eq token revision)
+                       (buffer-live-p buffer)
+                       (= generation omnigent-transport--generation)))
+                    (lambda (rows) (receive buffer rows)))))))))
      (unwind-protect
          (setq choice
                (minibuffer-with-setup-hook (lambda ()
@@ -6724,7 +6727,8 @@ When DIRECTION is undo or redo, move the entry between history lists."
                                               'post-command-hook
                                               #'update
                                               nil
-                                              t))
+                                              t)
+                                             (update))
                  (completing-read
                   "Archived title or message: "
                   (lambda (string pred action)
@@ -6740,7 +6744,8 @@ When DIRECTION is undo or redo, move the entry between history lists."
 
 ;;;###autoload
 (defun omnigent-session-search-archived ()
-  "Search archived titles and messages, then confirm recovery and open the chat."
+  "Pick a recent archived session or search archived titles and messages.
+Confirm recovery, then open the chat."
   (interactive)
   (when-let* ((row (omnigent--read-archived-session))
               (id (alist-get 'id row)))

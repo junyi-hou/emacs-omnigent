@@ -43,7 +43,8 @@
   (not (eq (alist-get 'archived row) t)))
 
 (defun omnigent-sessions-search-archived (query current receive)
-  "Pass each page of archived QUERY matches to RECEIVE while CURRENT returns true."
+  "Pass each page of archived QUERY matches to RECEIVE while CURRENT returns true.
+An empty QUERY passes only the most recent archived sessions."
   (let (cursors)
     (cl-labels
      ((fetch
@@ -65,7 +66,8 @@
                         (lambda (row)
                           (eq t (alist-get 'archived row)))
                         (alist-get 'data body)))
-              (when (eq t (alist-get 'has_more body))
+              (when (and (eq t (alist-get 'has_more body))
+                         (not (string-empty-p query)))
                 (let ((cursor (alist-get 'last_id body)))
                   (if (and (stringp cursor)
                            (not (string-empty-p cursor))
