@@ -3,12 +3,11 @@
 (require 'ert)
 (require 'omnigent-faces)
 
-(ert-deftest omnigent-running-indicator-spans-four-rows ()
-  "Check that each Braille frame has dots in the top and bottom rows."
-  (dolist (frame omnigent-indicator-running)
-    (let ((dots (- (string-to-char frame) #x2800)))
-      (should (/= 0 (logand dots #x09)))
-      (should (/= 0 (logand dots #xc0))))))
+(ert-deftest omnigent-running-indicator-frames ()
+  "Check the Braille frames in animation order."
+  (should
+   (equal omnigent-indicator-running
+          '("⣼" "⣹" "⢻" "⠿" "⡟" "⣏" "⣧" "⣶"))))
 
 (ert-deftest omnigent-indicators-share-animation ()
   "Animate unrelated lists in sync without changing static indicators."
