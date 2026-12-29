@@ -177,11 +177,6 @@ A string is static, a list of strings animates, and nil clears the display."
   "Face for user message labels."
   :group 'omnigent)
 
-(defface omnigent-conversation-agent
-  '((t :inherit highlight :weight bold))
-  "Face for agent message labels."
-  :group 'omnigent)
-
 (defface omnigent-conversation-prompt
   '((t :inherit comint-highlight-prompt))
   "Face for conversation prompts and message labels."
