@@ -3791,6 +3791,39 @@ Pass the prefix argument through to choose steering or queueing."
       (should (equal sent `((,source "> Selected text\n\nWhy?" (4)))))
       (should (eq source (current-buffer))))))
 
+
+(ert-deftest omnigent-quote-edit-completes-mentions ()
+  "Complete @ mentions in the edit buffer and attach files on commit."
+  (omnigent-conversation-test--buffer
+    (omnigent-conversation-test--quote-snapshot)
+    (omnigent-conversation-test--quote '(4))
+    (let* ((source (current-buffer))
+           (id omnigent-conversation-session-id)
+           (edit omnigent-conversation--quote-edit-buffer)
+           (omnigent--file-search-support
+            (list
+             omnigent-transport--generation
+             (cons (list id) 'unsupported)))
+           sent)
+      (with-current-buffer edit
+        (should (equal omnigent-conversation-session-id id))
+        (puthash
+         "" '(((name . "README.md"))) omnigent--file-completion-cache)
+        (goto-char (point-max))
+        (insert "\n\nSee @READ")
+        (let ((completion-in-region-function #'completion--in-region)
+              (completion-cycle-threshold nil))
+          (completion-at-point))
+        (should (string-suffix-p "See @README.md" (buffer-string)))
+        (cl-letf (((symbol-function 'quit-window) #'ignore)
+                  ((symbol-function 'pop-to-buffer) #'ignore)
+                  ((symbol-function 'omnigent-conversation-send)
+                   (lambda (&optional _invert)
+                     (push (omnigent--attachment-paths) sent))))
+          (omnigent-quote-edit-commit)))
+      (should-not (buffer-live-p edit))
+      (should (equal sent '(("README.md"))))
+      (should (eq source (current-buffer))))))
 (ert-deftest omnigent-quote-edit-side-chat-sends-in-side-chat ()
   "Send the edited text in a new side chat with the prefix argument."
   (omnigent-conversation-test--buffer
