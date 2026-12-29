@@ -790,7 +790,7 @@ Upload the bundle with the session so other tests retain their default agents."
          (should (invisible-p (match-beginning 0))))))))
 
 (ert-deftest omnigent-integration-messaging-agent-delegation ()
-  "Follow the full-height spinner before the age and check both sends.
+  "Follow the animated spinner before the age and check both sends.
 Expand and collapse the failed send, then open the worker conversation.
 Read the parent's answer, run a skill, and reopen the conversation.
 Check that internal notifications and skill context stay hidden."
@@ -912,7 +912,7 @@ Check that internal notifications and skill context stay hidden."
                        (ert-info
                         ("The collapsed delegation row hides the worker")
                         (should
-                         (looking-at "  ▸ Delegation journey ⡹ "))
+                         (looking-at "  ▸ Delegation journey ⣼ "))
                         (should-not
                          (omnigent-integration--session-row child)))
                        (omnigent-integration-press "TAB")
@@ -3091,14 +3091,14 @@ command, and see the block disappear when the processes finish."
     ("Opening the block lists each process with its status")
     (should (looking-at "▼ 2 background processes$"))
     (save-excursion
-      (should (search-forward "⡹ Wait for CI" nil t))
+      (should (search-forward "⣼ Wait for CI" nil t))
       (beginning-of-line)
-      (should (looking-at "▶ ⡹ Wait for CI$"))
+      (should (looking-at "▶ ⣼ Wait for CI$"))
       (should-not (invisible-p (point))))
     (save-excursion
-      (should (search-forward "⡹ make test" nil t))
+      (should (search-forward "⣼ make test" nil t))
       (beginning-of-line)
-      (should (looking-at "▶ ⡹ make test$"))
+      (should (looking-at "▶ ⣼ make test$"))
       (should-not (invisible-p (point))))
     (save-excursion
       (should (search-forward "sleep 120" nil t))
@@ -3108,7 +3108,7 @@ command, and see the block disappear when the processes finish."
    (omnigent-integration-press "C-c @ C-e")
    (ert-info
     ("Opening a process shows its command")
-    (should (looking-at "▼ ⡹ Wait for CI$"))
+    (should (looking-at "▼ ⣼ Wait for CI$"))
     (forward-line 1)
     (should (looking-at "sleep 120$"))
     (should-not (invisible-p (point))))
@@ -3354,7 +3354,7 @@ to-do tool, and the harness forwards the list outside the model turn."
 
 (ert-deftest omnigent-integration-messaging-todo-list ()
   "See the agent's own to-do list above the composer and open it.
-See the done count, the check, full-height dots and pending circle, the wording of
+See the done count, the check, animated dots and pending circle, the wording of
 the item in progress, and the list disappear when every item is done."
   (omnigent-integration-with-session
    (run id "To-do list journey")
@@ -3389,7 +3389,7 @@ the item in progress, and the list disappear when every item is done."
     (should (looking-at "▼ Tasks: 1/3 done$"))
     (save-excursion
       (should (search-forward "✓ Write tests" nil t))
-      (should (search-forward "⡹ Fixing the bug" nil t))
+      (should (search-forward "⣼ Fixing the bug" nil t))
       (let* ((start (match-beginning 0))
              (frame (get-char-property start 'display)))
         (should (member frame omnigent-indicator-running))
