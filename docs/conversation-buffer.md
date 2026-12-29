@@ -179,7 +179,7 @@ The buffer has three sections, from top to bottom:
 ### Status blocks
 
 Show a status block for each active state, in this order: the goal, the
-plan, tasks, background processes, compaction, sandbox provisioning, and
+plan, tasks, background processes, reminders, compaction, sandbox provisioning, and
 reconnection. Show all active blocks at the same time. Format each block
 like a tool group, with the same indentation and blank lines. Give a block
 a fold marker only when it has more to show: the goal, the plan, tasks,
@@ -190,6 +190,11 @@ face. Show the text inside an open block in the default face. Keep point
 on a block when a fold in it opens or closes. While a block is busy, show
 the spinner in the two columns before its heading. Animate all spinners
 with the same frame.
+
+Show pending reminders in one closed fold with a count. Open it to see
+local times and names, earliest first. Open a reminder to read its prompt.
+Refresh the list on connection, reconnection and changes in turn activity.
+Hide the block when the session has no pending reminders.
 
 When a Codex session has a goal, show `Goal: STATUS` as its heading. Open
 the fold to read the objective. Close the fold when the objective changes.

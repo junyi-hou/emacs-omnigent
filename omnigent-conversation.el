@@ -1737,7 +1737,9 @@ Signal an error if point is not in a foldable block."
 Show INDICATOR before HEADING in its face. BODY-MODE selects fontification.
 A nil BODY indicates a group header whose children render separately."
   (let ((marker-face
-         (if (member id '("goal:" "background:" "plan:" "tasks:"))
+         (if (member
+              id
+              '("goal:" "background:" "plan:" "tasks:" "reminders:"))
              'omnigent-shadow
            'omnigent-conversation-fold-marker))
         (open (gethash id omnigent-conversation--folds))
@@ -4245,6 +4247,52 @@ face."
       ("connecting" (list "Starting agent"))
       ((pred stringp) (list "Provisioning sandbox")))))
 
+(defvar-local omnigent-conversation--reminders nil
+  "Active reminders for this session, earliest first.")
+
+(defvar-local omnigent-conversation--reminders-enabled nil
+  "Non-nil when the server supports one-time schedules.")
+
+(defvar-local omnigent-conversation--reminders-request 0
+  "Serial number of the latest reminder request.")
+
+(defun omnigent-conversation--pending-reminders (tasks)
+  "Select pending reminders from TASKS for this session in UTC order."
+  (sort (seq-filter
+         (lambda (task)
+           (and (equal (alist-get 'kind task) "reminder")
+                (equal
+                 (alist-get 'session_id task)
+                 omnigent-conversation-session-id)
+                (equal (alist-get 'state task) "active")
+                (alist-get 'next_run_at task)))
+         (append tasks nil))
+        (lambda (a b)
+          (string<
+           (alist-get 'next_run_at a) (alist-get 'next_run_at b)))))
+
+(defun omnigent-conversation--reminders-load ()
+  "Refresh pending reminders for this session when supported."
+  (when omnigent-conversation--reminders-enabled
+    (let ((buffer (current-buffer))
+          (request
+           (cl-incf omnigent-conversation--reminders-request)))
+      (omnigent-transport-request
+       "GET" "/v1/scheduled-tasks?kind=all"
+       (lambda (status body)
+         (when (and (buffer-live-p buffer)
+                    (omnigent-transport-success-p status))
+           (with-current-buffer buffer
+             (when (= request
+                      omnigent-conversation--reminders-request)
+               (let ((tasks
+                      (omnigent-conversation--pending-reminders
+                       (alist-get 'scheduled_tasks body))))
+                 (unless (equal
+                          tasks omnigent-conversation--reminders)
+                   (setq omnigent-conversation--reminders tasks)
+                   (omnigent-conversation--render-pending-inputs)))))))))))
+
 (defvar-local omnigent-conversation--background-count 0
   "Number of background processes that the server reports as running.")
 (defvar-local omnigent-conversation--background-tasks nil
@@ -4339,6 +4387,9 @@ during it."
            (omnigent-conversation--journal-handler
             buffer
             (lambda (info)
+              (setq omnigent-conversation--reminders-enabled
+                    (eq (alist-get 'scheduled_task_one_time info) t))
+              (omnigent-conversation--reminders-load)
               (if (eq (alist-get 'session_journal info) t)
                   (omnigent-conversation--journal-plan buffer)
                 (omnigent-conversation--journal-install nil nil)))))
@@ -4714,6 +4765,14 @@ hidden blocks."
         (when (equal block "background:")
           (set-marker
            position (min (+ begin block-offset) (1- (point)))))))
+    (when omnigent-conversation--reminders
+      (let ((begin (point)))
+        (omnigent-conversation--reminders-render)
+        (omnigent-conversation--status-overlay "reminders:" begin)
+        (push "reminders:" shown)
+        (when (equal block "reminders:")
+          (set-marker
+           position (min (+ begin block-offset) (1- (point)))))))
     (pcase-dolist (`(,id . ,line)
                    (list
                     (cons
@@ -4750,6 +4809,7 @@ hidden blocks."
   (or (member id '("goal:" "tasks:"))
       (and (stringp id)
            (or (string-prefix-p "background:" id)
+               (string-prefix-p "reminders:" id)
                (string-prefix-p "plan:" id)))))
 
 (defun omnigent-conversation--status-fold
@@ -4773,6 +4833,42 @@ Show HEADING in FACE, or in the shadow face when FACE is nil."
        omnigent-conversation-block
        ,id))
     (put-text-property start (1+ start) 'line-prefix "  ")))
+
+(defun omnigent-conversation--reminders-render ()
+  "Insert one status fold with a nested prompt for each reminder."
+  (let ((count (length omnigent-conversation--reminders)))
+    (omnigent-conversation--status-fold
+     "reminders:"
+     (format "%d Reminder%s"
+             count
+             (if (= count 1)
+                 ""
+               "s"))
+     nil))
+  (when (gethash "reminders:" omnigent-conversation--folds)
+    (dolist (task omnigent-conversation--reminders)
+      (let ((begin (point)))
+        (omnigent-conversation--fold
+         (concat "reminders:" (alist-get 'id task))
+         (concat
+          (format-time-string
+           "%Y-%m-%d %H:%M  "
+           (date-to-time (alist-get 'next_run_at task)))
+          (string-remove-prefix "Reminder: " (alist-get 'name task)))
+         (alist-get 'prompt task))
+        (add-text-properties
+         begin (point)
+         '(line-prefix
+           "     "
+           wrap-prefix
+           "     "
+           read-only
+           t
+           rear-nonsticky
+           t
+           omnigent-conversation-block
+           "reminders:"))
+        (put-text-property begin (1+ begin) 'line-prefix "    ")))))
 
 (defun omnigent-conversation--background-render ()
   "Insert the background process block at point.

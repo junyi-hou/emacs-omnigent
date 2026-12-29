@@ -3912,6 +3912,7 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
                    (unless (eq
                             (not busy)
                             (not (omnigent-conversation--busy-p)))
+                     (omnigent-conversation--reminders-load)
                      (omnigent--conversation-request-goal))))))
            (lambda (status body)
              (when (buffer-live-p buffer)
