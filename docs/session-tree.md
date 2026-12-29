@@ -417,7 +417,8 @@ session unread when the server update time is later than the end of
 its last visit. A visit lasts while the conversation is selected in a
 visible window. Clear the dot when a visit starts. Highlight the row
 of the visited session with `omnigent-session-current`, which inherits
-`highlight` and extends to the window edge, as `vertico-current` does.
+`hl-line` and extends to the window edge. `highlight` often sets a
+foreground that hides the status color.
 Update the highlight when the visit changes. The conversation SVG
 header keeps `diff-header` for settings and usage.
 

@@ -58,7 +58,7 @@
                    (omnigent-status-running font-lock-function-name-face)
                    (omnigent-status-succeeded success)
                    (omnigent-status-unread success)
-                   (omnigent-session-current highlight)
+                   (omnigent-session-current hl-line)
                    (omnigent-status-attention warning)
                    (omnigent-status-failed error)))
     (should (eq (face-attribute face :inherit) parent))))
