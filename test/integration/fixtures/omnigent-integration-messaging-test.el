@@ -735,7 +735,6 @@ Journeys, in order:
                              (buffer-list))))))
                     (unwind-protect
                         (with-current-buffer preview
-                          (should buffer-read-only)
                           (should (derived-mode-p 'image-mode))
                           (should
                            (eq
@@ -2098,7 +2097,7 @@ Check that both conversations clear the requests and retain their drafts."
                                 file)))
                             (buffer-list)))))
                   (with-current-buffer preview
-                    (should buffer-read-only)
+                    (should-not buffer-read-only)
                     (should (= (line-number-at-pos) 2))
                     (should
                      (looking-at "Child workspace result")))))))
@@ -2157,7 +2156,7 @@ Search for the opening bracket so that LABEL in the prompt does not match."
                     (omnigent-integration--message-position reply)))))
            (omnigent-integration--follow-reply-link "the plan")
            (ert-info
-            ("The linked file opens read-only at the linked line")
+            ("The linked file opens as an editable copy at the linked line")
             (setq preview
                   (omnigent-integration--wait
                    (lambda ()
@@ -2172,7 +2171,7 @@ Search for the opening bracket so that LABEL in the prompt does not match."
                           relative)))
                       (buffer-list)))))
             (with-current-buffer preview
-              (should buffer-read-only)
+              (should-not buffer-read-only)
               (should (= (line-number-at-pos) 3))
               (should (looking-at "Ship the linked file journey"))))
            (let ((start

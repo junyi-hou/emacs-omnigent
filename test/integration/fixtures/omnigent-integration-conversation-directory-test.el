@@ -136,8 +136,8 @@
                      (buffer-list))))))
                (with-current-buffer file-buffer
                  (ert-info
-                  ("The read-only preview shows updated contents in a separate local file")
-                  (should buffer-read-only)
+                  ("The editable copy shows updated contents in a separate local file")
+                  (should-not buffer-read-only)
                   (should-not (file-remote-p buffer-file-name))
                   (should-not (equal buffer-file-name file))
                   (should (equal (buffer-string) updated))))))
