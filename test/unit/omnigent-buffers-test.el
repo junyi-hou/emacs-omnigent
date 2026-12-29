@@ -2415,23 +2415,39 @@ composer, each with its own spinner."
   "Recognize the native reminder header in history and live input."
   (omnigent-conversation-test--buffer
     (omnigent-conversation--put-item
-     '((id . "old") (type . "message")
-       (data . ((role . "user")
-                (content . [((type . "input_text")
-                             (text . "[Reminder set for 2026-05-10 14:30 UTC]\nOld prompt"))])))))
+     '((id . "old")
+       (type . "message")
+       (data
+        .
+        ((role . "user")
+         (content
+          .
+          [((type . "input_text")
+            (text
+             .
+             "[Reminder set for 2026-05-10 14:30 UTC]\nOld prompt"))])))))
     (omnigent-conversation--event
      "session.input.consumed"
-     '((data . ((item_id . "new") (type . "message")
-                (data . ((role . "user")
-                         (content . "[Reminder: CI — set for 2026-05-10 14:30 UTC]\nNew prompt")))))))
+     '((data
+        .
+        ((item_id . "new")
+         (type . "message")
+         (data
+          .
+          ((role . "user")
+           (content
+            .
+            "[Reminder: CI — set for 2026-05-10 14:30 UTC]\nNew prompt")))))))
     (omnigent-conversation--transcript-render)
     (goto-char (point-min))
-    (let ((stamp (format-time-string "%Y-%m-%d %H:%M"
-                                     (encode-time 0 30 14 10 5 2026 t))))
+    (let ((stamp
+           (format-time-string "%Y-%m-%d %H:%M"
+                               (encode-time 0 30 14 10 5 2026 t))))
       (should (search-forward (concat "▶ Reminder  " stamp) nil t))
       (should (search-forward "Old prompt" nil t))
       (should (invisible-p (1- (point))))
-      (should (search-forward (concat "▶ Reminder: CI  " stamp) nil t))
+      (should
+       (search-forward (concat "▶ Reminder: CI  " stamp) nil t))
       (should (search-forward "New prompt" nil t)))))
 
 (ert-deftest omnigent-conversation-peer-message-display ()

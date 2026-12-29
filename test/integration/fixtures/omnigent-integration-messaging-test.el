@@ -3078,20 +3078,31 @@ Journeys, in order:
   "Open the folded prompt of a message in the server reminder format."
   (omnigent-integration-with-session
    (run id "Fired reminder")
-   (omnigent-integration-mock-reply run "Check build" '(((text . "Build passed"))))
+   (omnigent-integration-mock-reply
+    run "Check build" '(((text . "Build passed"))))
    (omnigent-integration-send
-    id "[Reminder: Build — set for 2026-05-10 14:30 UTC]\nCheck build")
+    id
+    "[Reminder: Build — set for 2026-05-10 14:30 UTC]\nCheck build")
    (omnigent-integration--wait
-    (lambda () (and (equal omnigent-conversation--status "idle")
-                    (omnigent-integration--message-position "Build passed"))))
-   (goto-char (point-min))
-   (should (search-forward "▶ Reminder: Build" nil t))
-   (beginning-of-line)
-   (push-button)
-   (goto-char (point-min))
-   (should (search-forward "▼ Reminder: Build" nil t))
-   (should (search-forward "Check build" nil t))
-   (should-not (invisible-p (1- (point))))))
+    (lambda ()
+      (and (equal omnigent-conversation--status "idle")
+           (omnigent-integration--message-position "Build passed"))))
+   (dotimes (pass 2)
+     (when (= pass 1)
+       (omnigent-integration-run-command
+        #'omnigent-conversation-reconnect)
+       (omnigent-integration--wait #'omnigent-conversation-ready-p))
+     (goto-char (point-min))
+     (should (search-forward "▶ Reminder: Build" nil t))
+     (beginning-of-line)
+     (push-button)
+     (goto-char (point-min))
+     (should (search-forward "▼ Reminder: Build" nil t))
+     (beginning-of-line)
+     (save-excursion
+       (should (search-forward "Check build" nil t))
+       (should-not (invisible-p (1- (point)))))
+     (push-button))))
 
 (ert-deftest omnigent-integration-messaging-background-processes ()
   "See the spinner and muted fold marker for background processes.
