@@ -1185,12 +1185,14 @@ Check that internal notifications and skill context stay hidden."
 (defun omnigent-integration--answer-request
     (session-id
      request-id title params label expected &optional fill mirror)
-  "Answer REQUEST-ID owned by SESSION-ID in the current buffer.
+  "Answer a request for SESSION-ID in the current buffer.
+Use REQUEST-ID as the seed for a bridge ID with 32 hex digits.
 TITLE and PARAMS describe the request; PARAMS override the default form mode.  Click LABEL and compare the
 verdict with EXPECTED.  Call FILL to enter answers, if supplied.
 Check that MIRROR also receives and clears the request, if supplied."
   (let*
-      ((path (format "/v1/sessions/%s" session-id))
+      ((request-id (concat "elicit_agy_" (md5 request-id)))
+       (path (format "/v1/sessions/%s" session-id))
        (request-path (concat path "/elicitations/" request-id))
        (params (append params `((mode . "form") (message . ,title))))
        (draft-offset (- (point-max) (point)))
@@ -3177,20 +3179,22 @@ tools, so the mock model can write the plan in a real turn."
     (name . ,tool)
     (arguments . ,(json-encode arguments))))
 
-
 (ert-deftest omnigent-integration-messaging-watchers ()
   "Approve a watch, open its status, decline cancellation, then cancel it."
   (omnigent-integration-with-run
    run
-   (let ((omnigent-server-url (omnigent-integration-run-server-url run))
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
          (omnigent-auth-token-function nil)
          (omnigent-open-session-list-on-connect t)
          (prompt "Watch the fixture"))
      (omnigent-integration-mock-reply
       run prompt
-      `(((tool_calls . [,(omnigent-integration--journal-call
-                         "start-watch" "sys_watch_set"
-                         '((command . "echo stable") (note . "Check fixture")))]))
+      `(((tool_calls
+          .
+          [,(omnigent-integration--journal-call
+             "start-watch" "sys_watch_set"
+             '((command . "echo stable") (note . "Check fixture")))]))
         ((text . "Monitoring fixture")))
       ["sys_watch_set"])
      (save-window-excursion
@@ -3198,52 +3202,102 @@ tools, so the mock model can write the plan in a real turn."
            (progn
              (omnigent-connect omnigent-server-url)
              (let ((id (omnigent-integration--plan-session run)))
-               (with-current-buffer (omnigent-integration--open-session-row id)
-                 (ert-info ("Open the watcher session")
-                   (omnigent-integration--wait #'omnigent-conversation-ready-p))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (ert-info
+                  ("Open the watcher session")
+                  (omnigent-integration--wait
+                   #'omnigent-conversation-ready-p))
                  (omnigent-integration-send id prompt)
-                 (ert-info ("Approve the check command")
+                 (ert-info
+                  ("Approve the check command")
+                  (widget-apply
                    (omnigent-integration--wait
                     (lambda ()
-                      (seq-find (lambda (widget)
-                                  (and (widget-get widget :response-action)
-                                       (equal (widget-value widget) "Approve")))
-                                omnigent-conversation--widgets)))
-                   (widget-apply (seq-find (lambda (widget)
-                                             (equal (widget-value widget) "Approve"))
-                                           omnigent-conversation--widgets) :action))
-                 (ert-info ("Open the watch block")
-                   (omnigent-integration--wait
-                    (lambda ()
-                      (goto-char (point-min))
-                      (search-forward "▶ Watch 1 background process" nil t)))
-                   (beginning-of-line)
-                   (omnigent-integration-press "C-c @ C-e")
-                   (should (search-forward "Check fixture" nil t))
-                   (beginning-of-line))
-                 (let* ((watch (get-text-property (point) 'omnigent-watch-id))
-                        (request (concat "Call sys_watch_cancel with watch_id " watch))
+                      (seq-find
+                       (lambda (widget)
+                         (and
+                          (widget-get widget :response-action)
+                          (equal (widget-value widget) "Approve")))
+                       omnigent-conversation--widgets)))
+                   :action))
+                 (ert-info
+                  ("Wait for the first turn to finish before requesting cancellation")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-integration--message-position
+                           "Monitoring fixture")
+                          (not (omnigent-conversation--busy-p))))))
+                 (ert-info
+                  ("Open the watch block")
+                  (goto-char (point-min))
+                  (should
+                   (search-forward "▶ Watch 1 background process"
+                                   nil t))
+                  (beginning-of-line)
+                  (omnigent-integration-press "C-c @ C-e")
+                  (should (search-forward "Check fixture" nil t))
+                  (beginning-of-line))
+                 (let* ((watch
+                         (get-text-property
+                          (point) 'omnigent-watch-id))
+                        (request
+                         (concat
+                          "Call sys_watch_cancel with watch_id "
+                          watch))
                         (path (format "/v1/sessions/%s/items" id)))
-                   (ert-info ("Declining sends no cancellation message")
-                     (should watch)
-                     (omnigent-integration-answering '(("^Ask the agent" . nil))
-                       (omnigent-integration-press "C-c C-k"))
-                     (should-not (string-search request (json-encode (omnigent-integration--get-json path)))))
+                   (ert-info
+                    ("Declining sends no cancellation message")
+                    (should watch)
+                    (omnigent-integration-answering
+                     '(("^Ask the agent" . nil))
+                     (omnigent-integration-press "C-c C-k"))
+                    (should-not
+                     (string-search
+                      request
+                      (json-encode
+                       (omnigent-integration--get-json path)))))
                    (omnigent-integration-mock-reply
                     run request
-                    `(((tool_calls . [,(omnigent-integration--journal-call
-                                       "stop-watch" "sys_watch_cancel" `((watch_id . ,watch)))]))
+                    `(((tool_calls
+                        .
+                        [,(omnigent-integration--journal-call
+                           "stop-watch"
+                           "sys_watch_cancel"
+                           `((watch_id . ,watch)))]))
                       ((text . "Stopped monitoring")))
                     ["sys_watch_cancel"])
-                   (omnigent-integration-answering '(("^Ask the agent" . t))
-                     (omnigent-integration-press "C-c C-k"))
-                   (ert-info ("The server records the request and the cancelled watcher disappears")
-                     (omnigent-integration--wait
-                      (lambda () (not (string-search "Watch 1 background process" (buffer-string)))))
-                     (let ((items (json-encode (omnigent-integration--get-json path))))
-                       (should (string-search request items))
-                       (should (string-search "cancelled" items))))))))
-         (when omnigent-sessions-updates (omnigent-disconnect)))))))
+                   (omnigent-integration-answering
+                    '(("^Ask the agent" . t))
+                    (omnigent-integration-press "C-c C-k"))
+                   (ert-info
+                    ("The agent finishes the cancellation turn")
+                    (condition-case err
+                        (omnigent-integration--wait
+                         (lambda ()
+                           (omnigent-integration--message-position
+                            "Stopped monitoring")))
+                      (ert-test-failed
+                       (message "Watcher transcript: %s"
+                                (buffer-string))
+                       (message "Watcher items: %S"
+                                (omnigent-integration--get-json path))
+                       (signal (car err) (cdr err)))))
+                   (ert-info
+                    ("The server records the request and the tool result")
+                    (let ((items
+                           (json-encode
+                            (omnigent-integration--get-json path))))
+                      (should (string-search request items))
+                      (should (string-search "cancelled" items))))
+                   (ert-info
+                    ("The cancelled watcher disappears")
+                    (should-not
+                     (string-search
+                      "Watch 1 background process"
+                      (buffer-string))))))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
 
 (defun omnigent-integration--plan-heading ()
   "Return the start of the plan block heading, or nil."
