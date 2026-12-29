@@ -7,6 +7,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'hl-line)
 (require 'omnigent-options)
 
 ;;; Status indicators
@@ -160,7 +161,7 @@ A string is static, a list of strings animates, and nil clears the display."
   :group 'omnigent)
 
 (defface omnigent-session-current
-  '((t :inherit highlight :extend t))
+  '((t :inherit hl-line :extend t))
   "Face for the session row of the selected conversation."
   :group 'omnigent)
 
