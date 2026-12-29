@@ -735,13 +735,27 @@ Send `SIGKILL' to a process that outlives `SIGTERM' by
       (lambda ()
         (with-current-buffer buffer
           (omnigent-conversation-ready-p)))))
+    (ert-info
+     ("The session list highlights the row of the selected conversation")
+     (omnigent-integration--wait
+      (lambda ()
+        (memq
+         'omnigent-session-current
+         (omnigent-integration--session-row-faces id)))))
     buffer))
+
+(defun omnigent-integration--session-row-faces (id)
+  "Return the faces of the session list row for ID as a list."
+  (when-let* ((position (omnigent-integration--session-row id)))
+    (with-current-buffer "*omnigent-sessions*"
+      (ensure-list (get-text-property position 'face)))))
 
 (defun omnigent-integration--session-row-face (id)
   "Return the status face of the session list row for ID."
-  (when-let* ((position (omnigent-integration--session-row id)))
-    (with-current-buffer "*omnigent-sessions*"
-      (get-text-property position 'face))))
+  (car
+   (remq
+    'omnigent-session-current
+    (omnigent-integration--session-row-faces id))))
 
 (defun omnigent-integration--session-row-spinner (id)
   "Return the current spinner frame on the session row for ID."

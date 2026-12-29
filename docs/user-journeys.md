@@ -13,6 +13,7 @@ and how to update this list.
 | Log in with a password | `omnigent-integration-auth-test.el` |
 | Log in to a host from the minibuffer | `omnigent-integration-host-login-test.el` |
 | Create and manage sessions, create a session from a file directly or through the creation menu, search archived messages, decline or confirm restoration and deletion of sessions, worktrees and local branches | `omnigent-integration-session-management-test.el` |
+| Open a session from the session list and see its row highlighted while its conversation is selected | `omnigent-integration-conversation-directory-test.el` |
 | Select a parent session | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-parent-session`) |
 | Jump between user and agent prompts | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Open a fired reminder to read its prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-fired-reminder`) |
