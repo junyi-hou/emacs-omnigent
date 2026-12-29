@@ -3793,7 +3793,9 @@ Pass the prefix argument through to choose steering or queueing."
 
 
 (ert-deftest omnigent-quote-edit-completes-mentions ()
-  "Complete @ mentions in the edit buffer and attach files on commit."
+  "Complete @ mentions in the edit buffer as in the composer.
+A completed file goes in an attachment block that DEL removes, later
+quotes go before the block, and commit moves the block to the composer."
   (omnigent-conversation-test--buffer
     (omnigent-conversation-test--quote-snapshot)
     (omnigent-conversation-test--quote '(4))
@@ -3808,22 +3810,48 @@ Pass the prefix argument through to choose steering or queueing."
       (with-current-buffer edit
         (should (equal omnigent-conversation-session-id id))
         (puthash
-         "" '(((name . "README.md"))) omnigent--file-completion-cache)
+         ""
+         '(((name . "README.md")) ((name . "NOTES.md")))
+         omnigent--file-completion-cache)
         (goto-char (point-max))
-        (insert "\n\nSee @READ")
         (let ((completion-in-region-function #'completion--in-region)
               (completion-cycle-threshold nil))
+          (insert "\n\nSee @NOT")
+          (completion-at-point)
+          (should (equal (omnigent--attachment-paths) '("NOTES.md")))
+          ;; Delete the attachment from just after its name.
+          (goto-char (1- (point-max)))
+          (call-interactively (key-binding (kbd "DEL")))
+          (should-not (omnigent--attachment-paths))
+          (goto-char (point-max))
+          (insert "@READ")
           (completion-at-point))
-        (should (string-suffix-p "See @README.md" (buffer-string)))
+        (should (equal (omnigent--attachment-paths) '("README.md"))))
+      (omnigent-conversation-test--quote)
+      (with-current-buffer edit
+        (should
+         (string-prefix-p
+          "> Selected text\n\nSee \n\n> Selected text\n\n[Attached"
+          (buffer-substring-no-properties (point-min) (point-max))))
         (cl-letf (((symbol-function 'quit-window) #'ignore)
                   ((symbol-function 'pop-to-buffer) #'ignore)
                   ((symbol-function 'omnigent-conversation-send)
                    (lambda (&optional _invert)
-                     (push (omnigent--attachment-paths) sent))))
+                     (push (list
+                            (buffer-substring-no-properties
+                             omnigent-conversation--prompt-start
+                             (car (omnigent--attachment-bounds)))
+                            (omnigent--attachment-paths))
+                           sent))))
           (omnigent-quote-edit-commit)))
       (should-not (buffer-live-p edit))
-      (should (equal sent '(("README.md"))))
+      (should
+       (equal
+        sent
+        '(("> Selected text\n\nSee \n\n> Selected text"
+           ("README.md")))))
       (should (eq source (current-buffer))))))
+
 (ert-deftest omnigent-quote-edit-side-chat-sends-in-side-chat ()
   "Send the edited text in a new side chat with the prefix argument."
   (omnigent-conversation-test--buffer

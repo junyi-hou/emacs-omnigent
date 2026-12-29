@@ -4390,37 +4390,21 @@ Refresh the session list and preserve conversation drafts."
 (defvar-local omnigent-quote-edit--source nil
   "Conversation buffer that a quote edit buffer belongs to.")
 
-(defvar-local omnigent-quote-edit--attachments nil
-  "Workspace paths completed in a quote edit buffer, newest first.")
+(defun omnigent--quote-edit-text ()
+  "Return the quote edit buffer text before its attachment block."
+  (string-trim-right
+   (buffer-substring
+    (point-min) (or (car (omnigent--attachment-bounds)) (point-max)))))
 
-(defun omnigent--quote-edit-mention-exit (candidate status)
-  "Insert a session marker or record file CANDIDATE after STATUS.
-Keep the file mention as text and attach the file when sending."
-  (if (and (memq status '(finished exact))
-           (not (string-suffix-p "/" candidate))
-           (not
-            (assoc candidate (omnigent--session-mention-candidates))))
-      (cl-pushnew (substring-no-properties candidate 1)
-                  omnigent-quote-edit--attachments
-                  :test #'equal)
-    (omnigent--mention-completion-exit candidate status)))
-
-(defun omnigent--quote-edit-capf ()
-  "Complete sessions, subagents, and workspace files in a quote edit buffer."
-  (when-let* ((capf (omnigent--file-capf)))
-    (append (seq-take capf 3)
-            (plist-put (nthcdr 3 capf)
-                       :exit-function
-                       #'omnigent--quote-edit-mention-exit))))
-
-(defun omnigent--quote-edit-setup-completion (source)
-  "Set up @ mention completion for the session of SOURCE."
+(defun omnigent--editor-setup-completion (source)
+  "Complete @ mentions for the session of SOURCE as the composer does.
+Treat the whole buffer as the composer text."
   (setq-local omnigent-conversation-session-id
               (buffer-local-value 'omnigent-conversation-session-id source))
   (setq-local omnigent-conversation--prompt-start (point-min-marker))
   (setq-local omnigent--file-completion-cache
               (make-hash-table :test 'equal))
-  (add-hook 'completion-at-point-functions #'omnigent--quote-edit-capf
+  (add-hook 'completion-at-point-functions #'omnigent--file-capf
             nil
             t)
   (omnigent--path-setup)
@@ -4468,20 +4452,13 @@ Select the edit buffer and leave point at the end of QUOTE."
              (with-current-buffer edit
                (omnigent-quote-edit-mode)
                (setq omnigent-quote-edit--source source)
-               (omnigent--quote-edit-setup-completion source))
+               (omnigent--editor-setup-completion source))
              (with-current-buffer source
                (setq omnigent-conversation--quote-edit-buffer edit))
              edit))))
     (pop-to-buffer buffer)
     (with-current-buffer buffer
-      (goto-char (point-max))
-      (unless (bobp)
-        (insert
-         (make-string
-          (max 0
-               (- 2 (save-excursion (- (skip-chars-backward "\n")))))
-          ?\n)))
-      (insert quote))))
+      (omnigent--composer-insert-block quote))))
 
 (defun omnigent-conversation-quote-response (start end &optional edit)
   "Append the selected agent response text from START to END as a quote.
@@ -4545,8 +4522,8 @@ running turn, steer or queue it as `omnigent-conversation-default-delivery'
 says.  With a prefix argument INVERT, use the other mode."
   (interactive "P")
   (let ((source (omnigent--quote-edit-source))
-        (text (string-trim-right (buffer-string)))
-        (paths (reverse omnigent-quote-edit--attachments)))
+        (text (omnigent--quote-edit-text))
+        (paths (omnigent--attachment-paths)))
     (with-current-buffer source
       (when buffer-read-only
         (user-error "This session is read-only"))
@@ -4567,8 +4544,8 @@ Pass the prefix argument INVERT to `omnigent-conversation-send'."
   (interactive "P")
   (let ((source (omnigent--quote-edit-source))
         (edit (current-buffer))
-        (text (string-trim-right (buffer-string)))
-        (paths (reverse omnigent-quote-edit--attachments)))
+        (text (omnigent--quote-edit-text))
+        (paths (omnigent--attachment-paths)))
     (with-current-buffer source
       (omnigent-conversation-side-chat
        (lambda (status body)
@@ -5454,8 +5431,11 @@ The message and every message after it wait until the edit ends."
     (let ((edit (generate-new-buffer "*omnigent-queued-message*")))
       (with-current-buffer edit
         (omnigent-queue-edit-mode)
+        (omnigent--editor-setup-completion source)
         (insert
          (or (alist-get 'prompt entry) (alist-get 'text entry)))
+        (when (alist-get 'paths entry)
+          (omnigent--attachment-set (alist-get 'paths entry)))
         (goto-char (point-min))
         (setq
          omnigent-queue-edit--source source
@@ -5486,23 +5466,23 @@ The message and every message after it wait until the edit ends."
       (kill-buffer edit))))
 
 (defun omnigent-queue-edit-commit ()
-  "Save the edited text in its queued message and release the hold."
+  "Save the edited text and attachments in their queued message.
+Release the hold on the message."
   (interactive)
-  (let ((entry omnigent-queue-edit--entry)
-        (text
-         (buffer-substring-no-properties (point-min) (point-max))))
+  (let* ((entry omnigent-queue-edit--entry)
+         (text
+          (buffer-substring-no-properties (point-min) (point-max)))
+         (paths (omnigent--attachment-paths))
+         (prompt
+          (when paths
+            (buffer-substring-no-properties
+             (point-min) (car (omnigent--attachment-bounds))))))
     (when (string-blank-p text)
       (user-error "The message is empty"))
     (when entry
-      (let ((prompt (alist-get 'prompt entry)))
-        (if prompt
-            (setf
-             (alist-get 'text entry)
-             (concat
-              text
-              (substring (alist-get 'text entry) (length prompt)))
-             (alist-get 'prompt entry) text)
-          (setf (alist-get 'text entry) text))))
+      (setf (alist-get 'text entry) text
+            (alist-get 'paths entry) paths
+            (alist-get 'prompt entry) prompt))
     (omnigent--queue-edit-finish)))
 
 (defun omnigent-queue-edit-discard ()

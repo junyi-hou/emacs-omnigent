@@ -178,6 +178,7 @@ argument to `omnigent-conversation-send' uses the other mode."
     (set-keymap-parent map text-mode-map)
     (define-key map (kbd "C-c C-c") #'omnigent-queue-edit-commit)
     (define-key map (kbd "C-c C-k") #'omnigent-queue-edit-discard)
+    (define-key map (kbd "DEL") #'omnigent-conversation-delete-backward)
     map)
   "Keymap for `omnigent-queue-edit-mode'."
   :type 'keymap
@@ -190,6 +191,7 @@ argument to `omnigent-conversation-send' uses the other mode."
     (define-key map (kbd "C-c C-c") #'omnigent-quote-edit-commit)
     (define-key map (kbd "C-c C-s") #'omnigent-quote-edit-side-chat)
     (define-key map (kbd "C-c C-k") #'omnigent-quote-edit-discard)
+    (define-key map (kbd "DEL") #'omnigent-conversation-delete-backward)
     map)
   "Keymap for `omnigent-quote-edit-mode'."
   :type 'keymap
