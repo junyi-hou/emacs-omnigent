@@ -474,6 +474,131 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
+(defun omnigent-integration--post-other-client-message (id text)
+  "Post TEXT to session ID as a user message from another client.
+Another client, such as web chat, saves this message on the server
+while the agent is busy.  No Emacs command sends it, so post the
+message as that client would."
+  (omnigent-integration--post-json
+   (concat
+    omnigent-server-url
+    (omnigent-transport--session-path id "/events"))
+   `((type . "message")
+     (data
+      .
+      ((role . "user")
+       (content . [((type . "input_text") (text . ,text))]))))))
+
+(defun omnigent-integration--server-pending-texts (id)
+  "Return the texts of the pending inputs that the server saved for ID."
+  (mapcar
+   (lambda (input)
+     (let ((content (alist-get 'content input)))
+       (if (stringp content)
+           content
+         (alist-get 'text (car content)))))
+   (alist-get
+    'pending_inputs
+    (omnigent-integration--get-json
+     (omnigent-transport--session-path id)))))
+
+(ert-deftest omnigent-integration-messaging-saved-message ()
+  "Reopen a conversation and see a message that another client saved.
+Send a prompt and close the conversation while the reply streams.
+Another client sends a message, which the server saves until the agent
+can take it.  Reopen the conversation, see the saved message as
+steering input, and see it move into the transcript once on delivery."
+  (unless (executable-find "codex")
+    (error "The messaging integration test requires codex on PATH"))
+  (omnigent-integration-with-run
+   run
+   (let*
+       ((omnigent-server-url
+         (omnigent-integration-run-server-url run))
+        (process-environment
+         (omnigent-integration-run-environment run))
+        (omnigent-auth-token-function nil)
+        (omnigent-open-session-list-on-connect t)
+        (prompt "Saved message fixture first prompt")
+        (saved "Saved message fixture from another client")
+        (first-reply
+         "Saved reply starts and streams slowly so that the user can close this conversation, another client can send a message, and the user can reopen the conversation before the last part of this reply arrives.")
+        (saved-reply "Saved message reply arrives after delivery."))
+     (omnigent-integration-mock-reply
+      run "Saved message fixture"
+      `(((text . ,first-reply) (stream . t) (chunk_delay . 0.35))
+        ((text . ,saved-reply) (stream . t) (chunk_delay . 0.05))))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (omnigent-connect omnigent-server-url)
+             (let* ((id
+                     (omnigent-integration--mock-session
+                      run "Saved message journey"))
+                    (buffer
+                     (omnigent-integration--open-session-row id)))
+               (with-current-buffer buffer
+                 (goto-char (point-max))
+                 (insert prompt)
+                 (omnigent-integration-press "C-c C-c")
+                 (ert-info
+                  ("The first reply starts to stream")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (omnigent-integration--message-position
+                      "Saved reply starts")))))
+               (kill-buffer buffer)
+               (omnigent-integration--post-other-client-message
+                id saved)
+               (ert-info
+                ("The server saves the message while the agent is busy")
+                (should
+                 (equal
+                  (omnigent-integration--server-pending-texts id)
+                  (list saved))))
+               (with-current-buffer
+                   (omnigent-integration--open-session-row id)
+                 (ert-info
+                  ("The reopened conversation shows the saved message as steering input")
+                  (let ((position
+                         (omnigent-integration--wait
+                          (lambda ()
+                            (omnigent-integration--message-position
+                             (concat "[steering] > " saved))))))
+                    (should-not
+                     (omnigent-integration--message-position
+                      saved-reply))
+                    (should (get-text-property position 'read-only))
+                    (should
+                     (< (omnigent-integration--message-position
+                         "Saved reply starts")
+                        position))
+                    (should
+                     (string-suffix-p "\n\n> " (buffer-string)))))
+                 (ert-info
+                  ("The agent takes the saved message and replies")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (omnigent-integration--message-position
+                           saved-reply)
+                          (eq
+                           (omnigent-integration--session-row-face id)
+                           'omnigent-default)))))
+                 (ert-info
+                  ("Delivery removes the steering marker")
+                  (should-not
+                   (omnigent-integration--message-position
+                    "[steering] >")))
+                 (omnigent-integration--check-message-history
+                  (list prompt saved saved-reply))
+                 (ert-info
+                  ("The server has no saved message left")
+                  (should-not
+                   (omnigent-integration--server-pending-texts
+                    id))))))
+         (when omnigent-sessions-updates
+           (omnigent-disconnect)))))))
+
 (defun omnigent-integration--wait-for-chart (text)
   "Bring TEXT into view and wait for the chart to render."
   (condition-case err

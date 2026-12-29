@@ -17,6 +17,7 @@ and how to update this list.
 | Jump between user and agent prompts | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Open a fired reminder to read its prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-fired-reminder`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
+| Reopen a conversation and see a message that another client saved until the agent takes it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-saved-message`) |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |
