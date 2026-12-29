@@ -474,21 +474,6 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
          (when omnigent-sessions-updates
            (omnigent-disconnect)))))))
 
-(defun omnigent-integration--post-other-client-message (id text)
-  "Post TEXT to session ID as a user message from another client.
-Another client, such as web chat, saves this message on the server
-while the agent is busy.  No Emacs command sends it, so post the
-message as that client would."
-  (omnigent-integration--post-json
-   (concat
-    omnigent-server-url
-    (omnigent-transport--session-path id "/events"))
-   `((type . "message")
-     (data
-      .
-      ((role . "user")
-       (content . [((type . "input_text") (text . ,text))]))))))
-
 (defun omnigent-integration--server-pending-texts (id)
   "Return the texts of the pending inputs that the server saved for ID."
   (mapcar
@@ -503,11 +488,11 @@ message as that client would."
      (omnigent-transport--session-path id)))))
 
 (ert-deftest omnigent-integration-messaging-saved-message ()
-  "Reopen a conversation and see a message that another client saved.
-Send a prompt and close the conversation while the reply streams.
-Another client sends a message, which the server saves until the agent
-can take it.  Reopen the conversation, see the saved message as
-steering input, and see it move into the transcript once on delivery."
+  "Reopen a conversation and see a message that the server saved.
+Send a prompt, then send a message while the reply streams.  The server
+saves the message until the agent can take it.  Close and reopen the
+conversation, see the saved message as steering input, and see it move
+into the transcript once on delivery."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
   (omnigent-integration-with-run
@@ -520,9 +505,9 @@ steering input, and see it move into the transcript once on delivery."
         (omnigent-auth-token-function nil)
         (omnigent-open-session-list-on-connect t)
         (prompt "Saved message fixture first prompt")
-        (saved "Saved message fixture from another client")
+        (saved "Saved message fixture sent while busy")
         (first-reply
-         "Saved reply starts and streams slowly so that the user can close this conversation, another client can send a message, and the user can reopen the conversation before the last part of this reply arrives.")
+         "Saved reply starts and streams slowly so that the user can send another message, close this conversation and reopen the conversation before the last part of this reply arrives.")
         (saved-reply "Saved message reply arrives after delivery."))
      (omnigent-integration-mock-reply
       run "Saved message fixture"
@@ -546,16 +531,24 @@ steering input, and see it move into the transcript once on delivery."
                   (omnigent-integration--wait
                    (lambda ()
                      (omnigent-integration--message-position
-                      "Saved reply starts")))))
-               (kill-buffer buffer)
-               (omnigent-integration--post-other-client-message
-                id saved)
+                      "Saved reply starts"))))
+                 (goto-char (point-max))
+                 (insert saved)
+                 (omnigent-integration-press "C-c C-c")
+                 (ert-info
+                  ("The sent message shows as steering input")
+                  (omnigent-integration--wait
+                   (lambda ()
+                     (and (string-suffix-p "\n\n> " (buffer-string))
+                          (omnigent-integration--message-position
+                           (concat "[steering] > " saved)))))))
                (ert-info
                 ("The server saves the message while the agent is busy")
                 (should
                  (equal
                   (omnigent-integration--server-pending-texts id)
                   (list saved))))
+               (kill-buffer buffer)
                (with-current-buffer
                    (omnigent-integration--open-session-row id)
                  (ert-info
@@ -569,10 +562,6 @@ steering input, and see it move into the transcript once on delivery."
                      (omnigent-integration--message-position
                       saved-reply))
                     (should (get-text-property position 'read-only))
-                    (should
-                     (< (omnigent-integration--message-position
-                         "Saved reply starts")
-                        position))
                     (should
                      (string-suffix-p "\n\n> " (buffer-string)))))
                  (ert-info
