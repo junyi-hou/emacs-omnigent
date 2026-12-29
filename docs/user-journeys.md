@@ -18,6 +18,7 @@ and how to update this list.
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
+| Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
 | Follow the agent's plan in the status section, see pending, running, completed and failed steps and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
 | Follow the agent's own to-do list with ○, animated Braille dots and ✓ in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |

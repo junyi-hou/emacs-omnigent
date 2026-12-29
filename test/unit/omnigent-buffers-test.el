@@ -528,6 +528,27 @@
         buffer-read-only nil)
        ,@body)))
 
+(ert-deftest omnigent-conversation-pending-reminders ()
+  "Keep only active reminders for this session in scheduled order."
+  (omnigent-conversation-test--buffer
+    (let* ((task
+            '((kind . "reminder")
+              (state . "active")
+              (session_id . "conv_test")
+              (next_run_at . "2026-12-29T13:00:00+00:00")))
+           (early
+            (cons '(next_run_at . "2026-12-29T12:00:00+00:00") task)))
+      (should
+       (equal
+        (omnigent-conversation--pending-reminders
+         (list
+          task
+          (cons '(kind . "automation") task)
+          (cons '(state . "completed") task)
+          (cons '(session_id . "other") task)
+          early))
+        (list early task))))))
+
 (ert-deftest omnigent-conversation-btw-opens-side-chat ()
   "Open a side chat for /btw and send its question when supplied."
   (dolist (question '(nil "What changed?"))

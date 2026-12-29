@@ -40,7 +40,7 @@
   (declare (indent 1))
   `(let
        ((omnigent-integration--server-environment
-         '("OMNIGENT_FEATURES=automations,automations_v2,session_triggers")))
+         '("OMNIGENT_FEATURES=automations,automations_v2,session_triggers,one_time_automations")))
      (omnigent-integration-with-session ,args ,@body)))
 
 (defmacro omnigent-integration-auto-task (&rest body)
@@ -73,6 +73,63 @@
              ,@body)
          (when id
            (omnigent-integration-auto-request "DELETE" path))))))
+
+(ert-deftest omnigent-integration-automations-pending-reminder ()
+  "Reconnect to inspect a pending reminder and see it disappear after deletion."
+  (omnigent-integration-auto-session (run source "Pending reminder")
+    (let*
+        ((agent
+          (alist-get
+           'agent_id
+           (omnigent-integration--get-json
+            (concat "/v1/sessions/" source))))
+         (when-utc (time-add (current-time) 86400))
+         (rule
+          (format-time-string
+           "FREQ=YEARLY;BYMONTH=%m;BYMONTHDAY=%d;BYHOUR=%H;BYMINUTE=%M;BYSECOND=0;COUNT=1"
+           when-utc t))
+         (task
+          (omnigent-integration-auto-request
+           "POST" ""
+           `((name . "Reminder: Check CI")
+             (prompt . "Read build log")
+             (agent_id . ,agent)
+             (model_override . "mock-model")
+             (kind . "reminder")
+             (session_mode . "continue")
+             (session_id . ,source)
+             (timezone . "UTC")
+             (rrule . ,rule))))
+         (path (concat "/" (alist-get 'id task))))
+      (unwind-protect
+          (progn
+            (omnigent-integration-run-command
+             #'omnigent-conversation-reconnect)
+            (omnigent-integration--wait
+             (lambda ()
+               (goto-char (point-min))
+               (search-forward "▶ 1 Reminder" nil t)))
+            (beginning-of-line)
+            (push-button)
+            (goto-char (point-min))
+            (should
+             (search-forward (format-time-string
+                              "%Y-%m-%d %H:%M  Check CI"
+                              when-utc)
+                             nil t))
+            (beginning-of-line)
+            (push-button)
+            (goto-char (point-min))
+            (should (search-forward "Read build log" nil t))
+            (should-not (invisible-p (1- (point)))))
+        (omnigent-integration-auto-request "DELETE" path))
+      (omnigent-integration-run-command
+       #'omnigent-conversation-reconnect)
+      (omnigent-integration--wait
+       (lambda ()
+         (goto-char (point-min))
+         (and (omnigent-conversation-ready-p)
+              (not (search-forward "1 Reminder" nil t))))))))
 
 (ert-deftest omnigent-integration-automations-list ()
   "Refresh a four-column automation list and keep the selected task."
