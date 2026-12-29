@@ -82,7 +82,7 @@
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, mute, toggle unread, organize, archive, decline and accept restoration, delete projects, then decline and confirm session and worktree deletion."
+  "Create, mute, toggle unread, organize, archive, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file directly and through the creation menu."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -454,63 +454,86 @@
                    (= 404
                       (omnigent-integration--management-get-status
                        (concat "/v1/projects/" project-id)))))
-                 ;; Create from a file and delete from its conversation.
-                 (let* ((file
-                         (expand-file-name "management.txt"
-                                           workspace))
-                        (omnigent-session-use-random-worktree t)
-                        (omnigent-session-default-host
-                         (alist-get 'host_id session))
-                        (omnigent-session-default-agent
-                         (alist-get 'agent_id session))
-                        (omnigent-session-agent-overrides
-                         '(("codex-native-ui" .
-                            ((model_override . "mock-model")
-                             (title . "Session from file")))))
-                        created)
-                   (with-temp-file file
-                     (insert "Session workspace\n"))
-                   (with-temp-buffer
-                     (setq
-                      buffer-file-name file
-                      default-directory
-                      (concat
-                       "~/"
-                       (file-relative-name (file-name-directory file)
-                                           (expand-file-name "~/"))))
-                     (let ((omnigent-sessions-open-hook
-                            (list
-                             (lambda
-                               (row)
-                               (setq created (alist-get 'id row))))))
-                       (omnigent-integration-run-command
-                        #'omnigent-sessions-create-from-file)
-                       (ert-info
-                        ("Creating a session from a file opens the new session")
-                        (omnigent-integration--wait
-                         (lambda () created)))))
-                   (omnigent-integration--session-fields
-                    created
-                    `((workspace . ,workspace) (project_id . :null)))
-                   (with-current-buffer
-                       (omnigent-integration--open-session-row
-                        created)
-                     (omnigent-integration-answering
-                      '(("Permanently delete session .*worktrees and local Git branches.*unmerged commits"
-                         .
-                         t))
-                      (omnigent-integration-press "C-c C-d")))
-                   (ert-info
-                    ("Permanent deletion removes the file session from the list and server")
-                    (omnigent-integration--wait
-                     (lambda ()
-                       (not
-                        (omnigent-integration--session-row created))))
-                    (should
-                     (= 404
-                        (omnigent-integration--management-get-status
-                         (omnigent-transport--session-path
-                          created)))))))))
+                 ;; Create from a file, directly and through the
+                 ;; creation menu, and delete from its conversation.
+                 (dolist (prefix '(nil (4)))
+                   (let* ((file
+                           (expand-file-name "management.txt"
+                                             workspace))
+                          (omnigent-session-use-random-worktree t)
+                          (omnigent-session-default-host
+                           (alist-get 'host_id session))
+                          (omnigent-session-default-agent
+                           (alist-get 'agent_id session))
+                          (omnigent-session-agent-overrides
+                           '(("codex-native-ui" .
+                              ((model_override . "mock-model")
+                               (title . "Session from file")))))
+                          created)
+                     (with-temp-file file
+                       (insert "Session workspace\n"))
+                     (with-temp-buffer
+                       (setq
+                        buffer-file-name file
+                        default-directory
+                        (concat
+                         "~/"
+                         (file-relative-name
+                          (file-name-directory file)
+                          (expand-file-name "~/"))))
+                       (let ((omnigent-sessions-open-hook
+                              (list
+                               (lambda (row)
+                                 (setq
+                                  created (alist-get 'id row))))))
+                         (let (omnigent-integration--asked)
+                           (omnigent-integration-answering
+                            '((omnigent--create-menu "RET"))
+                            (omnigent-integration-run-command
+                             #'omnigent-sessions-create-from-file
+                             prefix)
+                            (ert-info
+                             ((format
+                               "Creating a session from a file with prefix %S opens the new session"
+                               prefix))
+                             (omnigent-integration--wait
+                              (lambda () created)))
+                            (ert-info
+                             ((format
+                               "Prefix %S decides whether the creation menu opens"
+                               prefix))
+                             (should
+                              (eq
+                               (and prefix t)
+                               (and
+                                (member
+                                 "Menu omnigent--create-menu key RET"
+                                 omnigent-integration--asked)
+                                t))))))))
+                     (omnigent-integration--session-fields
+                      created
+                      `((workspace . ,workspace)
+                        (project_id . :null)))
+                     (with-current-buffer
+                         (omnigent-integration--open-session-row
+                          created)
+                       (omnigent-integration-answering
+                        '(("Permanently delete session .*worktrees and local Git branches.*unmerged commits"
+                           .
+                           t))
+                        (omnigent-integration-press "C-c C-d")))
+                     (ert-info
+                      ("Permanent deletion removes the file session from the list and server")
+                      (omnigent-integration--wait
+                       (lambda ()
+                         (not
+                          (omnigent-integration--session-row
+                           created))))
+                      (should
+                       (= 404
+                          (omnigent-integration--management-get-status
+                           (omnigent-transport--session-path
+                            created))))))))))
          (omnigent-disconnect))))))
 
 (ert-deftest

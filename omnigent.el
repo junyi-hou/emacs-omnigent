@@ -1250,10 +1250,11 @@ With a prefix argument EDIT, open the session creation menu."
         (funcall finish))))))
 
 ;;;###autoload
-(defun omnigent-sessions-create-from-file ()
+(defun omnigent-sessions-create-from-file (&optional edit)
   "Create an unassigned session from the current file buffer.
-Use the project root or buffer directory on the matching execution host."
-  (interactive)
+Use the project root or buffer directory on the matching execution host.
+With a prefix argument EDIT, open the session creation menu."
+  (interactive "P")
   (unless buffer-file-name
     (user-error "Current buffer does not visit a file"))
   (let* ((remote (file-remote-p buffer-file-name))
@@ -1288,7 +1289,9 @@ Use the project root or buffer directory on the matching execution host."
                   (omnigent-workspace-host-mapping fields))
            (user-error
             "Select an execution host that matches the file buffer"))
-         (omnigent--create-submit)))
+         (if edit
+             (omnigent--create-open-menu)
+           (omnigent--create-submit))))
      nil
      t)))
 
