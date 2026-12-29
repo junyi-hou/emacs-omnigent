@@ -5722,6 +5722,24 @@ When MODE is nil, prompt with the modes for the current agent."
                   (omnigent-transport-error-message
                    "Change permission mode" status body)))))))
 
+(defun omnigent-conversation-watch-cancel ()
+  "Ask the agent to cancel the watcher at point after confirmation."
+  (interactive)
+  (let ((id (get-text-property (point) 'omnigent-watch-id)))
+    (unless id
+      (user-error "No watcher at point"))
+    (when (y-or-n-p
+           (format "Ask the agent to cancel %s in a new message? "
+                   id))
+      (unless (and (omnigent-conversation-ready-p)
+                   (assoc id omnigent-conversation--watchers))
+        (user-error "Watcher or session unavailable"))
+      (omnigent--conversation-message
+       (format
+        "Call sys_watch_cancel with watch_id %s. Cancel only this watcher."
+        id)
+       t))))
+
 (defun omnigent-conversation-interrupt ()
   "Interrupt the current session asynchronously."
   (interactive)

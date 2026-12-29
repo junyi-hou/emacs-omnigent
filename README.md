@@ -414,6 +414,7 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c C-c` | `omnigent-conversation-send` | Send prompt to the agent. |
 | `C-c C-g` | `omnigent-workspace-diff` | Open the workspace diff. |
 | `C-c C-k` | `omnigent-conversation-interrupt` | Interrupt the session. |
+| `C-c C-k` on a watcher row | `omnigent-conversation-watch-cancel` | Confirm and send the agent a cancellation request. |
 | `C-c C-r` | `omnigent-conversation-reconnect` | Reload and reconnect the conversation. |
 | `C-c C-f` | `omnigent-conversation-fork` | Fork the conversation. |
 | `C-c C-h` | `omnigent-session-move-to-host` | Move or reconnect the session. Files stay on the source host. |

@@ -49,6 +49,9 @@ Bind this temporarily so the mode can set `omnigent-conversation-session-id'.")
 (defvar-local omnigent-conversation--elicitation-drafts nil)
 (defvar-local omnigent-conversation--elicitation-submitting nil)
 (defvar-local omnigent-conversation--stream nil)
+(defvar-local omnigent-conversation--watchers nil
+  "Watchers last reported in the session transcript, keyed by watch ID.")
+
 (defvar-local omnigent-conversation--items nil)
 (defvar-local omnigent--conversation-skip-history nil
   "Non-nil when a fresh side chat uses only live transcript events.")
@@ -1739,7 +1742,7 @@ A nil BODY indicates a group header whose children render separately."
   (let ((marker-face
          (if (member
               id
-              '("goal:" "background:" "plan:" "tasks:" "reminders:"))
+              '("goal:" "background:" "watch:" "plan:" "tasks:" "reminders:"))
              'omnigent-shadow
            'omnigent-conversation-fold-marker))
         (open (gethash id omnigent-conversation--folds))
@@ -3581,6 +3584,8 @@ fetch the session once and return SENDER until the title arrives."
            (activity-groups (make-hash-table :test 'equal))
            (activity-parents (make-hash-table :test 'equal))
            (groups-with-calls (make-hash-table :test 'equal))
+           watch-calls
+           watchers
            previous-message-key
            display-order)
       (dolist (id omnigent-conversation--order)
@@ -3596,6 +3601,35 @@ fetch the session once and return SENDER until the title arrives."
                       (equal
                        (alist-get 'phase item) "final_answer"))))
                (previous-id (car display-order)))
+          ;; Replay only matched watcher calls and the runner's hidden wake notices.
+          (cond
+           ((and (equal type "function_call")
+                 (member
+                  (alist-get 'name item)
+                  '("sys_watch_set" "sys_watch_cancel"))
+                 (alist-get 'call_id item))
+            (push (cons (alist-get 'call_id item) item) watch-calls))
+           ((and watch-calls (equal type "function_call_output"))
+            (when-let* ((call
+                         (cdr
+                          (assoc
+                           (alist-get 'call_id item) watch-calls))))
+              (setq watchers
+                    (omnigent-conversation--watch-result
+                     watchers call item))))
+           ((and watchers
+                 (equal type "message")
+                 (eq (alist-get 'is_meta item) t))
+            (let ((text (omnigent-conversation--text item)))
+              (when
+                  (string-match
+                   "\\`\\[System: watch \\(watch_[^ ]+\\) \\(triggered\\|failed\\|expired\\)\\]"
+                   text)
+                (let ((watch (assoc (match-string 1 text) watchers)))
+                  (unless (and (cadr watch)
+                               (equal
+                                (match-string 2 text) "triggered"))
+                    (setq watchers (delq watch watchers))))))))
           (when-let* ((previous
                        (alist-get 'omnigent-previous-id item)))
             ;; Saved transcript positions still refer to the preview.
@@ -3881,7 +3915,13 @@ fetch the session once and return SENDER until the title arrives."
         (dolist (window
                  (get-buffer-window-list (current-buffer) nil t))
           (with-selected-window window
-            (recenter -3)))))))
+            (recenter -3))))
+      (setq watchers (nreverse watchers))
+      (unless (equal watchers omnigent-conversation--watchers)
+        (setq
+         omnigent-conversation--watchers watchers
+         omnigent-conversation--rendering nil)
+        (omnigent-conversation--render-pending-inputs)))))
 
 (defun omnigent-conversation--transcript-flush (buffer)
   "Render the pending transcript update in BUFFER."
@@ -4727,6 +4767,7 @@ block shows."
     ("tasks:"
      (omnigent-conversation--steps-busy-p
       (omnigent-conversation--todo-progress)))
+    ("watch:" omnigent-conversation--watchers)
     ("background:" (omnigent-conversation--background-running-p))
     ("compaction:" omnigent-conversation--compacting)
     ("sandbox:" (omnigent-conversation--sandbox-animating-p))
@@ -4816,6 +4857,13 @@ hidden blocks."
         (when (equal block "background:")
           (set-marker
            position (min (+ begin block-offset) (1- (point)))))))
+    (let ((begin (point)))
+      (when (omnigent-conversation--watch-render)
+        (omnigent-conversation--status-overlay "watch:" begin)
+        (push "watch:" shown)
+        (when (equal block "watch:")
+          (set-marker
+           position (min (+ begin block-offset) (1- (point)))))))
     (when omnigent-conversation--reminders
       (let ((begin (point)))
         (omnigent-conversation--reminders-render)
@@ -4857,7 +4905,7 @@ hidden blocks."
 
 (defun omnigent-conversation--pending-fold-p (id)
   "Return non-nil when fold ID belongs to a status block above the composer."
-  (or (member id '("goal:" "tasks:"))
+  (or (member id '("goal:" "watch:" "tasks:"))
       (and (stringp id)
            (or (string-prefix-p "background:" id)
                (string-prefix-p "reminders:" id)
@@ -4920,6 +4968,80 @@ Show HEADING in FACE, or in the shadow face when FACE is nil."
            omnigent-conversation-block
            "reminders:"))
         (put-text-property begin (1+ begin) 'line-prefix "    ")))))
+
+(defun omnigent-conversation--watch-result (watchers call output)
+  "Apply the result OUTPUT of watcher CALL to WATCHERS."
+  (let* ((result
+          (car
+           (omnigent-conversation--tool-result-objects
+            (omnigent-conversation--tool-output output))))
+         (id (alist-get 'watch_id result))
+         (status (alist-get 'status result)))
+    (when (and (stringp id)
+               (string-match-p "\\`watch_[a-zA-Z0-9_-]+\\'" id)
+               (not
+                (omnigent-conversation--tool-output-failed-p output)))
+      (cond
+       ((and (equal (alist-get 'name call) "sys_watch_set")
+             (equal status "watching"))
+        (setf (alist-get id watchers nil nil #'equal)
+              (cons
+               (eq (alist-get 'repeat result) t)
+               (or (alist-get 'note result)
+                   (alist-get
+                    'command
+                    (omnigent-conversation--tool-arguments call))))))
+       ((and (equal (alist-get 'name call) "sys_watch_cancel")
+             (member status '("cancelled" "not_found")))
+        (setq watchers (assoc-delete-all id watchers)))))
+    watchers))
+
+(defvar omnigent-conversation--watch-map
+  (let ((map (make-sparse-keymap)))
+    (define-key
+     map (kbd "C-c C-k") #'omnigent-conversation-watch-cancel)
+    map)
+  "Keymap active on an individual watcher row.")
+
+(defun omnigent-conversation--watch-render ()
+  "Insert the watcher heading and its open rows at point."
+  (when-let* ((watchers
+               (and (not omnigent-conversation--invalid)
+                    omnigent-conversation--watchers)))
+    (let ((count (length watchers)))
+      (omnigent-conversation--status-fold
+       "watch:"
+       (format "Watch %d background process%s"
+               count
+               (if (= count 1)
+                   ""
+                 "es"))
+       nil))
+    (when (gethash "watch:" omnigent-conversation--folds)
+      (pcase-dolist (`(,id ,_repeat . ,label) watchers)
+        (let ((start (point)))
+          (insert "    " id)
+          (when (and (stringp label) (not (string-empty-p label)))
+            (insert "  " (string-clean-whitespace label)))
+          (add-text-properties
+           start (point)
+           (list
+            'keymap
+            omnigent-conversation--watch-map
+            'omnigent-watch-id
+            id
+            'help-echo
+            "C-c C-k: ask the agent to cancel this watcher"))
+          (insert "\n\n")
+          (add-text-properties
+           start (point)
+           '(read-only
+             t
+             rear-nonsticky
+             t
+             omnigent-conversation-block
+             "watch:")))))
+    t))
 
 (defun omnigent-conversation--background-render ()
   "Insert the background process block at point.

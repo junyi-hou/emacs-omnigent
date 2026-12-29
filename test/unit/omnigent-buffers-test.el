@@ -527,6 +527,55 @@
         omnigent-conversation--connected t
         buffer-read-only nil)
        ,@body)))
+(ert-deftest omnigent-conversation-watchers ()
+  "Track repeated and one-shot watches and request cancellation only at point."
+  (omnigent-conversation-test--buffer
+    (dolist (id '("watch_a" "watch_b"))
+      (omnigent-conversation--put-item
+       `((id . ,id) (type . "function_call") (call_id . ,id)
+         (name . "sys_watch_set") (arguments . "{}")))
+      (omnigent-conversation--put-item
+       `((id . ,(concat id "-out")) (type . "function_call_output")
+         (call_id . ,id)
+         (output . ,(json-encode
+                     `((watch_id . ,id) (status . "watching")
+                       (repeat . ,(equal id "watch_b")) (note . "Check CI")))))))
+    (omnigent-conversation--transcript-render)
+    (goto-char (point-min))
+    (should (search-forward "▶ Watch 2 background processes" nil t))
+    (beginning-of-line)
+    (should-error (omnigent-conversation-watch-cancel) :type 'user-error)
+    (should (eq (key-binding (kbd "C-c C-k")) #'omnigent-conversation-interrupt))
+    (omnigent-conversation-fold-at-point t)
+    (should (search-forward "watch_b  Check CI" nil t))
+    (beginning-of-line)
+    (let ((command (key-binding (kbd "C-c C-k"))) confirm sent)
+      (should (eq command #'omnigent-conversation-watch-cancel))
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) confirm))
+                ((symbol-function 'omnigent--conversation-message)
+                 (lambda (text &rest _) (setq sent text))))
+        (call-interactively command)
+        (should-not sent)
+        (setq confirm t)
+        (call-interactively command)
+        (should (string-match-p "sys_watch_cancel with watch_id watch_b" sent))))
+    (dolist (id '("watch_a" "watch_b"))
+      (omnigent-conversation--put-item
+       `((id . ,(concat id "-wake")) (type . "message") (role . "user")
+         (is_meta . t) (content . ,(format "[System: watch %s triggered]" id)))))
+    (omnigent-conversation--transcript-render)
+    (should (equal (mapcar #'car omnigent-conversation--watchers) '("watch_b")))
+    (should (string-search "Watch 1 background process\n" (buffer-string)))
+    (omnigent-conversation--put-item
+     '((id . "cancel") (type . "function_call") (call_id . "stop")
+       (name . "sys_watch_cancel") (arguments . "{}")))
+    (omnigent-conversation--put-item
+     '((id . "result") (type . "function_call_output") (call_id . "stop")
+       (output . "{\"watch_id\":\"watch_b\",\"status\":\"cancelled\"}")))
+    (omnigent-conversation--transcript-render)
+    (should-not omnigent-conversation--watchers)
+    (should-not (string-search "Watch 1 background" (buffer-string)))))
+
 
 (ert-deftest omnigent-conversation-pending-reminders ()
   "Keep only active reminders for this session in scheduled order."
