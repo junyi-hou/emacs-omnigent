@@ -2904,15 +2904,20 @@ Reopen it, ask through the Lisp API and archive the source and side chat."
 Journeys, in order:
 1. Ask the agent, select text in its reply, and quote it in the composer.
 2. Fail to quote text that is not from an agent reply.
-3. Check focus and point after each quote in the Markdown editor, then
-   send both quotes from the composer.
+3. Check focus and point after each quote in the Markdown editor,
+   mention a session there with completion, then send both quotes from
+   the composer.
 4. Collect a quote in the edit buffer and discard it.
 5. Collect a quote in the edit buffer and send it in a new side chat."
   (omnigent-integration-with-session
    (run id "Quote journey")
-   (let ((buffer (current-buffer))
-         (first "The parser drops empty lines.")
-         (second "The writer keeps trailing spaces."))
+   (let* ((buffer (current-buffer))
+          (first "The parser drops empty lines.")
+          (second "The writer keeps trailing spaces.")
+          (title "QuoteTargetUnique")
+          (target (omnigent-integration--mock-session run title))
+          (marker
+           (format "[Session: \"%s\" id=%s subagent=no]" title target)))
      (omnigent-integration-mock-reply
       run
       "Quote fixture"
@@ -2974,7 +2979,17 @@ Journeys, in order:
           (should
            (equal
             (buffer-string) (concat "> " first "\n\n> " second)))
-          (insert "\nPlease fix both.")
+          (insert "\nPlease fix both. See @QuoteTarget")
+          (ert-info
+           ("Completion in the quote editor inserts a session button")
+           (omnigent-integration--wait
+            (lambda () (omnigent-integration--session-row target)))
+           (omnigent-integration-run-command #'completion-at-point)
+           (should
+            (equal
+             (get-text-property
+              (1- (point)) 'omnigent-session-mention)
+             (cons target title))))
           (omnigent-integration-press "C-c C-c"))
         (should-not (buffer-live-p edit)))
       (should (eq (window-buffer (selected-window)) buffer))
@@ -2985,6 +3000,7 @@ Journeys, in order:
           (and
            (equal (omnigent-integration--composer-text) "")
            (omnigent-integration--message-position "Please fix both.")
+           (omnigent-integration--message-position marker)
            (omnigent-integration--message-position "Fixing both now.")
            (equal omnigent-conversation--status "idle"))))))
      (ert-info

@@ -4390,6 +4390,42 @@ Refresh the session list and preserve conversation drafts."
 (defvar-local omnigent-quote-edit--source nil
   "Conversation buffer that a quote edit buffer belongs to.")
 
+(defvar-local omnigent-quote-edit--attachments nil
+  "Workspace paths completed in a quote edit buffer, newest first.")
+
+(defun omnigent--quote-edit-mention-exit (candidate status)
+  "Insert a session marker or record file CANDIDATE after STATUS.
+Keep the file mention as text and attach the file when sending."
+  (if (and (memq status '(finished exact))
+           (not (string-suffix-p "/" candidate))
+           (not
+            (assoc candidate (omnigent--session-mention-candidates))))
+      (cl-pushnew (substring-no-properties candidate 1)
+                  omnigent-quote-edit--attachments
+                  :test #'equal)
+    (omnigent--mention-completion-exit candidate status)))
+
+(defun omnigent--quote-edit-capf ()
+  "Complete sessions, subagents, and workspace files in a quote edit buffer."
+  (when-let* ((capf (omnigent--file-capf)))
+    (append (seq-take capf 3)
+            (plist-put (nthcdr 3 capf)
+                       :exit-function
+                       #'omnigent--quote-edit-mention-exit))))
+
+(defun omnigent--quote-edit-setup-completion (source)
+  "Set up @ mention completion for the session of SOURCE."
+  (setq-local omnigent-conversation-session-id
+              (buffer-local-value 'omnigent-conversation-session-id source))
+  (setq-local omnigent-conversation--prompt-start (point-min-marker))
+  (setq-local omnigent--file-completion-cache
+              (make-hash-table :test 'equal))
+  (add-hook 'completion-at-point-functions #'omnigent--quote-edit-capf
+            nil
+            t)
+  (omnigent--path-setup)
+  (omnigent-conversation--setup-completion))
+
 (defun omnigent--composer-insert-block (text)
   "Insert TEXT in the composer before attachments, after a blank line."
   (goto-char (or (car (omnigent--attachment-bounds)) (point-max)))
@@ -4431,7 +4467,8 @@ Select the edit buffer and leave point at the end of QUOTE."
                            (buffer-name source)))))
              (with-current-buffer edit
                (omnigent-quote-edit-mode)
-               (setq omnigent-quote-edit--source source))
+               (setq omnigent-quote-edit--source source)
+               (omnigent--quote-edit-setup-completion source))
              (with-current-buffer source
                (setq omnigent-conversation--quote-edit-buffer edit))
              edit))))
@@ -4508,12 +4545,17 @@ running turn, steer or queue it as `omnigent-conversation-default-delivery'
 says.  With a prefix argument INVERT, use the other mode."
   (interactive "P")
   (let ((source (omnigent--quote-edit-source))
-        (text (string-trim-right (buffer-string))))
+        (text (string-trim-right (buffer-string)))
+        (paths (reverse omnigent-quote-edit--attachments)))
     (with-current-buffer source
       (when buffer-read-only
         (user-error "This session is read-only"))
       (let ((inhibit-read-only t))
-        (omnigent--composer-insert-block text)))
+        (omnigent--composer-insert-block text)
+        (when paths
+          (omnigent--attachment-set
+           (delete-dups
+            (append (omnigent--attachment-paths) paths))))))
     (omnigent--quote-edit-finish)
     (pop-to-buffer source)
     (with-current-buffer source
@@ -4525,7 +4567,8 @@ Pass the prefix argument INVERT to `omnigent-conversation-send'."
   (interactive "P")
   (let ((source (omnigent--quote-edit-source))
         (edit (current-buffer))
-        (text (string-trim-right (buffer-string))))
+        (text (string-trim-right (buffer-string)))
+        (paths (reverse omnigent-quote-edit--attachments)))
     (with-current-buffer source
       (omnigent-conversation-side-chat
        (lambda (status body)
@@ -4534,7 +4577,9 @@ Pass the prefix argument INVERT to `omnigent-conversation-send'."
                (with-current-buffer body
                  (let ((inhibit-read-only t))
                    (goto-char (point-max))
-                   (insert text)))
+                   (insert text)
+                   (when paths
+                     (omnigent--attachment-set paths))))
                (when (buffer-live-p edit)
                  (with-current-buffer edit
                    (omnigent--quote-edit-finish)))

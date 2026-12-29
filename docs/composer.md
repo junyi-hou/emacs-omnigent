@@ -145,11 +145,14 @@ read-only session rejects quoting.
 
 With a prefix argument, collect quotes in a dedicated edit buffer instead.
 While that buffer exists, later quotes from the same conversation also go
-there. In the edit buffer, `C-c C-c` appends the text to the composer draft and
-sends both together, `C-c C-s` sends the text in a new side chat, and `C-c C-k`
-discards the quotes. During a running turn, both send commands steer or queue
-as `omnigent-conversation-default-delivery` says. A prefix argument uses the
-other mode.
+there. The edit buffer completes `@` mentions as the composer does. A completed
+session mention becomes a button, and a completed file stays as text and is
+attached to the composer when the text is sent. In the edit buffer, `C-c C-c`
+appends the text to the composer draft and sends both together, `C-c C-s` sends
+the text in a new side chat, and `C-c C-k` discards the quotes. During a running
+turn, both send commands steer or queue as
+`omnigent-conversation-default-delivery` says. A prefix argument uses the other
+mode.
 
 ## Attachments
 
