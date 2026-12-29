@@ -2074,10 +2074,11 @@ Stop at the first failure. Refresh projects affected by confirmed writes."
      (next order))))
 
 (defun omnigent-sessions--mutate-subtree
-    (id mutate callback &optional prepare)
+    (id mutate callback &optional prepare include-side-chats)
   "Discover ID's subtree, then call MUTATE on each ID, descendants first.
 Pass the first failure or the selected session's result to CALLBACK.
-When PREPARE is supplied, pass it the ordered IDs and write continuation."
+When PREPARE is supplied, pass it the ordered IDs and write continuation.
+With INCLUDE-SIDE-CHATS, also traverse each session's saved side chats."
   (let ((pending (list id))
         (seen (make-hash-table :test 'equal))
         order)
@@ -2096,32 +2097,47 @@ When PREPARE is supplied, pass it the ordered IDs and write continuation."
              (funcall prepare order #'write-next)
            (write-next))))
       (read-page
-       (session cursors)
-       (omnigent-transport-list-child-sessions
-        session
-        (lambda (status body)
-          (cond
-           ((not (omnigent-transport-success-p status))
-            (funcall callback status body))
-           ((not (omnigent-sessions--rows-p body 'data 'id))
-            (funcall callback nil "Invalid child session list"))
-           (t
-            (seq-doseq (row (alist-get 'data body))
-              (let ((child (alist-get 'id row)))
-                (unless (gethash child seen)
-                  (puthash child t seen)
-                  (push child pending))))
-            (if (eq (alist-get 'has_more body) t)
-                (let ((cursor (alist-get 'last_id body)))
-                  (if (and (stringp cursor)
-                           (not (string-empty-p cursor))
-                           (not (member cursor cursors)))
-                      (read-page session (cons cursor cursors))
-                    (funcall callback
-                             nil
-                             "Invalid child session pagination")))
-              (read-next)))))
-        (car cursors))))
+       (session cursors &optional side)
+       (let ((receive
+              (apply-partially #'receive-page session cursors side)))
+         (if side
+             (omnigent-transport--request
+              session "GET"
+              (omnigent-transport--session-path
+               session
+               (concat
+                "/side_chats"
+                (when cursors
+                  (concat
+                   "?after=" (url-hexify-string (car cursors))))))
+              receive)
+           (omnigent-transport-list-child-sessions
+            session receive (car cursors)))))
+      (receive-page
+       (session cursors side status body)
+       (cond
+        ((not (omnigent-transport-success-p status))
+         (funcall callback status body))
+        ((not (omnigent-sessions--rows-p body 'data 'id))
+         (funcall callback nil "Invalid child session list"))
+        (t
+         (seq-doseq (row (alist-get 'data body))
+           (let ((child (alist-get 'id row)))
+             (unless (gethash child seen)
+               (puthash child t seen)
+               (push child pending))))
+         (if (eq (alist-get 'has_more body) t)
+             (let ((cursor (alist-get 'last_id body)))
+               (if (and (stringp cursor)
+                        (not (string-empty-p cursor))
+                        (not (member cursor cursors)))
+                   (read-page session (cons cursor cursors) side)
+                 (funcall callback
+                          nil
+                          "Invalid child session pagination")))
+           (if (and include-side-chats (not side))
+               (read-page session nil t)
+             (read-next)))))))
      (read-next))))
 
 (defun omnigent-sessions--write-archive
@@ -2150,7 +2166,7 @@ Non-nil DELETE-WORKTREE requests worktree removal."
    t))
 
 (defun omnigent-sessions-toggle-archive (id callback &optional record)
-  "Toggle ID's server archive state and apply it to all descendants.
+  "Toggle archive for ID, its subagents and saved side chats.
 CALLBACK receives the HTTP status and response body.  When RECORD is
 non-nil, the success body contains the prior states of changed sessions
 as an alist of session IDs and archive booleans in descendant-first order."
@@ -2239,7 +2255,8 @@ as an alist of session IDs and archive booleans in descendant-first order."
                   (nreverse previous)
                 body)))
            (when (or record check-cleanup)
-             #'prepare)))))))))
+             #'prepare)
+           t))))))))
 
 (defun omnigent-sessions-restore-archive (states callback)
   "Restore each session's prior archive state in STATES.

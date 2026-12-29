@@ -1727,6 +1727,23 @@
                               '((data . [((id . "grandchild"))])))
                              (t
                               '((data . [])))))))
+                ((symbol-function 'omnigent-transport--request)
+                 (lambda (_id method path callback)
+                   (should (equal method "GET"))
+                   (should-not (eq operation 'delete))
+                   (funcall
+                    callback
+                    200
+                    (pcase path
+                      ("/v1/sessions/root/side_chats"
+                       '((data . [((id . "side"))])
+                         (has_more . t)
+                         (last_id . "side")))
+                      ("/v1/sessions/root/side_chats?after=side"
+                       '((data . [((id . "second"))])))
+                      ("/v1/sessions/child/side_chats"
+                       '((data . [((id . "nested"))])))
+                      (_ '((data . [])))))))
                 ((symbol-function
                   'omnigent-transport-set-session-archived)
                  (lambda (id archived callback)
@@ -1751,7 +1768,17 @@
           (should
            (equal
             (sort (copy-sequence ids) #'string<)
-            '("child" "grandchild" "root" "sibling")))
+            (if (eq operation 'delete)
+                '("child" "grandchild" "root" "sibling")
+              '("child"
+                "grandchild"
+                "nested"
+                "root"
+                "second"
+                "sibling"
+                "side"))))
+          (unless (eq operation 'delete)
+            (should (member "nested" (cdr (member "child" ids)))))
           (when (eq operation 'delete)
             (should (equal (car ids) "root"))
             (should
@@ -1816,7 +1843,12 @@
                   ((symbol-function 'omnigent-transport--request)
                    (lambda (_session-id method path cb &optional data)
                      (if (equal method "GET")
-                         (funcall cb 200 '((archived . :json-false)))
+                         (funcall cb
+                                  200
+                                  (if (string-suffix-p
+                                       "/side_chats" path)
+                                      '((data . []))
+                                    '((archived . :json-false))))
                        (setq
                         request (list method path data)
                         callback cb))))
@@ -1891,6 +1923,10 @@
                          (lambda (_id callback &optional _after)
                            (funcall callback 200 '((data . [])))))
                         ((symbol-function
+                          'omnigent-transport--request)
+                         (lambda (_id _method _path callback)
+                           (funcall callback 200 '((data . [])))))
+                        ((symbol-function
                           'omnigent-transport-get-session)
                          (lambda (_id callback)
                            (funcall callback
@@ -1921,9 +1957,14 @@
                    (funcall callback 200 '((data . [])))))
                 ((symbol-function 'omnigent-transport--request)
                  (lambda (_session-id
-                          method _path callback &optional data)
+                          method path callback &optional data)
                    (if (equal method "GET")
-                       (funcall callback 200 `((archived . ,state)))
+                       (funcall callback
+                                200
+                                (if (string-suffix-p
+                                     "/side_chats" path)
+                                    '((data . []))
+                                  `((archived . ,state))))
                      (setq payload (json-encode data))
                      (funcall callback 200 data))))
                 ((symbol-function 'omnigent-session-refresh)
@@ -2470,6 +2511,9 @@
       (cl-letf (((symbol-function
                   'omnigent-transport-list-child-sessions)
                  (lambda (_id callback &optional _after)
+                   (funcall callback 200 '((data . [])))))
+                ((symbol-function 'omnigent-transport--request)
+                 (lambda (_id _method _path callback)
                    (funcall callback 200 '((data . [])))))
                 ((symbol-function
                   'omnigent-transport-set-session-archived)
@@ -3517,6 +3561,8 @@
                   ((symbol-function 'omnigent-transport--request)
                    (lambda (id method path callback &optional data)
                      (cond
+                      ((string-suffix-p "/side_chats" path)
+                       (funcall callback 200 '((data . []))))
                       ((equal path "/v1/info")
                        (funcall callback
                                 200
