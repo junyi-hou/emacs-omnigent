@@ -179,11 +179,11 @@ The buffer has three sections, from top to bottom:
 ### Status blocks
 
 Show a status block for each active state, in this order: the goal, the
-plan, tasks, background processes, reminders, compaction, sandbox provisioning, and
-reconnection. Show all active blocks at the same time. Format each block
+plan, tasks, background processes, watchers, reminders, compaction, sandbox provisioning,
+and reconnection. Show all active blocks at the same time. Format each block
 like a tool group, with the same indentation and blank lines. Give a block
 a fold marker only when it has more to show: the goal, the plan, tasks,
-and background processes. Show the text of a block without a fold where a
+background processes, watchers, and reminders. Show the text of a block without a fold where a
 fold heading starts. Close each fold by default. Show each heading in the
 `omnigent-shadow` face, except where this section names another
 face. Show the text inside an open block in the default face. Keep point
@@ -297,6 +297,20 @@ snapshot, a `session.status` event that carries the count, and the
 `session.background_tasks` event. A `session.status` event without a count
 keeps the processes. A failed status clears them. Do not detect background
 processes in the client.
+
+#### Watchers
+
+Open `Watch 1 background process` or `Watch N background processes` to see
+each watcher ID and its note or command. On a watcher row, press
+`C-c C-k` and confirm to ask the agent to call `sys_watch_cancel`. This
+sends a chat message and can use a model turn. Elsewhere in the
+conversation, the key still interrupts the session.
+
+The list shows the last state in the loaded transcript. A successful
+`sys_watch_set` adds a watcher. A cancellation result of `cancelled` or
+`not_found` removes it. A runner notice also removes a watcher when it
+expires, fails, or fires once. A repeating watcher stays after it fires.
+The runner can restart without sending a notice, so a row can be stale.
 
 #### Session state blocks
 
