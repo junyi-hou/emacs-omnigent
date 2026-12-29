@@ -159,6 +159,11 @@ A string is static, a list of strings animates, and nil clears the display."
   "Face for merged and closed pull requests."
   :group 'omnigent)
 
+(defface omnigent-session-current
+  '((t :inherit highlight :extend t))
+  "Face for the session row of the selected conversation."
+  :group 'omnigent)
+
 (defface omnigent-session-project
   '((t :inherit font-lock-keyword-face :weight normal))
   "Face for project headings."

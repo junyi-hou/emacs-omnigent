@@ -4156,6 +4156,28 @@ Pass the prefix argument through to choose steering or queueing."
             (goto-char (point-min))
             (search-forward "Updated")
             (should
+             (equal
+              (get-text-property (1- (point)) 'face)
+              '(omnigent-session-current omnigent-default)))
+            (should
+             (equal
+              (get-text-property (line-end-position) 'face)
+              '(omnigent-session-current omnigent-default)))
+            (setq omnigent-session--visiting "pending")
+            (omnigent-session-render)
+            (goto-char (point-min))
+            (search-forward "Pending")
+            (should
+             (equal
+              (get-text-property (1- (point)) 'face)
+              '(omnigent-session-current omnigent-status-attention)))
+            (search-forward "!")
+            (should
+             (equal
+              (get-char-property (1- (point)) 'face)
+              '(omnigent-session-current omnigent-status-attention)))
+            (search-forward "Updated")
+            (should
              (eq
               (get-text-property (1- (point)) 'face)
               'omnigent-default))
