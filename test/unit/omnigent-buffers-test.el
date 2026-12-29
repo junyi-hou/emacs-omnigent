@@ -3976,7 +3976,7 @@ Pass the prefix argument through to choose steering or queueing."
                                    (should (equal id "conv_test"))
                                    draft)))
                         (call-interactively
-                         (key-binding (kbd "C-c C-c")))))
+                         (key-binding (kbd "C-c a")))))
                     (should
                      (equal
                       (buffer-string)

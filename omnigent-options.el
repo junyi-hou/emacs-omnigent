@@ -195,6 +195,25 @@ argument to `omnigent-conversation-send' uses the other mode."
   :type 'keymap
   :group 'omnigent)
 
+(declare-function omnigent-diff-add-comment "omnigent"
+                  (&optional begin end))
+(declare-function omnigent-diff-cancel-comment "omnigent" ())
+(declare-function omnigent-diff-attach-comments "omnigent" ())
+(declare-function omnigent-diff-edit-comment "omnigent" ())
+(declare-function omnigent-diff-delete-comment "omnigent" ())
+
+(defcustom omnigent-diff-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c a") #'omnigent-diff-add-comment)
+    (define-key map (kbd "C-c C-c") #'omnigent-diff-attach-comments)
+    (define-key map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
+    (define-key map (kbd "C-c C-e") #'omnigent-diff-edit-comment)
+    (define-key map (kbd "C-c C-d") #'omnigent-diff-delete-comment)
+    map)
+  "Keymap for reviewing unified patches."
+  :type 'keymap
+  :group 'omnigent)
+
 (defcustom omnigent-session-actions
   '(("Rename" . omnigent-rename-session)
     ("Delete" . omnigent-session-delete-at-point)

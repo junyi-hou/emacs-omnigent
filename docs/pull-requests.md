@@ -51,9 +51,10 @@ succeeds with an empty patch.
 ## Review comments
 
 On a full PR diff with both revision IDs, select source lines on one
-side of one hunk and press `C-c C-c` to edit a comment in a text buffer
-displayed with `pop-to-buffer`.  Press `C-c C-c` to save the comment or
-`C-c C-k` to discard the draft.
+side of one hunk and press `C-c a` to edit a comment in a text buffer
+displayed with `pop-to-buffer`.  Without an active region, `C-c a`
+comments on the source line at point.  Press `C-c C-c` to save the
+comment or `C-c C-k` to discard the draft.
 When point enters a commented range, highlight the range and show the
 saved comments as Markdown in a posframe. Place it below and to the right
 of point if it fits. Otherwise, place it above and to the left. Hide the
@@ -62,7 +63,7 @@ Check server capability before editing or saving PR comments. Use the
 revisions and line numbers from the server patch so review works without
 a checkout or TRAMP.
 
-Press `C-c C-a` in the diff to select saved comments and attach them to
+Press `C-c C-c` in the diff to select saved comments and attach them to
 the session's composer. Show each comment's body and source range in the
 draft. Open the original revision from a cached view or request it from
 the server. Show an error if the server cannot return that revision.

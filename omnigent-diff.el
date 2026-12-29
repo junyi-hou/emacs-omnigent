@@ -24,24 +24,6 @@
 (defvar-local omnigent--workspace-id nil
   "Session ID for the current diff buffer.")
 
-(declare-function omnigent-diff-add-comment "omnigent"
-                  (&optional begin end))
-(declare-function omnigent-diff-cancel-comment "omnigent" ())
-(declare-function omnigent-diff-attach-comments "omnigent" ())
-
-(declare-function omnigent-diff-edit-comment "omnigent" ())
-(declare-function omnigent-diff-delete-comment "omnigent" ())
-
-(defvar omnigent-diff-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "C-c C-c") #'omnigent-diff-add-comment)
-    (define-key map (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
-    (define-key map (kbd "C-c C-a") #'omnigent-diff-attach-comments)
-    (define-key map (kbd "C-c C-e") #'omnigent-diff-edit-comment)
-    (define-key map (kbd "C-c C-d") #'omnigent-diff-delete-comment)
-    map)
-  "Keymap for reviewing unified patches.")
-
 (defvar-local omnigent-diff--active-hunk nil
   "Hunk overlay at point, or nil outside a hunk.")
 
@@ -164,9 +146,8 @@
    (lambda (key) (alist-get key anchor)) '(pr_url base_sha head_sha)))
 
 (defun omnigent-diff--range (begin end)
-  "Return the file and anchor for the active region from BEGIN to END."
+  "Return the file and anchor for the lines from BEGIN to END."
   (unless (and (or omnigent-diff--revision omnigent-diff--workspace-p)
-               (use-region-p)
                (< begin end))
     (user-error "Select lines in a workspace or full PR diff"))
   (let* ((source (get-text-property begin 'omnigent-diff-source))
