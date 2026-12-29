@@ -9,6 +9,7 @@ event reconciliation.
 
 | Item | Presentation |
 |------|--------------|
+| Fired reminder | Fold the prompt under the optional title and local scheduled time. Identify the native UTC header in user messages, including restored history. |
 | User message | `You:` label, Markdown when ready, no fold. |
 | Assistant message | Agent name label, plain text while streaming, Markdown when ready, no fold. Group messages by response ID as described below. |
 | Reasoning | Text inside a shared fold with tool calls, or a `Thinking` fold when there are no adjacent calls. |

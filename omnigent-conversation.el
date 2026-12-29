@@ -3433,6 +3433,26 @@ Return non-nil if the region contains an image link."
                "\n\nadditional prompt:\n"
                (string-trim prompt))))))))))
 
+(defun omnigent-conversation--reminder (text)
+  "Return a local heading and prompt for native reminder TEXT.
+The server stores the scheduled UTC time in the first line."
+  (let ((case-fold-search nil))
+    (when (string-match
+           (rx string-start "[Reminder"
+               (optional ": " (group (+ nonl)) " —")
+               " set for " (group (= 4 digit) "-" (= 2 digit) "-" (= 2 digit)
+                                  " " (= 2 digit) ":" (= 2 digit))
+               " UTC]" (optional "\r") "\n")
+           text)
+      (let* ((title (match-string 1 text))
+             (stamp (match-string 2 text))
+             (body (substring text (match-end 0)))
+             (time (ignore-errors (date-to-time (concat stamp ":00 +0000")))))
+        (when (and time (equal stamp (format-time-string "%Y-%m-%d %H:%M" time t)))
+          (cons (concat "Reminder" (when title (concat ": " title))
+                        "  " (format-time-string "%Y-%m-%d %H:%M" time))
+                body))))))
+
 (defun omnigent-conversation--peer-message (item)
   "Return the sender ID and body of a peer message ITEM as a cons."
   (when (and (equal (alist-get 'type item) "message")
@@ -3646,6 +3666,11 @@ fetch the session once and return SENDER until the title arrives."
         (let* ((item (gethash id omnigent-conversation--items))
                (messages (nreverse (gethash id continuations)))
                (block (gethash id omnigent-conversation--blocks))
+               (reminder
+                (and (equal (alist-get 'type item) "message")
+                     (equal (alist-get 'role item) "user")
+                     (omnigent-conversation--reminder
+                      (omnigent-conversation--text item))))
                (peer (omnigent-conversation--peer-message item))
                (peer-title
                 (when peer
@@ -3729,6 +3754,9 @@ fetch the session once and return SENDER until the title arrives."
                   (omnigent-conversation--fold
                    id (car skill) (cdr skill)
                    nil 'markdown)))
+               (reminder
+                (omnigent-conversation--fold
+                 id (car reminder) (cdr reminder) nil 'markdown))
                (peer
                 (let ((body
                        (omnigent-conversation--user-display-text

@@ -3074,6 +3074,25 @@ Journeys, in order:
         (should-not
          (omnigent-integration--message-position first)))))))
 
+(ert-deftest omnigent-integration-messaging-fired-reminder ()
+  "Open the folded prompt of a message in the server reminder format."
+  (omnigent-integration-with-session
+   (run id "Fired reminder")
+   (omnigent-integration-mock-reply run "Check build" '(((text . "Build passed"))))
+   (omnigent-integration-send
+    id "[Reminder: Build — set for 2026-05-10 14:30 UTC]\nCheck build")
+   (omnigent-integration--wait
+    (lambda () (and (equal omnigent-conversation--status "idle")
+                    (omnigent-integration--message-position "Build passed"))))
+   (goto-char (point-min))
+   (should (search-forward "▶ Reminder: Build" nil t))
+   (beginning-of-line)
+   (push-button)
+   (goto-char (point-min))
+   (should (search-forward "▼ Reminder: Build" nil t))
+   (should (search-forward "Check build" nil t))
+   (should-not (invisible-p (1- (point))))))
+
 (ert-deftest omnigent-integration-messaging-background-processes ()
   "See the spinner and muted fold marker for background processes.
 Open the block to list the processes, open a process to read its
