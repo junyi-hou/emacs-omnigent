@@ -41,14 +41,18 @@
                session)))))))
 
 (defun omnigent-integration--restore-archive (id query)
-  "Find ID by message QUERY, restore it, and return to the session tree."
+  "Find ID among recent archives, then by message QUERY, and restore it.
+Decline the restoration from the recent list before typing.  Confirm it
+from the search results, and return to the session tree."
   (let ((pattern (regexp-quote (format "[%s]" id))))
-    (omnigent-integration-search
-     #'omnigent-session-search-archived
-     "Archived title or message: "
-     query
-     pattern
-     '(("^Unarchive and open " . nil)))
+    (ert-info
+     ("The archive picker lists the recent archive before any typing")
+     (omnigent-integration-search
+      #'omnigent-session-search-archived
+      "Archived title or message: "
+      ""
+      pattern
+      '(("^Unarchive and open " . nil))))
     (omnigent-integration--session-fields id '((archived . t)))
     (omnigent-integration-search
      #'omnigent-session-search-archived
