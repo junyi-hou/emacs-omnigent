@@ -4180,7 +4180,7 @@ Pass the prefix argument through to choose steering or queueing."
             (should
              (eq
               (get-text-property (1- (point)) 'face)
-              'omnigent-default))
+              'omnigent-status-unread))
             (should-not (overlays-at (line-beginning-position)))))
       (kill-buffer "*omnigent-sessions*"))))
 
