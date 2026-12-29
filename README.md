@@ -47,74 +47,7 @@ agents. This design gives you four benefits.
 
 ## Features
 
-### Remote workspace review
-
-1. Open a session with `RET`. Press `C-c C-g` in the conversation to see
-   the workspace diff.
-2. Select lines on one side of a hunk. Press `C-c C-c` to write a comment.
-3. Press `RET` to add the comment to your draft. In the conversation,
-   press `C-c C-c` to send your feedback.
-
-### Sessions and Projects
-
-- Browse live session status in a project tree. Expand child sessions and see which
-  sessions need attention.
-- Find, create, rename, and delete projects. Move sessions between projects, rename,
-  toggle archive, or delete them. Undo or redo moves and archive changes from the
-  session list.
-- Create a session with your defaults or review its settings in a Transient menu. Start
-  a session from a local or TRAMP file buffer.
-
-### Automations
-
-Run `M-x omnigent-automations` to list scheduled tasks. Press `TAB` to show
-recent runs and `RET` on a run to open its conversation. Press `r` on the
-automation to run it now, `t` to pause or resume it, or `k` to delete it.
-
-Press `c` to create an automation or `e` to edit one. Write instructions
-in Markdown. Use `C-c C-o` for settings, `C-c C-c` to save, and `C-c C-k` to
-cancel. To start each run from a copy of an existing conversation, press `C-c
-C-o` in that conversation or choose **Create automation** from its session row
-menu.
-
-In settings, press `T` to switch between Schedule and Event. Press `t` to
-change the host type. For events, choose event types with `E` and source
-sessions with `s`. Use `S` to select the conversation that receives the
-instructions. The server must enable session triggers. See the
-[automation design](docs/automations.md).
-
-### Conversations
-
-- Follow streamed replies in separate buffers. Read Markdown, follow links, and
-  expand tool output and reasoning. See the session status and context usage in
-  the header.
-- Use slash commands and include workspace file references with `@`.
-  Upload local files and images to a conversation draft.
-- Answer agent questions and approval requests.
-- Open a private side chat with `/btw` or `/side`. Call the Emacs Lisp API
-  `omnigent-side-chat-ask` for a one-shot answer without opening a buffer.
-
-### Workspace diffs and pull requests
-
-- Open a combined workspace diff from the session list or a conversation.
-  Inspect a single commit or browse read-only files in the remote workspace.
-  Syntax highlighting and dimmed inactive hunks help you read the changes.
-- Open a linked pull request (PR) in your browser or review it in Emacs.
-  View individual commits or compare a commit with the PR head.
-- Save comments on selected lines in the full PR diff. Attach selected
-  comments to a chat draft for the agent.
-- Use the PR action menu to change the PR status, merge the PR, or manage
-  its place in the merge queue when the repository permits these actions.
-
-### Server connections
-
-- Start or reuse a local server and execution host, or connect to an existing
-  local or remote server. Agents keep running when Emacs disconnects.
-- Sign in with a username and password or supply a personal access token.
-  Remote password login requires HTTPS. You can connect without credentials
-  if the server permits it. Configure extra request headers when needed.
-- Reconnect streams automatically and recover conversation state after temporary
-  failures. Use the manual reconnect command when needed.
+![Omnigent for Emacs demo](assets/example.gif)
 
 ### Current limitations
 
