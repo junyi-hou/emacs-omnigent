@@ -413,7 +413,10 @@ over busy, busy over unread, and unread over idle. Show `x` for a failed
 session. Archived rows stay muted without an indicator. Mark an idle
 session unread when the server update time is later than the end of
 its last visit. A visit lasts while the conversation is selected in a
-visible window. Clear the dot when a visit starts. The conversation SVG
+visible window. Clear the dot when a visit starts. Highlight the row
+of the visited session with `omnigent-session-current`, which inherits
+`highlight` and extends to the window edge, as `vertico-current` does.
+Update the highlight when the visit changes. The conversation SVG
 header keeps `diff-header` for settings and usage.
 
 Show failed actions with the action, session title, and available status and

@@ -2762,6 +2762,10 @@ Reserve four columns for the longest age and one for the separator."
            (t
             '(omnigent-default))))
          (face (car presentation))
+         (row-face
+          (if (equal id omnigent-session--visiting)
+              (list 'omnigent-session-current face)
+            face))
          (indicator (cdr presentation))
          (title
           (if (and (stringp title) (not (string-empty-p title)))
@@ -2789,7 +2793,7 @@ Reserve four columns for the longest age and one for the separator."
                                            7
                                          0)))
                                nil nil "…"))
-    (omnigent-session--insert-status indicator face age)
+    (omnigent-session--insert-status indicator row-face age)
     (insert "\n")
     (add-text-properties
      start (point)
@@ -2799,7 +2803,7 @@ Reserve four columns for the longest age and one for the separator."
       'omnigent-session-project-id
       project
       'face
-      face))
+      row-face))
     (unless folded
       (dolist (pr (omnigent-session--display-pull-requests session))
         (let* ((state (downcase (or (alist-get 'state pr) "")))
