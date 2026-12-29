@@ -2614,7 +2614,7 @@ Images are lists of the bytes and the maximum width."
              "session" "/child/shot.txt")
             (should (equal requested '("session" "/child/shot.txt")))
             (with-current-buffer opened
-              (should buffer-read-only)
+              (should-not buffer-read-only)
               (should
                (equal
                 omnigent--workspace-file-source
@@ -2625,7 +2625,7 @@ Images are lists of the bytes and the maximum width."
         (when (buffer-live-p opened)
           (kill-buffer opened))))))
 
-(ert-deftest omnigent-workspace-opens-read-only-local-copy ()
+(ert-deftest omnigent-workspace-opens-editable-local-copy ()
   "Open the downloaded bytes at the requested line and clean up the copy."
   (with-temp-buffer
     (let (opened
@@ -2642,7 +2642,7 @@ Images are lists of the bytes and the maximum width."
               (setq
                file buffer-file-name
                directory (file-name-directory file))
-              (should buffer-read-only)
+              (should-not buffer-read-only)
               (should
                (equal (file-name-nondirectory file) "file.txt"))
               (should (equal (buffer-string) "one\n two\n"))
@@ -3161,3 +3161,85 @@ Images are lists of the bytes and the maximum width."
                  (lambda (id title) (setq opened (cons id title)))))
         (button-activate (button-at (point))))
       (should (equal opened '("worker" . "Check tests"))))))
+
+(defmacro omnigent-conversation-test--with-workspace-copy
+    (bytes writes &rest body)
+  "Run BODY in a workspace copy of BYTES and record uploads in WRITES.
+Each upload pushes (ID PATH BYTES ETAG CALLBACK) onto WRITES."
+  (declare (indent 2))
+  `(let (opened
+         ,writes)
+     (unwind-protect
+         (cl-letf (((symbol-function 'omnigent-workspace-read-file)
+                    (lambda (_id _path callback)
+                      (funcall callback 200 ,bytes)))
+                   ((symbol-function 'omnigent-workspace-write-file)
+                    (lambda (&rest args) (push args ,writes)))
+                   ((symbol-function 'pop-to-buffer)
+                    (lambda (buffer &rest _) (setq opened buffer))))
+           (with-temp-buffer
+             (omnigent--workspace-open-file "session" "src/file.txt"))
+           (with-current-buffer opened
+             ,@body))
+       (when (buffer-live-p opened)
+         (with-current-buffer opened
+           (set-buffer-modified-p nil))
+         (kill-buffer opened)))))
+
+(ert-deftest omnigent-workspace-save-uploads-copy ()
+  "Saving a copy uploads the saved bytes against the downloaded ETag."
+  (omnigent-conversation-test--with-workspace-copy "one\n" writes
+    (goto-char (point-max))
+    (insert "two\n")
+    (save-buffer)
+    (should (= (length writes) 1))
+    (pcase-let ((`(,id ,path ,bytes ,etag ,callback) (car writes)))
+      (should
+       (equal
+        (list id path bytes)
+        '("session" "src/file.txt" "one\ntwo\n")))
+      (should (equal etag (omnigent-workspace-etag "one\n")))
+      (funcall callback 200 nil))
+    (should-not (buffer-modified-p))
+    (insert "three\n")
+    (save-buffer)
+    (should
+     (equal
+      (nth 3 (car writes)) (omnigent-workspace-etag "one\ntwo\n")))))
+
+(ert-deftest omnigent-workspace-save-conflict-keeps-edits ()
+  "A server conflict keeps the buffer modified and the ETag unchanged."
+  (omnigent-conversation-test--with-workspace-copy "one\n" writes
+    (insert "zero\n")
+    (save-buffer)
+    (funcall (nth 4 (car writes)) 412 nil)
+    (should (buffer-modified-p))
+    (should (equal (buffer-string) "zero\none\n"))
+    (should
+     (equal
+      omnigent--workspace-file-etag
+      (omnigent-workspace-etag "one\n")))))
+
+(ert-deftest omnigent-workspace-save-during-upload-uploads-again ()
+  "A save during an upload sends the latest bytes after the upload ends."
+  (omnigent-conversation-test--with-workspace-copy "a\n" writes
+    (insert "b\n")
+    (save-buffer)
+    (insert "c\n")
+    (save-buffer)
+    (should (= (length writes) 1))
+    (funcall (nth 4 (car writes)) 200 nil)
+    (should (= (length writes) 2))
+    (pcase-let ((`(_ _ ,bytes ,etag _) (car writes)))
+      (should (equal bytes "b\nc\na\n"))
+      (should (equal etag (omnigent-workspace-etag "b\na\n"))))))
+
+(ert-deftest omnigent-workspace-save-refuses-stale-connection ()
+  "A copy from an earlier server connection is not uploaded."
+  (omnigent-conversation-test--with-workspace-copy "a\n" writes
+    (let ((omnigent-transport--generation
+           (1+ omnigent-transport--generation)))
+      (insert "b\n")
+      (save-buffer)
+      (should-not writes)
+      (should (buffer-modified-p)))))

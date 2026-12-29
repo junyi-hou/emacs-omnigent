@@ -5,8 +5,61 @@
 (require 'omnigent-integration-fixture)
 (require 'omnigent-integration-steps)
 
+(defun omnigent-integration-workspace-search--start (id)
+  "Start the runner of session ID with one mock turn.
+Search and saves need a session runner."
+  (with-current-buffer (omnigent-integration--open-session-row id)
+    (goto-char (point-max))
+    (insert "Start the workspace search fixture")
+    (omnigent-integration-press "C-c C-c")
+    (ert-info
+     ("The workspace session receives its initial reply")
+     (omnigent-integration--wait
+      (lambda ()
+        (omnigent-integration--message-position
+         "OMNIGENT_INTEGRATION_RESPONSE"))))))
+
+(defun omnigent-integration-workspace-search--open (id path query)
+  "Search session ID for QUERY and open its match in PATH.
+Return the buffer of the workspace copy."
+  (with-current-buffer (omnigent-sessions-buffer id)
+    (omnigent-integration-search
+     #'omnigent-workspace-search-content
+     "Workspace text: "
+     query
+     (regexp-quote (concat path ":2: "))))
+  (ert-info
+   ((format "Opening the %S result displays its workspace file"
+            query))
+   (omnigent-integration--wait
+    (lambda ()
+      (seq-find
+       (lambda (buffer)
+         (equal
+          (buffer-local-value 'omnigent--workspace-file-source buffer)
+          (list omnigent-transport--generation id path)))
+       (buffer-list))))))
+
+(defun omnigent-integration-workspace-search--save ()
+  "Save the current workspace copy with \\`C-x C-s' and wait for the upload."
+  (omnigent-integration-press "C-x C-s")
+  (ert-info
+   ("The save upload finishes")
+   (omnigent-integration--wait
+    (lambda () (null omnigent--workspace-file-uploading)))))
+
+(defun omnigent-integration-workspace-search--contents (file)
+  "Return the contents of FILE on the execution host."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (buffer-string)))
+
 (ert-deftest omnigent-integration-workspace-search ()
-  "Find files by fuzzy path, search their contents and open a match without SSH."
+  "Search a workspace, open a match, edit it and save it to its session.
+Journeys: find files by fuzzy path, search contents and open a match at
+its line without SSH, save the edited copy to the session workspace,
+keep edits when the server file changed, and save to the right session
+when two sessions hold the same path."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -15,38 +68,43 @@
           (omnigent-open-session-list-on-connect t)
           (omnigent-host-address-function
            (lambda (_context) (error "No SSH mapping")))
-          (workspace
-           (make-temp-file (expand-file-name
-                            "search-"
-                            (omnigent-integration-run-root run))
-                           t))
+          (workspaces
+           (mapcar
+            (lambda (_)
+              (make-temp-file
+               (expand-file-name "search-"
+                                 (omnigent-integration-run-root run))
+               t))
+            '(1 2)))
           (path "src/search sample.txt")
-          (file (expand-file-name path workspace))
-          preview)
-     (make-directory (file-name-directory file))
-     (with-temp-file file
+          (files
+           (mapcar
+            (lambda (root) (expand-file-name path root)) workspaces))
+          (other-text "Other first\nOther needle text\n")
+          previews)
+     (make-directory (file-name-directory (car files)))
+     (make-directory (file-name-directory (cadr files)))
+     (with-temp-file (car files)
        (insert
         "First line\nA search needle & literal text\nLast line\n"))
+     (with-temp-file (cadr files)
+       (insert other-text))
      (save-window-excursion
        (unwind-protect
            (progn
              (omnigent-connect omnigent-server-url)
              (let* ((id
                      (omnigent-integration--mock-session
-                      run "Workspace search" nil workspace))
-                    result)
-               ;; Search requires a session runner. Start it with a turn.
-               (with-current-buffer
-                   (omnigent-integration--open-session-row id)
-                 (goto-char (point-max))
-                 (insert "Start the workspace search fixture")
-                 (omnigent-integration-press "C-c C-c")
-                 (ert-info
-                  ("The workspace session receives its initial reply")
-                  (omnigent-integration--wait
-                   (lambda ()
-                     (omnigent-integration--message-position
-                      "OMNIGENT_INTEGRATION_RESPONSE")))))
+                      run "Workspace search" nil (car workspaces)))
+                    (other
+                     (omnigent-integration--mock-session
+                      run
+                      "Workspace search twin"
+                      nil
+                      (cadr workspaces)))
+                    result
+                    preview)
+               (omnigent-integration-workspace-search--start id)
                (dolist (query '("" "srchsmp" "src/srchsmp"))
                  (setq result nil)
                  (omnigent--file-search
@@ -62,36 +120,79 @@
                   (should
                    (omnigent-transport-success-p (car result)))
                   (should (member path (cdr result)))))
-               (with-current-buffer (omnigent-sessions-buffer id)
-                 (omnigent-integration-search
-                  #'omnigent-workspace-search-content
-                  "Workspace text: "
-                  "needle & literal"
-                  (regexp-quote
-                   (concat
-                    path ":2: A search needle & literal text"))))
-               (setq
-                preview
-                (ert-info
-                 ("Opening the result displays its workspace file")
-                 (omnigent-integration--wait
-                  (lambda ()
-                    (seq-find
-                     (lambda (buffer)
-                       (equal
-                        (buffer-local-value
-                         'omnigent--workspace-file-source buffer)
-                        (list
-                         omnigent-transport--generation id path)))
-                     (buffer-list))))))
+               (setq preview
+                     (omnigent-integration-workspace-search--open
+                      id path "needle & literal"))
+               (push preview previews)
                (with-current-buffer preview
                  (ert-info
-                  ("The local read-only preview opens at the matching line")
-                  (should buffer-read-only)
+                  ("The local editable copy opens at the matching line")
+                  (should-not buffer-read-only)
                   (should-not (file-remote-p buffer-file-name))
-                  (should (= (line-number-at-pos) 2))))))
-         (when (buffer-live-p preview)
-           (kill-buffer preview))
+                  (should (= (line-number-at-pos) 2)))
+                 (goto-char (point-max))
+                 (insert "Saved from Emacs\n")
+                 (omnigent-integration-workspace-search--save)
+                 (ert-info
+                  ("C-x C-s writes the edit to the session workspace")
+                  (should-not (buffer-modified-p))
+                  (should
+                   (equal
+                    (omnigent-integration-workspace-search--contents
+                     (car files))
+                    (buffer-string))))
+                 (ert-info
+                  ("The other session's file at the same path is unchanged")
+                  (should
+                   (equal
+                    (omnigent-integration-workspace-search--contents
+                     (cadr files))
+                    other-text)))
+                 (with-temp-file (car files)
+                   (insert "Changed by the agent\n"))
+                 (insert "Conflicting edit\n")
+                 (omnigent-integration-workspace-search--save)
+                 (ert-info
+                  ("A save after a server change keeps the local edits")
+                  (should (buffer-modified-p))
+                  (should
+                   (string-suffix-p
+                    "Conflicting edit\n" (buffer-string)))
+                  (should
+                   (equal
+                    (omnigent-integration-workspace-search--contents
+                     (car files))
+                    "Changed by the agent\n"))))
+               (omnigent-integration-workspace-search--start other)
+               (setq preview
+                     (omnigent-integration-workspace-search--open
+                      other path "other needle"))
+               (push preview previews)
+               (with-current-buffer preview
+                 (ert-info
+                  ("The second session opens its own bytes at the path")
+                  (should (equal (buffer-string) other-text)))
+                 (goto-char (point-max))
+                 (insert "Twin edit\n")
+                 (omnigent-integration-workspace-search--save)
+                 (ert-info
+                  ("The save lands only in the second session's workspace")
+                  (should-not (buffer-modified-p))
+                  (should
+                   (equal
+                    (omnigent-integration-workspace-search--contents
+                     (cadr files))
+                    (concat other-text "Twin edit\n")))
+                  (should
+                   (equal
+                    (omnigent-integration-workspace-search--contents
+                     (car files))
+                    "Changed by the agent\n"))))))
+         (dolist (preview previews)
+           (when (buffer-live-p preview)
+             (with-current-buffer preview
+               (set-buffer-modified-p nil))
+             (kill-buffer preview)))
          (omnigent-disconnect))))))
 
 ;;; omnigent-integration-workspace-search-test.el ends here

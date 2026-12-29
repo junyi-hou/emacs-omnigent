@@ -15,9 +15,10 @@ Omnigent server, not through the local filesystem or TRAMP.
   or the session REST endpoints. Routine buffer updates, such as rendering a
   transcript, refreshing the session list, or showing a patch, make no TRAMP
   calls.
-- Open a workspace file as a read-only local copy. The copy keeps the session
-  and the original server path, so the user can attach the file or selected
-  lines to a session.
+- Open a workspace file as a local copy. The copy keeps the session and the
+  original server path, so the user can attach the file or selected lines to
+  a session. Saving the copy uploads it to that session and path. See
+  [Saving files](#saving-files).
 - Use the local home directory for the session list, conversations, and diff
   buffers. Skip directory-local settings. Workspace links still use the
   runner's filesystem mapping.
@@ -28,7 +29,7 @@ Omnigent server, not through the local filesystem or TRAMP.
 
 ## Workspace paths
 
-Transcript links and attachment buttons open local read-only copies of
+Transcript links and attachment buttons open local copies of
 workspace files. The client uses the session's authenticated Workspace API
 relay and falls back to the session filesystem REST endpoint. It needs a
 workspace-relative path. For an absolute transcript link inside the
@@ -69,9 +70,32 @@ it checks whether the file path starts with a session's mapped workspace
 directory, including its TRAMP prefix. It compares the path text without
 resolving remote symlinks.
 
+## Saving files
+
+A workspace copy is an ordinary file buffer. After `save-buffer` writes the
+local file, the client uploads the saved bytes with `PUT` to the session
+filesystem endpoint for the copy's original session and path. An absolute
+path adds `base=host`. The upload makes no TRAMP calls.
+
+The request sends the bytes as UTF-8 text. It carries an `If-Match` header
+with the SHA-256 ETag of the server bytes that the copy last matched: the
+downloaded bytes, then the bytes of the last successful upload. When the
+server file has changed since then, the server answers 412 and does not
+write.
+
+When an upload fails, the buffer stays modified, so the edits stay in the
+buffer and the next save tries again. A 412 answer reports that the file
+changed in the workspace. Reopen the file to see the change. The client
+refuses bytes that are not valid UTF-8 and copies from an earlier server
+connection. A save during an upload starts another upload after the
+current one succeeds.
+
+The copy names its session, so two sessions with the same relative path
+save to their own workspaces.
+
 ## Finding files
 
-`omnigent-workspace-find-file` opens a read-only copy of a workspace file.
+`omnigent-workspace-find-file` opens a local copy of a workspace file.
 Run it from a conversation, a session row, or a workspace preview; a preview
 uses its own session. A preview from an earlier server connection is
 rejected.
@@ -101,7 +125,7 @@ Send the input as a literal, case-insensitive query to the session's
 `content-search` environment endpoint, 0.25 seconds after the last change.
 Skip blank input and reject input over 4,096 characters. Discard responses for
 earlier input. Show each match as `PATH:LINE: TEXT`; select one to open a
-read-only copy at that line. Report a server warning, a truncated result as
+local copy at that line. Report a server warning, a truncated result as
 partial, or the absence of matches in the echo area.
 
 Both commands abort when the server connection changes while the minibuffer is

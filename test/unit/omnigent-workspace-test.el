@@ -770,3 +770,56 @@ Call LOG, when non-nil, with each request's method name and body."
           message result))))
     (should-not status)
     (should (string-match-p "not ready" message))))
+
+(ert-deftest omnigent-workspace-write-file-sends-conditional-put ()
+  "Send UTF-8 text with If-Match to the session filesystem route."
+  (let (requests)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (id method url callback data headers)
+                 (push (list id method url data headers) requests)
+                 (funcall callback 200 nil))))
+      (omnigent-workspace-write-file
+       "session"
+       "src/a b.txt"
+       (encode-coding-string "é\n" 'utf-8)
+       "\"tag\""
+       #'ignore)
+      (omnigent-workspace-write-file
+       "session" "/host/x.txt" "x" "\"tag\"" #'ignore))
+    (pcase-let ((`(,id ,method ,url ,data ,headers) (cadr requests)))
+      (should (equal id "session"))
+      (should (equal method "PUT"))
+      (should
+       (equal
+        url
+        (omnigent-workspace--filesystem-path
+         "session" "src/a b.txt")))
+      (should
+       (equal
+        (json-parse-string (decode-coding-string data 'utf-8)
+                           :object-type 'alist)
+        '((content . "é\n") (encoding . "utf-8"))))
+      (should
+       (equal
+        (alist-get "If-Match" headers nil nil #'equal) "\"tag\"")))
+    (should
+     (equal
+      (nth 2 (car requests))
+      (concat
+       (omnigent-workspace--filesystem-path
+        "session" "host/x.txt")
+       "?base=host")))))
+
+(ert-deftest omnigent-workspace-write-file-rejects-binary ()
+  "Refuse bytes that are not UTF-8 without sending a request."
+  (let (result)
+    (cl-letf (((symbol-function 'omnigent-transport--request)
+               (lambda (&rest _) (error "Unexpected request"))))
+      (omnigent-workspace-write-file
+       "session"
+       "a.bin"
+       (unibyte-string 255 0)
+       "\"tag\""
+       (lambda (status body) (setq result (list status body)))))
+    (should-not (car result))
+    (should (string-match-p "UTF-8" (cadr result)))))

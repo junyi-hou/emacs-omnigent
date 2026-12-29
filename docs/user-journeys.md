@@ -38,7 +38,7 @@ and how to update this list.
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link and unlink pull requests, distinguish draft state from check results, and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
 | Select a nested worktree, review changes and choose a comparison base | `omnigent-integration-workspace-review-test.el` |
-| Search workspace contents and open a result at its matching line | `omnigent-integration-workspace-search-test.el` |
+| Search workspace contents, open a result at its matching line, edit it and save it to its session, keeping edits when the file changed in the workspace | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
 | Reconnect on send, see the reconnection status block, and recover a streaming reply | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-hidden-and-streaming`) |

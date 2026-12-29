@@ -462,8 +462,18 @@ from a child session's workspace."
 (defvar-local omnigent--workspace-file-source nil
   "Connection generation, session ID, and server path of this preview.")
 
+(defvar-local omnigent--workspace-file-etag nil
+  "ETag of the server file that this copy last matched.")
+
+(defvar-local omnigent--workspace-file-uploading nil
+  "Connection generation of this copy's upload in progress, or nil.")
+
+(defvar-local omnigent--workspace-file-upload-again nil
+  "Non-nil when the copy was saved again during an upload.")
+
 (defun omnigent--workspace-open-file (session-id path &optional line)
-  "Download PATH from SESSION-ID and open a read-only copy at LINE."
+  "Download PATH from SESSION-ID and open an editable copy at LINE.
+Saving the copy uploads it to PATH."
   (unless (stringp session-id)
     (user-error "No session at point"))
   (let ((generation omnigent-transport--generation)
@@ -504,7 +514,10 @@ from a child session's workspace."
           (with-current-buffer buffer
             (setq
              omnigent--workspace-file-source (list omnigent-transport--generation session-id path)
-             buffer-read-only t)
+             omnigent--workspace-file-etag (omnigent-workspace-etag bytes))
+            (add-hook 'after-save-hook #'omnigent--workspace-upload
+                      nil
+                      t)
             (add-hook 'kill-buffer-hook
                       (lambda ()
                         (omnigent--workspace-delete-copy
@@ -516,6 +529,58 @@ from a child session's workspace."
           (pop-to-buffer buffer))
       (unless buffer
         (omnigent--workspace-delete-copy file directory)))))
+
+(defun omnigent--workspace-upload ()
+  "Upload the saved workspace copy to its session and server path.
+Keep the buffer modified when the upload fails, so the edits stay
+unsaved.  Refuse the upload when the server file changed after the
+copy last matched it."
+  (pcase-let ((`(,generation ,session-id ,path)
+               omnigent--workspace-file-source)
+              (buffer (current-buffer)))
+    (cond
+     ((eql
+       omnigent--workspace-file-uploading
+       omnigent-transport--generation)
+      (setq omnigent--workspace-file-upload-again t))
+     ((not (eql generation omnigent-transport--generation))
+      (set-buffer-modified-p t)
+      (message
+       "Save workspace file: the server connection changed; reopen %s"
+       path))
+     (t
+      (let ((bytes
+             (with-temp-buffer
+               (set-buffer-multibyte nil)
+               (insert-file-contents-literally buffer-file-name)
+               (buffer-string))))
+        (setq
+         omnigent--workspace-file-uploading generation
+         omnigent--workspace-file-upload-again nil)
+        (omnigent-workspace-write-file
+         session-id path bytes omnigent--workspace-file-etag
+         (lambda (status body)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (setq omnigent--workspace-file-uploading nil)
+               (cond
+                ((omnigent-transport-success-p status)
+                 (setq omnigent--workspace-file-etag
+                       (omnigent-workspace-etag bytes))
+                 (if omnigent--workspace-file-upload-again
+                     (omnigent--workspace-upload)
+                   (message "Saved %s to the session workspace"
+                            path)))
+                (t
+                 (set-buffer-modified-p t)
+                 (message
+                  "%s"
+                  (if (eql status 412)
+                      (format
+                       "%s changed in the session workspace; edits kept, reopen to compare"
+                       path)
+                    (omnigent-transport-error-message
+                     "Save workspace file" status body))))))))))))))
 
 (defun omnigent--workspace-delete-copy (file directory)
   "Remove preview FILE and its private DIRECTORY if empty."
@@ -7423,7 +7488,7 @@ Append workspace comments directly to the session chat draft."
 
 ;;;###autoload
 (defun omnigent-workspace-search-content (&optional session-id)
-  "Search file contents in SESSION-ID and open a match in a read-only preview.
+  "Search file contents in SESSION-ID and open a match in an editable copy.
 Use the current conversation or session row when SESSION-ID is nil.
 Consult updates the candidates as the server returns matches for the input."
   (interactive)
@@ -7495,7 +7560,7 @@ Consult updates the candidates as the server returns matches for the input."
 
 ;;;###autoload
 (defun omnigent-workspace-find-file (&optional session-id)
-  "Browse and open a read-only file from SESSION-ID through its workspace API.
+  "Browse SESSION-ID's workspace and open an editable copy of a file.
 With no SESSION-ID, use the conversation, session row, or preview at point.
 Type a fuzzy query or a directory prefix and query.
 Browse one directory at a time on older hosts."
