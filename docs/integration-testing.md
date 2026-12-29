@@ -123,8 +123,8 @@ make integration-deps
 make integration-test
 ```
 
-`make integration-deps` clones the official Omnigent `v0.26.0` tag into
-`.tools/omnigent-upstream-v0.26.0` if that checkout is missing. Set
+`make integration-deps` clones the official Omnigent `v0.27.0` tag into
+`.tools/omnigent-upstream-v0.27.0` if that checkout is missing. Set
 `OMNIGENT_REPO` for both commands to use an existing checkout at a different
 path.
 
