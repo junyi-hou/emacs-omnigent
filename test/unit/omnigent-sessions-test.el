@@ -1069,6 +1069,40 @@
         (setq root nil)
         (omnigent-sessions-create-from-file)))))
 
+(ert-deftest omnigent-sessions-create-from-file-prefix-opens-menu ()
+  "Open the creation menu with the file workspace when given a prefix."
+  (let ((omnigent-session-default-host nil)
+        (omnigent-session-default-workspace "/configured")
+        omnigent--create-draft
+        menu)
+    (cl-letf (((symbol-function 'project-current)
+               (lambda (&rest _) (cons 'transient "/repo/")))
+              ((symbol-function 'omnigent-sessions--read-workspace)
+               (lambda (callback _session _host workspace)
+                 (funcall callback (cons "host" workspace))))
+              ((symbol-function 'omnigent-workspace-host-mapping)
+               (lambda (_host) 'local))
+              ((symbol-function 'omnigent--create-check-routing)
+               (lambda (callback)
+                 (setf (alist-get
+                        'routing (cdr omnigent--create-draft))
+                       nil)
+                 (funcall callback)))
+              ((symbol-function 'omnigent--create-resolve)
+               (lambda (&rest _)
+                 (ert-fail "Submitted without the menu")))
+              ((symbol-function 'omnigent--create-menu)
+               (lambda () (setq menu omnigent--create-draft))))
+      (with-temp-buffer
+        (setq buffer-file-name "/repo/subdir/file")
+        (omnigent-sessions-create-from-file '(4))
+        (should menu)
+        (should (equal (alist-get 'host_id (cdr menu)) "host"))
+        (should (equal (alist-get 'workspace (cdr menu)) "/repo/"))
+        (should
+         (equal
+          (alist-get 'worktree_selection (cdr menu)) '("/repo/")))))))
+
 (ert-deftest omnigent-sessions-create-from-remote-file-reuses-prefix
     ()
   "Find the project under the file's TRAMP prefix and submit its native path."
