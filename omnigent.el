@@ -549,11 +549,12 @@ copy last matched it."
        "Save workspace file: the server connection changed; reopen %s"
        path))
      (t
-      (let ((bytes
-             (with-temp-buffer
-               (set-buffer-multibyte nil)
-               (insert-file-contents-literally buffer-file-name)
-               (buffer-string))))
+      (let* ((file buffer-file-name)
+             (bytes
+              (with-temp-buffer
+                (set-buffer-multibyte nil)
+                (insert-file-contents-literally file)
+                (buffer-string))))
         (setq
          omnigent--workspace-file-uploading generation
          omnigent--workspace-file-upload-again nil)

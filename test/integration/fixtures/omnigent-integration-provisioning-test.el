@@ -318,8 +318,8 @@ Compare block IDs with `equal', since each render makes a new ID string."
                                (buffer-list))))))
                          (with-current-buffer preview
                            (ert-info
-                            ("The read-only local preview shows the remote file contents")
-                            (should buffer-read-only)
+                            ("The editable local copy shows the remote file contents")
+                            (should-not buffer-read-only)
                             (should-not
                              (file-remote-p buffer-file-name))
                             (should
