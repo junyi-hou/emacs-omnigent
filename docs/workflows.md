@@ -1,7 +1,7 @@
 # Saved workflows
 
-**Status:** Proposed. This design covers personal workflows and on-demand
-runs for [#128](https://github.com/junyi-hou/emacs-omnigent/issues/128).
+This design covers [on-demand runs](https://github.com/junyi-hou/emacs-omnigent/issues/128)
+and [workflow sharing](https://github.com/junyi-hou/emacs-omnigent/issues/169).
 
 Choose where to start a run based on the user's entry point.
 
@@ -40,8 +40,9 @@ does not prevent use of an available skill.
 ## Workflow manager
 
 Open `M-x omnigent-workflows` without an active session. Show a read-only
-list with columns for name, step count, and last update. Keep the selected
-workflow by server ID across refreshes. Press `?` for the action menu.
+list with columns for name, step count, role, owner, and last update.
+Keep the selected workflow by server ID across refreshes. Press `?` for
+the action menu.
 
 | Key | Action |
 |---|---|
@@ -51,12 +52,34 @@ workflow by server ID across refreshes. Press `?` for the action menu.
 | `r` | Run in a new session. |
 | `C` | Clone the selected workflow. |
 | `d` | Confirm deletion by name, then delete the selected workflow. |
+| `s` | Share an owned workflow with a user or group. |
+| `p` | View current grants. |
+| `u` | Revoke a grant. |
 | `g` | Refresh from the server. |
 
 Show the name and description in the detail buffer. Use the conversation
 plan's folding conventions for steps. Show each step's instructions and
 dependencies. Keep previous runs separate from the saved definition.
 Show run status when available and let the user visit the linked session.
+
+### Shared workflows
+
+When `GET /v1/info` reports `workflow_sharing`, append the shared list
+to the owned list. Follow each cursor, even on empty pages. Keep owned
+workflows available if discovery or the shared request fails.
+
+Show the server's viewer role and owner name. Viewers can inspect, run
+and clone a workflow. A clone belongs to the viewer. Show only the run
+sessions that the server returns. In composer completion, include the
+owner and ID for shared choices. Insert the ID after the quoted name
+so identical names resolve to the selected definition.
+
+Offer grant actions to the owner when the server marks the workflow
+`shareable`. Prompt for a user or group ID without directory lookup.
+Confirm the recipient and workflow because a grant can create a user.
+The only grant level is read (1). Use the permissions endpoint to list
+current grants and complete recipient IDs for revocation. Confirm before
+revoking a grant. Revocation leaves existing run sessions intact.
 
 ### Create and edit
 
@@ -88,11 +111,6 @@ required. Share one list cache between the manager and composer for the
 same server and account. Refresh asynchronously. Do not fetch on each
 keystroke or let a late response change the draft.
 
-Before implementation, verify the server's workflow capabilities, editable
-step fields, conflict checks, and how to start a linked run in a new session.
-Check how the skill resolves duplicate names before relying on names alone.
-
-Track [shared workflows](https://github.com/junyi-hou/emacs-omnigent/issues/169)
-and [scheduling](https://github.com/junyi-hou/emacs-omnigent/issues/170)
-separately. Keep the [automation editor](automations.md#scope-boundaries)
+[Scheduling](https://github.com/junyi-hou/emacs-omnigent/issues/170) remains
+separate. Keep the [automation editor](automations.md#scope-boundaries)
 restrictions on generated workflow instructions.
