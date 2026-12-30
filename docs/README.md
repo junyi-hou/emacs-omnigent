@@ -22,6 +22,7 @@ Follow Emacs key binding conventions across all views.
 | [session-tree.md](session-tree.md) | Session management, the session list, session creation, and forks |
 | [automations.md](automations.md) | Schedules, event triggers, automation drafts, session copies, and run history |
 | [memory.md](memory.md) | Personal memory, Markdown drafts and agent access |
+| [workflows.md](workflows.md) | Saved workflows, composer completion, and on-demand runs |
 | [conversation-buffer.md](conversation-buffer.md) | One conversation buffer: lifecycle, transcript state, side chats, errors, and elicitations |
 | [composer.md](composer.md) | Sending, steering and queuing, mentions, quotes, attachments, and slash commands |
 | [transcript-rendering.md](transcript-rendering.md) | Transcript blocks, folds, incremental updates, and Markdown |
