@@ -15,6 +15,8 @@
 (defvar-local omnigent-memory--original nil)
 (defvar-local omnigent-memory--description nil)
 (defvar-local omnigent-memory--list nil)
+(defvar-local omnigent-memory--path nil)
+(defvar-local omnigent-memory--summary nil)
 
 (defun omnigent-memory--request
     (method path callback &optional data missing)
@@ -27,7 +29,7 @@ When MISSING is non-nil, deliver nil for a missing entry."
     (user-error "Memory request in progress"))
   (let ((buffer (current-buffer)))
     (setq omnigent-memory--busy t)
-    (when omnigent-memory--original
+    (when (derived-mode-p 'omnigent-memory-detail-mode)
       (setq buffer-read-only t))
     (omnigent-transport-request
      method path
@@ -35,7 +37,7 @@ When MISSING is non-nil, deliver nil for a missing entry."
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
            (setq omnigent-memory--busy nil)
-           (when omnigent-memory--original
+           (when (derived-mode-p 'omnigent-memory-detail-mode)
              (setq buffer-read-only nil))
            (cond
             ((not (equal omnigent-memory--server omnigent-server-url))
@@ -116,41 +118,65 @@ When MISSING is non-nil, deliver nil for a missing entry."
   "Return the selected entry path."
   (or (tabulated-list-get-id) (user-error "Select a memory")))
 
-(declare-function omnigent-memory-edit-mode "omnigent")
+(declare-function omnigent-memory-detail-mode "omnigent")
 (declare-function omnigent-memory-refresh "omnigent")
 
-(defun omnigent-memory--open (entry edit &optional description)
-  "Open ENTRY for reading or EDIT with DESCRIPTION."
+(defun omnigent-memory--check-path (path)
+  "Signal a user error unless PATH names a memory topic."
+  (when (or (not (string-prefix-p "/" path))
+            (string-suffix-p "/" path))
+    (user-error "Enter an absolute path ending in a topic"))
+  path)
+
+(defun omnigent-memory--describe ()
+  "Show the path and description above the editable Markdown."
+  (overlay-put
+   omnigent-memory--summary 'before-string
+   (propertize (concat
+                (format "Path         %s\n"
+                        (or omnigent-memory--path "Choose a path"))
+                (format "Description  %s\n"
+                        (or omnigent-memory--description ""))
+                (let ((old
+                       (alist-get 'path omnigent-memory--original)))
+                  (when (and old
+                             (not (equal old omnigent-memory--path)))
+                    (format "Saving moves the note from %s\n" old)))
+                "\n")
+               'face 'shadow)))
+
+(defun omnigent-memory--open (entry)
+  "Open ENTRY in a memory details buffer.
+ENTRY is the server copy, or nil for a new note."
   (let ((source (current-buffer))
+        (repository omnigent-memory--repository)
+        (entries omnigent-memory--entries)
         (path (alist-get 'path entry)))
-    (pop-to-buffer (generate-new-buffer (format "*Memory %s*" path)))
-    (if edit
-        (omnigent-memory-edit-mode)
-      (markdown-mode))
-    (setq-local header-line-format
-                (list
-                 (if edit
-                     '(:eval
-                       (substitute-command-keys
-                        (concat
-                         "  \\[omnigent-memory-save] Save"
-                         "  \\[omnigent-memory-cancel] Cancel")))
-                   "")
-                 (format "  %s  %s"
-                         path
-                         (or description
-                             (alist-get 'description entry)
-                             ""))))
+    (pop-to-buffer
+     (generate-new-buffer
+      (if path
+          (format "*Memory %s*" path)
+        "*New memory*")))
+    (omnigent-memory-detail-mode)
     (insert (or (alist-get 'content entry) ""))
     (goto-char (point-min))
+    (setq
+     omnigent-memory--original entry
+     omnigent-memory--path path
+     omnigent-memory--description (alist-get 'description entry)
+     omnigent-memory--list source
+     omnigent-memory--repository repository
+     omnigent-memory--entries entries
+     omnigent-memory--server omnigent-server-url
+     omnigent-memory--summary (make-overlay (point-min) (point-max) nil nil t))
     (set-buffer-modified-p nil)
-    (if edit
-        (setq
-         omnigent-memory--original entry
-         omnigent-memory--description description
-         omnigent-memory--list source
-         omnigent-memory--server omnigent-server-url)
-      (view-mode 1))))
+    (omnigent-memory--describe)))
+
+(defun omnigent-memory--discard-p ()
+  "Confirm before discarding local memory changes."
+  (and (not omnigent-memory--busy)
+       (or (not (buffer-modified-p))
+           (yes-or-no-p "Discard memory changes? "))))
 
 (defun omnigent-memory--finish ()
   "Close the saved draft and reload its list."

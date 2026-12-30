@@ -8369,9 +8369,19 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
         [("Path" 35 t) ("Description" 48 t) ("Updated" 17 t)])
   (tabulated-list-init-header))
 
-(define-derived-mode omnigent-memory-edit-mode markdown-mode
-  "Omnigent Memory Draft"
-  "Edit a personal memory in Markdown.")
+(define-derived-mode omnigent-memory-detail-mode markdown-mode
+  "Omnigent Memory"
+  "Edit a personal memory: settings above, Markdown content below."
+  (setq-local header-line-format
+              '(:eval
+                (substitute-command-keys
+                 (concat
+                  "  \\[omnigent-memory-save] Save"
+                  "  \\[omnigent-memory-cancel] Cancel"
+                  "  \\[omnigent-memory-settings] Settings"))))
+  (add-hook 'kill-buffer-query-functions #'omnigent-memory--discard-p
+            nil
+            t))
 
 ;;;###autoload
 (defun omnigent-memory ()
@@ -8448,20 +8458,13 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    `((query . ,query))))
 
 (defun omnigent-memory-view ()
-  "Read the selected note."
+  "Open the selected note in a memory details buffer."
   (interactive)
   (omnigent-memory--request
    "GET"
-   (omnigent-memory--entry-url (omnigent-memory--at-point))
-   (lambda (entry) (omnigent-memory--open entry nil))))
-
-(defun omnigent-memory-edit ()
-  "Edit only the body of the selected note."
-  (interactive)
-  (omnigent-memory--request
-   "GET" (omnigent-memory--entry-url (omnigent-memory--at-point))
-   (lambda (entry)
-     (omnigent-memory--open entry t (alist-get 'description entry)))))
+   (omnigent-memory--entry-url
+    (omnigent-memory--at-point))
+   #'omnigent-memory--open))
 
 (defun omnigent-memory-edit-description ()
   "Change the selected description without editing its Markdown body."
@@ -8484,24 +8487,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
               (description . ,description)))))))))
 
 (defun omnigent-memory-create ()
-  "Start a new note at a freely chosen path."
+  "Open an empty memory details buffer."
   (interactive)
   (unless (and omnigent-memory--enabled
                (equal omnigent-memory--server omnigent-server-url))
     (user-error "Open memory on the current server"))
-  (let ((path
-         (completing-read
-          "Memory path: " (omnigent-memory--prefixes))))
-    (when (or (not (string-prefix-p "/" path))
-              (string-suffix-p "/" path))
-      (user-error "Enter an absolute path ending in a topic"))
-    (when (seq-find
-           (lambda (entry)
-             (equal path (alist-get 'path entry)))
-           omnigent-memory--entries)
-      (user-error "Memory already exists"))
-    (omnigent-memory--open
-     `((path . ,path)) t (read-string "Description: "))))
+  (omnigent-memory--open nil))
 
 (defun omnigent-memory-delete ()
   "Confirm and delete the selected note."
@@ -8513,15 +8504,76 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (omnigent-memory--entry-url path)
        (lambda (_) (omnigent-memory-refresh))))))
 
-(defun omnigent-memory-save ()
-  "Save this draft if the server copy has not changed."
-  (interactive)
-  (unless omnigent-memory--original
+(defun omnigent-memory--check-detail ()
+  "Require a writable memory details buffer."
+  (unless (derived-mode-p 'omnigent-memory-detail-mode)
     (user-error "No memory draft"))
-  (let* ((path (alist-get 'path omnigent-memory--original))
-         (original
-          (and (assq 'content omnigent-memory--original)
-               omnigent-memory--original))
+  (barf-if-buffer-read-only))
+
+(defun omnigent-memory--read-path ()
+  "Read a memory path, offering known prefixes."
+  (omnigent-memory--check-path
+   (completing-read "Memory path: " (omnigent-memory--prefixes)
+                    nil nil omnigent-memory--path)))
+
+(defun omnigent-memory-path ()
+  "Change the path of the current memory draft."
+  (interactive)
+  (omnigent-memory--check-detail)
+  (setq omnigent-memory--path (omnigent-memory--read-path))
+  (set-buffer-modified-p t)
+  (omnigent-memory--describe)
+  (omnigent-memory-settings))
+
+(defun omnigent-memory-description ()
+  "Change the description of the current memory draft."
+  (interactive)
+  (omnigent-memory--check-detail)
+  (setq omnigent-memory--description
+        (read-string "Description: " omnigent-memory--description))
+  (set-buffer-modified-p t)
+  (omnigent-memory--describe)
+  (omnigent-memory-settings))
+
+(defun omnigent-memory--write (data old)
+  "Write DATA, then delete OLD when it names another path."
+  (omnigent-memory--request
+   "PUT" "/v1/memory/entry"
+   (lambda (_)
+     (if (and old (not (equal old (alist-get 'path data))))
+         (omnigent-memory--request
+          "DELETE"
+          (omnigent-memory--entry-url old)
+          (lambda (_) (omnigent-memory--finish)))
+       (omnigent-memory--finish)))
+   data))
+
+(defun omnigent-memory--claim (data old)
+  "Write DATA after checking that its new path is free; OLD is moved."
+  (let ((path (alist-get 'path data)))
+    (if (equal path old)
+        (omnigent-memory--write data old)
+      (omnigent-memory--request
+       "GET" (omnigent-memory--entry-url path)
+       (lambda (current)
+         (if current
+             (message "Memory %s already exists. Draft kept" path)
+           (omnigent-memory--write data old)))
+       nil t))))
+
+(defun omnigent-memory-save ()
+  "Save this draft if the server copy has not changed.
+Saving a note under a new path moves it after confirmation."
+  (interactive)
+  (omnigent-memory--check-detail)
+  (when omnigent-memory--busy
+    (user-error "Save in progress"))
+  (unless omnigent-memory--path
+    (setq omnigent-memory--path (omnigent-memory--read-path))
+    (omnigent-memory--describe))
+  (let* ((original omnigent-memory--original)
+         (old (alist-get 'path original))
+         (path omnigent-memory--path)
          (data
           `((path . ,path)
             (description . ,omnigent-memory--description)
@@ -8529,33 +8581,53 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
              .
              ,(buffer-substring-no-properties
                (point-min) (point-max))))))
-    (omnigent-memory--request
-     "GET" (omnigent-memory--entry-url path)
-     (lambda (current)
-       (if (not (equal current original))
-           (message "Memory changed on server. Draft kept")
-         (omnigent-memory--request
-          "PUT"
-          "/v1/memory/entry"
-          (lambda (_) (omnigent-memory--finish))
-          data)))
-     nil (not original))))
+    (when (or (not old)
+              (equal old path)
+              (yes-or-no-p
+               (format "Move memory %s to %s? " old path)))
+      (if original
+          (omnigent-memory--request
+           "GET" (omnigent-memory--entry-url old)
+           (lambda (current)
+             (if (not (equal current original))
+                 (message "Memory changed on server. Draft kept")
+               (omnigent-memory--claim data old)))
+           nil t)
+        (omnigent-memory--claim data nil)))))
 
 (defun omnigent-memory-cancel ()
-  "Discard this memory draft after confirmation."
+  "Close this memory draft, confirming before discarding changes."
   (interactive)
-  (unless omnigent-memory--original
+  (unless (derived-mode-p 'omnigent-memory-detail-mode)
     (user-error "No memory draft"))
   (when omnigent-memory--busy
     (user-error "Save in progress"))
-  (when (yes-or-no-p "Discard memory draft? ")
-    (kill-buffer)))
+  (kill-buffer))
+
+(transient-define-prefix
+ omnigent-memory-settings
+ ()
+ "Edit the current memory draft."
+ ["Settings"
+  ("p" omnigent-memory-path
+   :description
+   (lambda ()
+     (format "Path (%s)" (or omnigent-memory--path "unset"))))
+  ("d" omnigent-memory-description
+   :description
+   (lambda ()
+     (format "Description (%s)"
+             (or omnigent-memory--description ""))))
+  ("C-c C-c" "Save" omnigent-memory-save)
+  ("C-c C-k" "Cancel" omnigent-memory-cancel)]
+ (interactive)
+ (omnigent-memory--check-detail)
+ (transient-setup 'omnigent-memory-settings))
 
 (transient-define-prefix
  omnigent-memory-menu () "Manage personal memories."
  [["Entry"
-   ("RET" "View" omnigent-memory-view)
-   ("e" "Edit body" omnigent-memory-edit)
+   ("RET" "Open" omnigent-memory-view)
    ("d" "Edit description" omnigent-memory-edit-description)
    ("c" "Create" omnigent-memory-create)
    ("k" "Delete" omnigent-memory-delete)]
@@ -8573,10 +8645,13 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
         "Agent memory (off)")))]])
 
 (keymap-set omnigent-memory-mode-map "?" #'omnigent-memory-menu)
+(keymap-set omnigent-memory-mode-map "RET" #'omnigent-memory-view)
 (keymap-set
- omnigent-memory-edit-mode-map "C-c C-c" #'omnigent-memory-save)
+ omnigent-memory-detail-mode-map "C-c C-c" #'omnigent-memory-save)
 (keymap-set
- omnigent-memory-edit-mode-map "C-c C-k" #'omnigent-memory-cancel)
+ omnigent-memory-detail-mode-map "C-c C-k" #'omnigent-memory-cancel)
+(keymap-set
+ omnigent-memory-detail-mode-map "C-c C-o" #'omnigent-memory-settings)
 
 (define-derived-mode omnigent-automations-mode tabulated-list-mode
   "Automations"

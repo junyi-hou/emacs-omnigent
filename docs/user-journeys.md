@@ -24,7 +24,7 @@ and how to update this list.
 | Open Automations and Memory from the links in the session list | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-navigation`) |
 | Complete a workflow in chat, create with `?`, read hints, check a custom binding, cancel edits, correct a blank introduction, save a step, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |
 | Share a workflow, inspect grants, read and clone as a viewer and revoke access | `omnigent-integration-workflows-test.el` |
-| Check the draft shortcuts, create, inspect, edit and delete a personal memory, and change agent access | `omnigent-integration-memory-test.el` |
+| Create a personal memory in memory details mode, set its path and description from the settings menu, open it with `RET`, edit it in place, move it to a new path, discard changes, change a description from the list, delete it and change agent access | `omnigent-integration-memory-test.el` |
 | Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
 | Open the watcher list, decline cancellation, then ask the agent to cancel one watcher | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-watchers`) |
