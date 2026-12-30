@@ -8094,11 +8094,14 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                       (yes-or-no-p
                        (format "Revoke access to %s for %s? "
                                name id)))
-             (omnigent-workflow--request
-              "DELETE" (concat path "/" (url-hexify-string id))
-              (lambda (_)
-                (message "Revoked access to %s for %s"
-                         name id))))))))))
+             ;; The permissions endpoint returns 204 without a body.
+             ;; Close this connection at the end of the response.
+             (let ((url-http-attempt-keepalives nil))
+               (omnigent-workflow--request
+                "DELETE" (concat path "/" (url-hexify-string id))
+                (lambda (_)
+                  (message "Revoked access to %s for %s"
+                           name id)))))))))))
 
 (transient-define-prefix
  omnigent-workflow-menu () "Manage saved workflows."
