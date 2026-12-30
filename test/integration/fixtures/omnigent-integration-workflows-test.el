@@ -152,8 +152,9 @@
                 ((model_override . "mock-model")))))
             created
             (omnigent-sessions-open-hook
-             (list
-              (lambda (row) (setq created (alist-get 'id row))))))
+             (cons
+              (lambda (row) (setq created (alist-get 'id row)))
+              omnigent-sessions-open-hook)))
        (omnigent-integration--post-json
         (concat omnigent-server-url "/v1/workflows")
         '((name . "Run check")
@@ -186,6 +187,11 @@
              (string-suffix-p
               "/workflow \"Run check\" " (buffer-string)))))
          (switch-to-buffer list-buffer)
+         (omnigent-integration-mock-reply
+          run
+          "Run the saved workflow"
+          '(((text . "Workflow started") (stream . t)))
+          [])
          (omnigent-integration-answering
           '(("Additional instructions" . "Check code")
             (omnigent--create-menu "RET"))
@@ -194,6 +200,13 @@
            ("Running opens a new session")
            (omnigent-integration--wait (lambda () created))
            (should-not (equal id created))))
+         (ert-info
+          ("The new session receives the skill invocation")
+          (with-current-buffer (omnigent-sessions-buffer created)
+            (omnigent-integration--wait
+             (lambda ()
+               (omnigent-integration--message-position
+                "Workflow started")))))
          (ert-info
           ("The server links the new session to the workflow")
           (should
