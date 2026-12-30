@@ -221,3 +221,129 @@
          (omnigent-integration-answering
           '(("Delete workflow" . t)) (omnigent-integration-press "d"))
          (omnigent-integration-workflow-ready list-buffer))))))
+
+(defun omnigent-integration-workflow-data (path key)
+  "Read KEY from PATH using the current fixture account."
+  (let (response)
+    (omnigent-transport-request
+     "GET" path
+     (lambda (status body) (setq response (cons status body))))
+    (ert-info
+     ((format "The current account can read %s" path))
+     (omnigent-integration--wait (lambda () response))
+     (should (= (car response) 200)))
+    (alist-get key (cdr response))))
+
+(ert-deftest omnigent-integration-workflow-sharing ()
+  "Cancel sharing, grant and inspect access, clone as a viewer, then revoke."
+  (let ((omnigent-integration--server-environment
+         '("OMNIGENT_FEATURES=workflows")))
+    (omnigent-integration-with-run
+     run
+     (let ((omnigent-server-url
+            (omnigent-integration-run-server-url run))
+           (omnigent-auth-token-function nil)
+           (omnigent-extra-headers
+            '(("X-Forwarded-Email" . "owner@example.com"))))
+       (save-window-excursion
+         (omnigent-integration-run-command #'omnigent-workflows)
+         (let ((list-buffer (current-buffer)))
+           (omnigent-integration-workflow-ready list-buffer)
+           (omnigent-integration-answering
+            '(("Workflow name" . "Shared review"))
+            (omnigent-integration-press "c"))
+           (insert "Review the patch")
+           (omnigent-integration-workflow-save list-buffer)
+           (let* ((id (tabulated-list-get-id))
+                  (path (concat "/v1/workflows/" id "/permissions")))
+             (ert-info
+              ("The author owns the new workflow")
+              (should
+               (equal "Owner" (aref (tabulated-list-get-entry) 2))))
+             (omnigent-integration-answering
+              '(("User or group ID" . "viewer@example.com")
+                ("Allow viewer@example.com" . nil))
+              (omnigent-integration-press "s"))
+             (ert-info
+              ("Cancelling grants no access")
+              (should
+               (length=
+                (omnigent-integration-workflow-data path 'permissions)
+                0)))
+             (omnigent-integration-answering
+              '((omnigent-workflow-menu "s")
+                ("User or group ID" . "viewer@example.com")
+                ("Allow viewer@example.com" . t))
+              (omnigent-integration-press "?"))
+             (omnigent-integration-workflow-ready list-buffer)
+             (ert-info
+              ("The server grants read access to the confirmed viewer")
+              (let ((grant
+                     (aref
+                      (omnigent-integration-workflow-data
+                       path 'permissions)
+                      0)))
+                (should
+                 (equal
+                  (alist-get 'user_id grant) "viewer@example.com"))
+                (should (= (alist-get 'level grant) 1))))
+             (omnigent-integration-press "p")
+             (omnigent-integration-workflow-ready list-buffer)
+             (ert-info
+              ("The access list shows the viewer")
+              (with-current-buffer "*Omnigent Workflow Access*"
+                (should
+                 (string-match-p
+                  "viewer@example.com" (buffer-string)))))
+             (let ((omnigent-extra-headers
+                    '(("X-Forwarded-Email" . "viewer@example.com"))))
+               (omnigent-integration-run-command #'omnigent-workflows)
+               (omnigent-integration-workflow-ready list-buffer)
+               (goto-char (point-min))
+               (ert-info
+                ("The shared workflow is read-only for its viewer")
+                (should (equal id (tabulated-list-get-id)))
+                (should
+                 (equal "Viewer" (aref (tabulated-list-get-entry) 2)))
+                (should-error
+                 (omnigent-integration-press "e")
+                 :type 'user-error))
+               (omnigent-integration-answering
+                '(("New workflow name" . "Shared review"))
+                (omnigent-integration-press "C"))
+               (omnigent-integration-workflow-ready list-buffer)
+               (ert-info
+                ("The viewer owns a separate copy with the same name")
+                (should (= 2 (length tabulated-list-entries)))
+                (should
+                 (equal
+                  "Shared review"
+                  (alist-get
+                   'name
+                   (aref
+                    (omnigent-integration-workflow-data
+                     "/v1/workflows" 'data)
+                    0))))))
+             (omnigent-integration-run-command #'omnigent-workflows)
+             (omnigent-integration-workflow-ready list-buffer)
+             (goto-char (point-min))
+             (omnigent-integration-answering
+              '(("Revoke access for" . "viewer@example.com")
+                ("Revoke access to" . t))
+              (omnigent-integration-press "u")
+              (omnigent-integration-workflow-ready list-buffer))
+             (ert-info
+              ("Revocation removes the grant")
+              (should
+               (length=
+                (omnigent-integration-workflow-data path 'permissions)
+                0)))
+             (let ((omnigent-extra-headers
+                    '(("X-Forwarded-Email" . "viewer@example.com"))))
+               (omnigent-integration-run-command #'omnigent-workflows)
+               (omnigent-integration-workflow-ready list-buffer)
+               (ert-info
+                ("The viewer keeps only the clone")
+                (should (= 1 (length tabulated-list-entries)))
+                (should-not
+                 (equal id (caar tabulated-list-entries))))))))))))
