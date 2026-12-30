@@ -945,6 +945,25 @@ Call the user's token function separately for each request."
        (equal
         (list frames errors opens scheduled sent) '(0 0 0 0 0))))))
 
+(ert-deftest omnigent-transport-callback-no-content ()
+  "Deliver a 204 response without attempting to parse a body."
+  (let (received)
+    (with-temp-buffer
+      (insert "HTTP/1.1 204 No Content\r\nX-Check: ok\r\n\r\n")
+      (setq-local url-http-response-status 204)
+      (cl-letf (((symbol-function 'omnigent-transport--response-body)
+                 (lambda () (ert-fail "Unexpected body parser"))))
+        (omnigent-transport--url-callback
+         nil
+         (lambda (status body)
+           (setq received
+                 (list
+                  status
+                  body
+                  (omnigent-transport-response-header "X-Check"))))
+         omnigent-transport--generation)))
+    (should (equal received '(204 nil "ok")))))
+
 (ert-deftest
     omnigent-transport-callback-cleans-up-original-response-buffer
     ()
