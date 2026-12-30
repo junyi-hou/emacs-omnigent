@@ -294,6 +294,9 @@ commands. Side chats skip this fetch and offer only built-in slash commands
 for completion. Report discovery warnings. Fetch a fresh catalog when a slash
 command needs skill matching, so dispatch uses current and complete results.
 
+For the `workflow` skill, offer [saved workflow completion](workflows.md#composer-completion)
+after the first space. Keep the normal skill dispatch rules.
+
 ### Draft and request behavior
 
 For `/new`, clear the submitted command and call `omnigent-sessions-create`
