@@ -2,6 +2,100 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-workflow-menu-bindings ()
+  "Bind contextual menus, direct refresh and section navigation."
+  (let ((list-map omnigent-workflow-list-mode-map)
+        (detail-map omnigent-workflow-detail-mode-map))
+    (should
+     (eq (keymap-lookup list-map "?") #'omnigent-workflow-menu))
+    (should
+     (eq (keymap-lookup list-map "RET") #'omnigent-workflow-view))
+    (should
+     (eq (keymap-lookup list-map "g") #'omnigent-workflow-refresh))
+    (should
+     (eq
+      (keymap-lookup detail-map "?")
+      #'omnigent-workflow-section-menu))
+    (should
+     (eq (keymap-lookup detail-map "RET") #'omnigent-workflow-edit))
+    (should
+     (eq (keymap-lookup detail-map "q") #'kill-buffer-and-window))
+    (should
+     (eq
+      (keymap-lookup detail-map "g") #'omnigent-workflow-refresh))))
+
+(ert-deftest omnigent-workflow-step-draft ()
+  "Stage changes, restore the moved step and highlight only that section."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (omnigent-workflow-detail-mode)
+      (let ((item
+             '((steps
+                .
+                [((id . "step-1")
+                  (name . "First")
+                  (goal . "Old")
+                  (depends_on . []))
+                 ((id . "step-3")
+                  (name . "Second")
+                  (goal . "Next"))]))))
+        (omnigent-workflow--render item)
+        (outline-next-visible-heading 1)
+        (should (equal "step-1" (omnigent-workflow--section)))
+        (omnigent-workflow-edit)
+        (cl-letf (((symbol-function 'read-number)
+                   (lambda (&rest _) 2))
+                  ((symbol-function 'completing-read-multiple)
+                   (lambda (&rest _) '("step-3")))
+                  ((symbol-function 'omnigent-workflow-settings)
+                   #'ignore))
+          (omnigent-workflow-step-position)
+          (omnigent-workflow-step-dependencies))
+        (erase-buffer)
+        (insert "New")
+        (omnigent-workflow-save)
+        (set-buffer-modified-p nil)
+        (should (equal "step-1" (omnigent-workflow--section)))
+        (should
+         (= (point) (overlay-start omnigent-workflow--highlight)))
+        (should
+         (= (point-max) (overlay-end omnigent-workflow--highlight)))
+        (let ((step
+               (aref (alist-get 'steps omnigent-workflow--item) 1)))
+          (should (equal (alist-get 'depends_on step) ["step-3"]))
+          (should (equal (alist-get 'goal step) "New"))
+          (should
+           (equal
+            (alist-get
+             'goal (aref (alist-get 'steps item) 0))
+            "Old")))
+        (omnigent-workflow-add-before)
+        (should
+         (equal "step-4" (alist-get 'id omnigent-workflow--step)))
+        (omnigent-workflow-cancel)))))
+
+(ert-deftest omnigent-workflow-empty-introduction ()
+  "Keep the introduction open when the description is empty or blank."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (omnigent-workflow-detail-mode)
+      (omnigent-workflow--render '((steps . [])))
+      (omnigent-workflow-edit)
+      (dolist (text '("" "  \n"))
+        (insert text)
+        (should
+         (string-match-p
+          "nonempty description"
+          (error-message-string
+           (should-error
+            (omnigent-workflow-save)
+            :type 'user-error))))
+        (should (equal text (buffer-string))))
+      (set-buffer-modified-p nil)
+      (omnigent-workflow-cancel))))
+
 (ert-deftest omnigent-workflow-completion ()
   "Complete only workflow arguments and leave room for instructions."
   (with-temp-buffer
@@ -128,7 +222,7 @@
              (viewer_role . "viewer")
              (shareable . t))))
       (dolist (command
-               '(omnigent-workflow-edit
+               '(omnigent-workflow-add-step
                  omnigent-workflow-delete
                  omnigent-workflow-share
                  omnigent-workflow-permissions

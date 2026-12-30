@@ -7865,7 +7865,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
              (corfu--auto-complete-deferred)
            (completion-help-at-point)))))))
 
-(define-derived-mode omnigent-workflows-mode tabulated-list-mode
+(define-derived-mode omnigent-workflow-list-mode tabulated-list-mode
   "Omnigent Workflows"
   "List owned and shared workflows.  Press ? for actions."
   (setq tabulated-list-format
@@ -7879,19 +7879,39 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-workflow-detail-mode special-mode
   "Omnigent Workflow"
   "Inspect workflow steps and previous runs."
-  (setq-local outline-regexp "^\\* ")
-  (outline-minor-mode 1))
+  (setq-local outline-regexp "^◆ ")
+  (setq-local outline-level (lambda () 1))
+  (outline-minor-mode 1)
+  (setq omnigent-workflow--highlight
+        (make-overlay (point-min) (point-min)))
+  (overlay-put omnigent-workflow--highlight 'face 'highlight)
+  (add-hook 'post-command-hook #'omnigent-workflow--highlight nil t)
+  (add-hook
+   'kill-buffer-query-functions #'omnigent-workflow--discard-p
+   nil t))
+
+(defun omnigent-workflow-toggle ()
+  "Fold or unfold the section containing point."
+  (interactive)
+  (outline-back-to-heading)
+  (outline-toggle-children))
 
 (define-derived-mode omnigent-workflow-edit-mode markdown-mode
   "Omnigent Workflow Draft"
-  "Edit a workflow draft."
-  (setq-local
-   header-line-format
-   '(:eval
-     (substitute-command-keys
-      (concat
-       "  \\[omnigent-workflow-save] Save"
-       "  \\[omnigent-workflow-cancel] Cancel")))))
+  "Edit the introduction or a single step."
+  (setq-local header-line-format
+              '(:eval
+                (substitute-command-keys
+                 (if (omnigent-workflow--viewer-p
+                      omnigent-workflow--source)
+                     "  \\[omnigent-workflow-cancel] Close"
+                   (concat
+                    "  \\[omnigent-workflow-save] Save"
+                    "  \\[omnigent-workflow-cancel] Cancel"
+                    "  \\[omnigent-workflow-settings] Settings")))))
+  (add-hook
+   'kill-buffer-query-functions #'omnigent-workflow--discard-p
+   nil t))
 
 ;;;###autoload
 (defun omnigent-workflows ()
@@ -7902,7 +7922,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
      (get-buffer-create
       (format "*Omnigent Workflows: %s*" omnigent-server-url)))
     (unless (equal owner omnigent-workflow--owner)
-      (omnigent-workflows-mode)
+      (omnigent-workflow-list-mode)
       (let ((inhibit-read-only t))
         (erase-buffer))
       (setq omnigent-workflow--owner owner))
@@ -7912,94 +7932,219 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   "Refresh the current workflow or list."
   (interactive)
   (if omnigent-workflow--item
-      (omnigent-workflow--selected #'omnigent-workflow--render)
+      (if (alist-get 'id omnigent-workflow--item)
+          (omnigent-workflow--selected #'omnigent-workflow--render)
+        (user-error "Save the introduction before refreshing"))
     (omnigent-workflow--load #'omnigent-workflow--rows)))
 
 (defun omnigent-workflow-view ()
   "Inspect the selected workflow."
   (interactive)
-  (omnigent-workflow--selected
-   (lambda (item)
-     (let ((list-buffer (current-buffer))
-           (sharing omnigent-workflow--sharing)
-           (owner omnigent-workflow--owner))
-       (pop-to-buffer
-        (get-buffer-create
-         (format "*Workflow %s: %s*"
-                 omnigent-server-url
-                 (alist-get 'id item))))
-       (omnigent-workflow-detail-mode)
-       (setq
-        omnigent-workflow--list list-buffer
-        omnigent-workflow--sharing sharing
-        omnigent-workflow--owner owner)
-       (omnigent-workflow--render item)))))
+  (omnigent-workflow--selected #'omnigent-workflow--show))
 
 (defun omnigent-workflow-create ()
-  "Name a workflow and open its description draft."
+  "Open an empty workflow locally."
   (interactive)
-  (let ((name (read-string "Workflow name: ")))
-    (omnigent-workflow--draft
-     name "" nil
-     (substitute-command-keys
-      (concat
-       "\\<omnigent-workflows-mode-map>"
-       "1. Describe the workflow below and save it.\n"
-       "2. In the list, press \\[omnigent-workflow-edit] and choose Add step for each step.\n"
-       "3. Choose Dependencies to make one step wait for another.\n"))
-     (lambda (description)
-       (list (cons 'name name) (cons 'description description))))))
+  (omnigent-workflow--show '((steps . []))))
+
+(defun omnigent-workflow-edit ()
+  "Open the section at point, or follow a previous run."
+  (interactive)
+  (unless (derived-mode-p 'omnigent-workflow-detail-mode)
+    (user-error "Open a workflow first"))
+  (if (eq (omnigent-workflow--section) 'runs)
+      (push-button)
+    (omnigent-workflow--draft)))
+
+(defun omnigent-workflow-add-step ()
+  "Append a step or insert one after the current step."
+  (interactive)
+  (omnigent-workflow--draft 'after))
+
+(defun omnigent-workflow-add-before ()
+  "Insert a step before the current step."
+  (interactive)
+  (omnigent-workflow--draft 'before))
+
+(defun omnigent-workflow-remove-step ()
+  "Remove the selected step and its dependency references after confirmation."
+  (interactive)
+  (let* ((id (omnigent-workflow--section))
+         (steps
+          (append
+           (copy-tree (alist-get 'steps omnigent-workflow--item)
+                      t)
+           nil))
+         (step
+          (cl-find
+           id
+           steps
+           :key (lambda (s) (alist-get 'id s))
+           :test #'equal)))
+    (unless (and step (omnigent-workflow--owned-p))
+      (user-error "Select a step you own"))
+    (when (yes-or-no-p
+           (format "Remove step %s? " (alist-get 'name step)))
+      (setq steps (delq step steps))
+      (dolist (other steps)
+        (setf (alist-get 'depends_on other)
+              (vconcat
+               (remove
+                id (append (alist-get 'depends_on other) nil)))))
+      (omnigent-workflow--save
+       (list (cons 'steps (vconcat steps))) 'intro))))
 
 (defun omnigent-workflow-save ()
-  "Save this workflow draft."
+  "Save the current section and return to the workflow."
   (interactive)
-  (omnigent-workflow--save
-   (funcall omnigent-workflow--build
-            (buffer-substring-no-properties
-             (point-min) (point-max)))))
+  (omnigent-workflow--check-editor)
+  (let ((text
+         (buffer-substring-no-properties (point-min) (point-max))))
+    (if omnigent-workflow--step
+        (progn
+          (setf (alist-get 'goal omnigent-workflow--step) text)
+          (omnigent-workflow--save
+           (list (cons 'steps (vconcat omnigent-workflow--steps)))
+           (alist-get 'id omnigent-workflow--step)))
+      (when (string-blank-p text)
+        (user-error
+         "Cannot save workflow: the server requires a nonempty description"))
+      (unless omnigent-workflow--name
+        (setq omnigent-workflow--name
+              (read-string "Workflow name: ")))
+      (when (string-blank-p omnigent-workflow--name)
+        (user-error "Set a workflow name with C-c C-o"))
+      (omnigent-workflow--save
+       (list
+        (cons 'name omnigent-workflow--name) (cons 'description text))
+       'intro))))
 
 (defun omnigent-workflow-cancel ()
-  "Discard this workflow draft after confirmation."
+  "Close the section without saving."
   (interactive)
-  (unless omnigent-workflow--build
+  (unless omnigent-workflow--detail
     (user-error "No workflow draft"))
   (when omnigent-workflow--busy
     (user-error "Save in progress"))
-  (when (yes-or-no-p "Discard workflow draft? ")
-    (kill-buffer)))
+  (omnigent-workflow--close))
 
-(defun omnigent-workflow-edit ()
-  "Choose a workflow field or step to edit."
+(defun omnigent-workflow--check-editor ()
+  "Require an editable workflow section."
+  (unless (and omnigent-workflow--detail
+               (not
+                (omnigent-workflow--viewer-p
+                 omnigent-workflow--source)))
+    (user-error "Open a workflow section you own"))
+  (barf-if-buffer-read-only))
+
+(transient-define-prefix
+ omnigent-workflow-settings
+ ()
+ "Edit the current workflow section."
+ ["Settings"
+  ("n" omnigent-workflow-name
+   :description
+   (lambda ()
+     (format "Name (%s)"
+             (if omnigent-workflow--step
+                 (alist-get 'name omnigent-workflow--step)
+               (or omnigent-workflow--name "Untitled")))))
+  ("p" omnigent-workflow-step-position
+   :if (lambda () omnigent-workflow--step)
+   :description
+   (lambda ()
+     (format "Position (%d)"
+             (1+ (cl-position
+                  omnigent-workflow--step
+                  omnigent-workflow--steps)))))
+  ("d" omnigent-workflow-step-dependencies
+   :if (lambda () omnigent-workflow--step)
+   :description
+   (lambda ()
+     (format "Depends on (%s)"
+             (string-join (append
+                           (alist-get
+                            'depends_on omnigent-workflow--step)
+                           nil)
+                          ", "))))
+  ("C-c C-c" "Save" omnigent-workflow-save)
+  ("C-c C-k" "Cancel" omnigent-workflow-cancel)]
+ (interactive)
+ (omnigent-workflow--check-editor)
+ (transient-setup 'omnigent-workflow-settings))
+
+(defun omnigent-workflow--changed ()
+  "Refresh the summary and reopen settings after a change."
+  (set-buffer-modified-p t)
+  (omnigent-workflow--describe)
+  (omnigent-workflow-settings))
+
+(defun omnigent-workflow-name ()
+  "Change the workflow or step name in the current draft."
   (interactive)
-  (unless (omnigent-workflow--owned-p)
-    (user-error "Select a workflow you own"))
-  (let ((action
-         (completing-read "Edit workflow: "
-                          '("Name"
-                            "Description"
-                            "Add step"
-                            "Edit step"
-                            "Move step"
-                            "Dependencies"
-                            "Remove step")
-                          nil t)))
-    (omnigent-workflow--selected
-     (lambda (item)
-       (if (member action '("Name" "Description"))
-           (let ((field (intern (downcase action))))
-             (omnigent-workflow--draft
-              action (or (alist-get field item) "") item
-              (if (eq field 'name)
-                  "Enter the workflow name on one line.\n"
-                "Describe the workflow. Add steps from the workflow list.\n")
-              (lambda (text)
-                (list
-                 (cons
-                  field
-                  (if (eq field 'name)
-                      (string-trim text)
-                    text))))))
-         (omnigent-workflow--steps item action))))))
+  (omnigent-workflow--check-editor)
+  (if omnigent-workflow--step
+      (setf (alist-get 'name omnigent-workflow--step)
+            (read-string "Step name: "
+                         (alist-get 'name omnigent-workflow--step)))
+    (setq omnigent-workflow--name
+          (read-string "Workflow name: " omnigent-workflow--name)))
+  (omnigent-workflow--changed))
+
+(defun omnigent-workflow--editable-step-p ()
+  "Return non-nil on an owned workflow step."
+  (and (stringp (omnigent-workflow--section))
+       (omnigent-workflow--owned-p)))
+
+(defun omnigent-workflow-move-step ()
+  "Stage a new position for the current step."
+  (interactive)
+  (unless (omnigent-workflow--editable-step-p)
+    (user-error "Select a step you own"))
+  (omnigent-workflow--draft)
+  (omnigent-workflow-step-position))
+
+(defun omnigent-workflow-step-position ()
+  "Move the draft step without changing its ID."
+  (interactive)
+  (omnigent-workflow--check-editor)
+  (unless omnigent-workflow--step
+    (user-error "Open a step draft"))
+  (let ((position (read-number "New position (first is 1): ")))
+    (unless (and (integerp position)
+                 (<= 1 position (length omnigent-workflow--steps)))
+      (user-error "Invalid step position"))
+    (let ((others
+           (delq omnigent-workflow--step omnigent-workflow--steps)))
+      (setq omnigent-workflow--steps
+            (append
+             (seq-take others (1- position))
+             (list omnigent-workflow--step)
+             (nthcdr (1- position) others)))))
+  (omnigent-workflow--changed))
+
+(defun omnigent-workflow-step-dependencies ()
+  "Choose dependencies for the draft step."
+  (interactive)
+  (omnigent-workflow--check-editor)
+  (unless omnigent-workflow--step
+    (user-error "Open a step draft"))
+  (let ((ids
+         (mapcar
+          (lambda (step) (alist-get 'id step))
+          omnigent-workflow--steps)))
+    (setf (alist-get 'depends_on omnigent-workflow--step)
+          (vconcat
+           (completing-read-multiple
+            "Depends on (IDs): "
+            (remove (alist-get 'id omnigent-workflow--step) ids)
+            nil
+            t
+            (string-join
+             (append
+              (alist-get 'depends_on omnigent-workflow--step) nil)
+             ",")))))
+  (omnigent-workflow--changed))
 
 (defun omnigent-workflow-clone ()
   "Copy the definition under a new name."
@@ -8010,8 +8155,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (omnigent-workflow--request
         "POST" ""
         (lambda (_)
-          (omnigent-workflow--refresh-buffers
-           (or omnigent-workflow--list (current-buffer)) nil))
+          (omnigent-workflow--refresh-list
+           (or omnigent-workflow--list (current-buffer))))
         (list
          (cons 'name name)
          (assq 'description item)
@@ -8038,7 +8183,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                                omnigent-server-url
                                id))))
            (kill-buffer detail))
-         (omnigent-workflow--refresh-buffers list-buffer nil))))))
+         (omnigent-workflow--refresh-list list-buffer))))))
 
 (defun omnigent-workflow-run ()
   "Start the selected saved workflow in a new session."
@@ -8128,15 +8273,9 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 (transient-define-prefix
  omnigent-workflow-menu () "Manage saved workflows."
- ["Workflows" ("RET" "View" omnigent-workflow-view
-   :if
-   (lambda () (derived-mode-p 'omnigent-workflows-mode)))
+ ["Workflows"
   ("c" "Create" omnigent-workflow-create)
-  ("e"
-   "Edit"
-   omnigent-workflow-edit
-   :if omnigent-workflow--owned-p)
-  ("C" "Clone" omnigent-workflow-clone)
+  ("C" "Clone" omnigent-workflow-clone :if omnigent-workflow--current)
   ("d"
    "Delete"
    omnigent-workflow-delete
@@ -8155,27 +8294,69 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    :if omnigent-workflow--shareable-p)
   ("r"
    "Run in new session"
-   omnigent-workflow-run)
-  ("g" "Refresh" omnigent-workflow-refresh)])
+   omnigent-workflow-run
+   :if omnigent-workflow--current)])
 
-(dolist (map
-         (list
-          omnigent-workflows-mode-map
-          omnigent-workflow-detail-mode-map))
-  (keymap-set map "?" #'omnigent-workflow-menu)
-  (keymap-set map "c" #'omnigent-workflow-create)
-  (keymap-set map "s" #'omnigent-workflow-share)
-  (keymap-set map "p" #'omnigent-workflow-permissions)
-  (keymap-set map "u" #'omnigent-workflow-revoke)
-  (keymap-set map "e" #'omnigent-workflow-edit)
-  (keymap-set map "C" #'omnigent-workflow-clone)
-  (keymap-set map "d" #'omnigent-workflow-delete)
-  (keymap-set map "r" #'omnigent-workflow-run)
-  (keymap-set map "g" #'omnigent-workflow-refresh))
+(transient-define-prefix
+ omnigent-workflow-section-menu
+ ()
+ "Act on the workflow section at point."
+ ["Section" ("e"
+   "Open section"
+   omnigent-workflow-edit
+   :if (lambda () (not (eq (omnigent-workflow--section) 'runs))))
+  ("a" omnigent-workflow-add-step
+   :if omnigent-workflow--owned-p
+   :description
+   (lambda ()
+     (if (stringp (omnigent-workflow--section))
+         "Add step after"
+       "Add step")))
+  ("b"
+   "Add step before"
+   omnigent-workflow-add-before
+   :if omnigent-workflow--editable-step-p)
+  ("m"
+   "Move step"
+   omnigent-workflow-move-step
+   :if omnigent-workflow--editable-step-p)
+  ("d"
+   "Remove step"
+   omnigent-workflow-remove-step
+   :if omnigent-workflow--editable-step-p)
+  ("r"
+   "Run in new session"
+   omnigent-workflow-run
+   :if (lambda () (alist-get 'id omnigent-workflow--item)))])
+
 (keymap-set
- omnigent-workflows-mode-map "RET" #'omnigent-workflow-view)
+ omnigent-workflow-list-mode-map "?" #'omnigent-workflow-menu)
 (keymap-set
- omnigent-workflow-detail-mode-map "TAB" #'outline-toggle-children)
+ omnigent-workflow-list-mode-map "RET" #'omnigent-workflow-view)
+(keymap-set
+ omnigent-workflow-list-mode-map "g" #'omnigent-workflow-refresh)
+(keymap-set
+ omnigent-workflow-detail-mode-map
+ "?"
+ #'omnigent-workflow-section-menu)
+(keymap-set
+ omnigent-workflow-detail-mode-map "RET" #'omnigent-workflow-edit)
+(keymap-set
+ omnigent-workflow-detail-mode-map "g" #'omnigent-workflow-refresh)
+(keymap-set
+ omnigent-workflow-detail-mode-map "n" #'outline-next-visible-heading)
+(keymap-set
+ omnigent-workflow-detail-mode-map
+ "p"
+ #'outline-previous-visible-heading)
+(keymap-set
+ omnigent-workflow-detail-mode-map "TAB" #'omnigent-workflow-toggle)
+(keymap-set
+ omnigent-workflow-detail-mode-map "q" #'kill-buffer-and-window)
+(keymap-set
+ omnigent-workflow-edit-mode-map
+ "C-c C-o"
+ #'omnigent-workflow-settings)
 (keymap-set
  omnigent-workflow-edit-mode-map "C-c C-c" #'omnigent-workflow-save)
 (keymap-set

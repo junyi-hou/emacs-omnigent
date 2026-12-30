@@ -12,8 +12,13 @@
 (defvar-local omnigent-workflow--sharing nil)
 (defvar-local omnigent-workflow--list nil)
 (defvar-local omnigent-workflow--busy nil)
-(defvar-local omnigent-workflow--build nil)
+(defvar-local omnigent-workflow--detail nil)
+(defvar-local omnigent-workflow--summary nil)
+(defvar-local omnigent-workflow--name nil)
+(defvar-local omnigent-workflow--highlight nil)
 (defvar-local omnigent-workflow--source nil)
+(defvar-local omnigent-workflow--step nil)
+(defvar-local omnigent-workflow--steps nil)
 
 (defun omnigent-workflow--account ()
   "Identify the current server and credentials without storing the token."
@@ -43,7 +48,7 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
            (setq omnigent-workflow--busy nil)
-           (when omnigent-workflow--build
+           (when omnigent-workflow--detail
              (setq buffer-read-only nil))
            (cond
             ((not (equal owner (omnigent-workflow--account)))
@@ -192,208 +197,303 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
   (omnigent-workflow--request
    "GET" (concat "/" (omnigent-workflow--id)) action))
 
-(defun omnigent-workflow--render (item)
-  "Display ITEM with foldable steps and links to previous sessions."
-  (let ((inhibit-read-only t))
-    (setq omnigent-workflow--item item)
-    (when (buffer-live-p omnigent-workflow--list)
-      (with-current-buffer omnigent-workflow--list
-        (when-let* ((row
-                     (assoc
-                      (alist-get 'id item) tabulated-list-entries)))
-          (aset
-           (cadr row)
-           1
-           (number-to-string (length (alist-get 'steps item))))
-          (tabulated-list-print t))))
-    (erase-buffer)
+(defun omnigent-workflow--section ()
+  "Return the section key at point, including at the end of the buffer."
+  (get-text-property
+   (min (point) (max (point-min) (1- (point-max))))
+   'omnigent-workflow-section))
+
+(defun omnigent-workflow--highlight ()
+  "Highlight only the workflow section containing point."
+  (when-let* ((key (omnigent-workflow--section))
+              (start
+               (text-property-any
+                (point-min)
+                (point-max)
+                'omnigent-workflow-section
+                key)))
+    (move-overlay
+     omnigent-workflow--highlight start
+     (next-single-property-change start 'omnigent-workflow-section
+                                  nil (point-max)))))
+
+(defun omnigent-workflow--section-text (key title text)
+  "Insert a section with KEY, TITLE and TEXT."
+  (let ((start (point)))
     (insert
-     (alist-get 'name item)
-     (if (omnigent-workflow--viewer-p item)
-         (format "  (Viewer, shared by %s)"
-                 (or (alist-get 'owner_display_name item) "unknown"))
-       "")
-     "\n\n" (or (alist-get 'description item) "") "\n")
+     (propertize (concat "◆ " title "\n") 'face 'bold) text "\n")
+    (put-text-property start (point) 'omnigent-workflow-section key)))
+
+(defun omnigent-workflow--render (item &optional focus)
+  "Display ITEM and restore the section identified by FOCUS."
+  (let ((inhibit-read-only t)
+        (key (or focus (omnigent-workflow--section)))
+        (id (alist-get 'id item)))
+    (setq
+     omnigent-workflow--item item
+     header-line-format
+     (cond
+      ((not id)
+       "Local draft    Save the introduction to create the workflow")
+      ((omnigent-workflow--viewer-p item)
+       (format "Read only    Shared by %s"
+               (alist-get 'owner_display_name item)))
+      (t
+       "RET Edit    ? Actions    g Refresh")))
+    (erase-buffer)
+    (omnigent-workflow--section-text
+     'intro
+     (concat "Introduction: " (or (alist-get 'name item) "Untitled"))
+     (or (alist-get 'description item) ""))
     (mapc
      (lambda (step)
-       (insert
-        "\n* " (alist-get 'name step) " [" (alist-get 'id step) "]\n")
-       (when (length> (alist-get 'depends_on step) 0)
-         (insert
-          "Depends on: "
-          (string-join (append (alist-get 'depends_on step) nil)
-                       ", ")
-          "\n"))
-       (insert (or (alist-get 'goal step) "") "\n"))
+       (omnigent-workflow--section-text
+        (alist-get 'id step) (alist-get 'name step)
+        (concat
+         (when (length> (alist-get 'depends_on step) 0)
+           (concat
+            "Depends on: "
+            (string-join (append (alist-get 'depends_on step) nil)
+                         ", ")
+            "\n"))
+         (or (alist-get 'goal step) ""))))
      (alist-get 'steps item))
-    (insert "\n* Previous runs\n")
-    (goto-char (point-min)))
-  (omnigent-workflow--pages
-   (concat "/" (alist-get 'id item) "/runs")
-   (lambda (runs)
-     (let ((inhibit-read-only t))
-       (save-excursion
-         (goto-char (point-max))
-         (dolist (run runs)
-           (let ((id (alist-get 'session_id run))
-                 (title (alist-get 'title run)))
-             (insert-text-button (if (string-empty-p (or title ""))
-                                     id
-                                   title)
-                                 'follow-link t 'action
-                                 (lambda (_)
-                                   (omnigent--open id title)))
-             (insert
-              "  "
-              (or (alist-get 'session_status run) "")
-              "\n"))))))))
+    (when id
+      (omnigent-workflow--section-text 'runs "Previous runs" ""))
+    (goto-char (point-min))
+    (when key
+      (when-let* ((match
+                   (text-property-search-forward
+                    'omnigent-workflow-section
+                    key #'equal)))
+        (goto-char (prop-match-beginning match))))
+    (omnigent-workflow--highlight)
+    (set-buffer-modified-p
+     (and (not id) (length> (alist-get 'steps item) 0)))
+    (when id
+      (when (buffer-live-p omnigent-workflow--list)
+        (with-current-buffer omnigent-workflow--list
+          (when-let* ((row (assoc id tabulated-list-entries)))
+            (aset
+             (cadr row)
+             1
+             (number-to-string (length (alist-get 'steps item))))
+            (tabulated-list-print t))))
+      (omnigent-workflow--pages
+       (concat "/" id "/runs")
+       (lambda (runs)
+         (let ((inhibit-read-only t))
+           (save-excursion
+             (goto-char (point-max))
+             (dolist (run runs)
+               (let ((session (alist-get 'session_id run))
+                     (title (alist-get 'title run)))
+                 (insert-text-button (if (string-empty-p
+                                          (or title ""))
+                                         session
+                                       title)
+                                     'follow-link t 'action
+                                     (lambda (_)
+                                       (omnigent--open
+                                        session title)))
+                 (insert
+                  "  " (or (alist-get 'session_status run) "") "\n")))
+             (put-text-property
+              (text-property-any
+               (point-min)
+               (point-max)
+               'omnigent-workflow-section
+               'runs)
+              (point-max) 'omnigent-workflow-section 'runs))
+           (set-buffer-modified-p nil)
+           (omnigent-workflow--highlight)))))))
 
-(defun omnigent-workflow--refresh-buffers (list-buffer id)
-  "Refresh LIST-BUFFER and any open detail for ID after a write."
-  (setq omnigent-workflow--cache nil)
-  (when (buffer-live-p list-buffer)
-    (with-current-buffer list-buffer
-      (omnigent-workflow--load #'omnigent-workflow--rows)))
-  (when id
-    (dolist (buffer (buffer-list))
-      (when (and (eq
-                  list-buffer
-                  (buffer-local-value
-                   'omnigent-workflow--list buffer))
-                 (equal
-                  id
-                  (alist-get
-                   'id
-                   (buffer-local-value
-                    'omnigent-workflow--item buffer))))
-        (with-current-buffer buffer
-          (when (derived-mode-p 'omnigent-workflow-detail-mode)
-            (omnigent-workflow--selected
-             #'omnigent-workflow--render)))))))
-
-(defun omnigent-workflow--draft (label text original hint build)
-  "Show HINT above TEXT under LABEL.  Use BUILD to update ORIGINAL."
-  (let ((list-buffer (or omnigent-workflow--list (current-buffer)))
-        (owner omnigent-workflow--owner))
+(defun omnigent-workflow--show (item)
+  "Open ITEM in a detail window from the workflow list."
+  (let ((list-buffer (current-buffer))
+        (owner omnigent-workflow--owner)
+        (id (alist-get 'id item)))
     (pop-to-buffer
-     (generate-new-buffer (format "*Workflow: %s*" label)))
-    (omnigent-workflow-edit-mode)
+     (if id
+         (get-buffer-create
+          (format "*Workflow %s: %s*" omnigent-server-url id))
+       (generate-new-buffer "*New workflow*")))
+    (omnigent-workflow-detail-mode)
     (setq
      omnigent-workflow--list list-buffer
-     omnigent-workflow--owner owner
-     omnigent-workflow--source original
-     omnigent-workflow--build build)
-    (insert text)
-    (overlay-put (make-overlay (point-min) (point-min))
-                 'before-string
-                 (propertize hint 'face 'font-lock-comment-face))
-    (goto-char (point-min))
-    (set-buffer-modified-p nil)))
+     omnigent-workflow--owner owner)
+    (omnigent-workflow--render item)))
 
-(defun omnigent-workflow--save (data &optional original)
-  "Write DATA after checking ORIGINAL or the draft source for changes."
-  (let* ((source (or original omnigent-workflow--source))
+(defun omnigent-workflow--refresh-list (buffer)
+  "Refresh the workflow list BUFFER after a write."
+  (setq omnigent-workflow--cache nil)
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (omnigent-workflow--load #'omnigent-workflow--rows))))
+
+(defun omnigent-workflow--describe ()
+  "Show pending settings above the editable Markdown."
+  (let ((step omnigent-workflow--step))
+    (overlay-put
+     omnigent-workflow--summary 'before-string
+     (propertize
+      (concat
+       (format "Workflow     %s\n"
+               (or omnigent-workflow--name "Untitled"))
+       (if step
+           (format
+            "Step         %s\nID           %s\nPosition     %d of %d\nDepends on   %s\n"
+            (alist-get 'name step)
+            (alist-get 'id step)
+            (1+ (cl-position step omnigent-workflow--steps))
+            (length omnigent-workflow--steps)
+            (string-join (append (alist-get 'depends_on step) nil)
+                         ", "))
+         (format "Steps        %d\n"
+                 (length omnigent-workflow--steps)))
+       (unless buffer-read-only
+         (propertize
+          (if step
+              "Describe what this step should do and its expected result."
+            (concat
+             "Describe the workflow below. A numbered list does not create steps.\n"
+             "Use Add step in the section menu. Set Dependencies in the step settings."))
+          'face 'font-lock-comment-face))
+       "\n──────────────────────────────────────────────────\n")
+      'face 'shadow))))
+
+(defun omnigent-workflow--draft (&optional placement)
+  "Open the section at point, or insert a step at PLACEMENT."
+  (let* ((detail (current-buffer))
+         (source omnigent-workflow--item)
+         (owner omnigent-workflow--owner)
+         (steps (append (copy-tree (alist-get 'steps source) t) nil))
+         (key (omnigent-workflow--section))
+         (current
+          (cl-find
+           key
+           steps
+           :key (lambda (s) (alist-get 'id s))
+           :test #'equal))
+         (step current))
+    (when placement
+      (unless (and source (omnigent-workflow--owned-p))
+        (user-error "Select a workflow you own"))
+      (let* ((pos
+              (if current
+                  (+ (cl-position current steps)
+                     (if (eq placement 'before)
+                         0
+                       1))
+                (length steps)))
+             (n (1+ (length steps))))
+        (while (seq-some
+                (lambda (s)
+                  (equal (alist-get 'id s) (format "step-%d" n)))
+                steps)
+          (setq n (1+ n)))
+        (setq step
+              (list
+               (cons 'id (format "step-%d" n))
+               (cons 'name (format "Step %d" n))
+               (cons 'goal "")
+               (cons 'depends_on []))
+              steps
+              (append
+               (seq-take steps pos) (list step) (nthcdr pos steps)))))
+    (switch-to-buffer (generate-new-buffer "*Workflow section*"))
+    (omnigent-workflow-edit-mode)
+    (setq
+     omnigent-workflow--detail detail
+     omnigent-workflow--source source
+     omnigent-workflow--owner owner
+     omnigent-workflow--name (alist-get 'name source)
+     omnigent-workflow--steps steps
+     omnigent-workflow--step step)
+    (insert
+     (or (if step
+             (alist-get 'goal step)
+           (alist-get 'description source))
+         ""))
+    (goto-char (point-min))
+    (setq
+     buffer-read-only (omnigent-workflow--viewer-p source)
+     omnigent-workflow--summary (make-overlay (point-min) (point-max) nil nil t))
+    (set-buffer-modified-p nil)
+    (omnigent-workflow--describe)))
+
+(defun omnigent-workflow--discard-p ()
+  "Confirm before discarding local workflow changes."
+  (and (not (and omnigent-workflow--detail omnigent-workflow--busy))
+       (or (not (buffer-modified-p))
+           (yes-or-no-p "Discard workflow changes? "))))
+
+(defun omnigent-workflow--close ()
+  "Close the section editor and restore its detail buffer."
+  (let ((detail omnigent-workflow--detail)
+        (window (get-buffer-window)))
+    (when (and (kill-buffer (current-buffer))
+               (window-live-p window)
+               (buffer-live-p detail))
+      (set-window-buffer window detail)
+      (when (eq window (selected-window))
+        (set-buffer detail)))))
+
+(defun omnigent-workflow--save (data focus)
+  "Apply DATA and return to FOCUS in the detail view on success."
+  (let* ((detail (or omnigent-workflow--detail (current-buffer)))
+         (source
+          (or omnigent-workflow--source omnigent-workflow--item))
          (id (alist-get 'id source))
          (path
           (if id
               (concat "/" id)
             ""))
-         (write
-          (lambda ()
-            (omnigent-workflow--request
-             (if id
-                 "PATCH"
-               "POST")
-             path
-             (lambda (result)
-               (let ((list-buffer
-                      (or omnigent-workflow--list (current-buffer))))
-                 (when omnigent-workflow--build
-                   (set-buffer-modified-p nil)
-                   (kill-buffer))
-                 (omnigent-workflow--refresh-buffers
-                  list-buffer (alist-get 'id result))))
-             data)
-            (when omnigent-workflow--build
-              (setq buffer-read-only t)))))
-    (if (not id)
-        (funcall write)
+         (done
+          (lambda (item)
+            (when omnigent-workflow--detail
+              (set-buffer-modified-p nil)
+              (omnigent-workflow--close))
+            (with-current-buffer detail
+              (when (alist-get 'id item)
+                (unless id
+                  (rename-buffer (format "*Workflow %s: %s*"
+                                         omnigent-server-url
+                                         (alist-get 'id item))
+                                 t))
+                (omnigent-workflow--refresh-list
+                 omnigent-workflow--list))
+              (omnigent-workflow--render item focus)))))
+    (unless (and (buffer-live-p detail)
+                 (equal
+                  source
+                  (buffer-local-value
+                   'omnigent-workflow--item detail)))
+      (user-error "Workflow changed or closed. Draft kept"))
+    (cond
+     (id
       (omnigent-workflow--request
        "GET" path
        (lambda (current)
-         (if (equal source current)
-             (funcall write)
-           (message "Workflow changed on the server. Draft kept."))))
-      (when omnigent-workflow--build
-        (setq buffer-read-only t)))))
-
-(defun omnigent-workflow--steps (item action)
-  "Prepare a draft for step ACTION on ITEM."
-  (let* ((steps (append (copy-tree (alist-get 'steps item) t) nil))
-         (ids (mapcar (lambda (step) (alist-get 'id step)) steps))
-         (add (equal action "Add step"))
-         (id
-          (if add
-              (read-string "New step ID: ")
-            (completing-read "Step ID: " ids nil t)))
-         (step
-          (if add
-              (list
-               (cons 'id id)
-               (cons 'name nil)
-               (cons 'goal nil)
-               (cons 'depends_on []))
-            (cl-find
-             id
-             steps
-             :key (lambda (s) (alist-get 'id s))
-             :test #'equal))))
-    (when (and add (member id ids))
-      (user-error "Step ID already exists"))
-    (unless step
-      (user-error "Select a step"))
-    (pcase action
-      ("Add step" (setq steps (append steps (list step))))
-      ("Remove step"
-       (setq steps (delq step steps))
-       (dolist (other steps)
-         (setf (alist-get 'depends_on other)
-               (vconcat
-                (remove
-                 id (append (alist-get 'depends_on other) nil))))))
-      ("Move step"
-       (let ((position (read-number "New position (first is 1): ")))
-         (unless (and (integerp position)
-                      (<= 1 position (length steps)))
-           (user-error "Invalid step position"))
-         (setq steps (delq step steps))
-         (setq steps
-               (append
-                (seq-take steps (1- position))
-                (list step)
-                (nthcdr (1- position) steps)))))
-      ("Dependencies"
-       (setf (alist-get 'depends_on step)
-             (vconcat
-              (completing-read-multiple
-               "Depends on (IDs): " (remove id ids)
-               nil t
-               (string-join (append (alist-get 'depends_on step) nil)
-                            ","))))))
-    (if (member action '("Add step" "Edit step"))
-        (let ((name
-               (read-string "Step name: " (alist-get 'name step))))
-          (omnigent-workflow--draft
-           name (or (alist-get 'goal step) "") item
-           "Describe what this step should do and its expected result.\n"
-           (lambda (text)
-             (setf
-              (alist-get 'name step) name
-              (alist-get 'goal step) text)
-             (list (cons 'steps (vconcat steps))))))
-      (when (yes-or-no-p (format "Save %s for %s? " action id))
-        (omnigent-workflow--save (list (cons 'steps (vconcat steps)))
-                                 item)))))
+         (if (equal current source)
+             (progn
+               (omnigent-workflow--request "PATCH" path done data)
+               (when omnigent-workflow--detail
+                 (setq buffer-read-only t)))
+           (message "Workflow changed on the server. Draft kept.")))))
+     ((assq 'steps data)
+      (funcall done data))
+     (t
+      (omnigent-workflow--request "POST" path done
+                                  (append
+                                   data
+                                   (list
+                                    (cons
+                                     'steps
+                                     (vconcat
+                                      (alist-get 'steps source))))))))
+    (when (and omnigent-workflow--detail omnigent-workflow--busy)
+      (setq buffer-read-only t))))
 
 (defun omnigent-workflow--run-fields (item instructions)
   "Return session fields for ITEM with optional INSTRUCTIONS."
