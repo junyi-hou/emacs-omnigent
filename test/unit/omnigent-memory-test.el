@@ -69,7 +69,7 @@ Requests are recorded in `requests'."
      (should (derived-mode-p 'omnigent-memory-detail-mode))
      (should (equal (buffer-string) "Body"))
      (let ((summary
-            (overlay-get omnigent-memory--summary 'before-string)))
+            (omnigent-editor-summary)))
        (should (string-search "/user/a" summary))
        (should (string-search "Notes" summary))))))
 

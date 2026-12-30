@@ -7899,19 +7899,16 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-workflow-edit-mode markdown-mode
   "Omnigent Workflow Draft"
   "Edit the introduction or a single step."
-  (setq-local header-line-format
-              '(:eval
-                (substitute-command-keys
-                 (if (omnigent-workflow--viewer-p
-                      omnigent-workflow--source)
-                     "  \\[omnigent-workflow-cancel] Close"
-                   (concat
-                    "  \\[omnigent-workflow-save] Save"
-                    "  \\[omnigent-workflow-cancel] Cancel"
-                    "  \\[omnigent-workflow-settings] Settings")))))
-  (add-hook
-   'kill-buffer-query-functions #'omnigent-workflow--discard-p
-   nil t))
+  (omnigent-editor-setup
+   "workflow"
+   #'omnigent-workflow--summary-text
+   (lambda () omnigent-workflow--busy)
+   (lambda ()
+     (omnigent-editor-keys
+      (unless (omnigent-workflow--viewer-p omnigent-workflow--source)
+        'omnigent-workflow-save)
+      'omnigent-workflow-cancel
+      'omnigent-workflow-settings))))
 
 ;;;###autoload
 (defun omnigent-workflows ()
@@ -8075,8 +8072,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 (defun omnigent-workflow--changed ()
   "Refresh the summary and reopen settings after a change."
-  (set-buffer-modified-p t)
-  (omnigent-workflow--describe)
+  (omnigent-editor-changed)
   (omnigent-workflow-settings))
 
 (defun omnigent-workflow-name ()
@@ -8372,16 +8368,15 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-memory-detail-mode markdown-mode
   "Omnigent Memory"
   "Edit a personal memory: settings above, Markdown content below."
-  (setq-local header-line-format
-              '(:eval
-                (substitute-command-keys
-                 (concat
-                  "  \\[omnigent-memory-save] Save"
-                  "  \\[omnigent-memory-cancel] Cancel"
-                  "  \\[omnigent-memory-settings] Settings"))))
-  (add-hook 'kill-buffer-query-functions #'omnigent-memory--discard-p
-            nil
-            t))
+  (omnigent-editor-setup
+   "memory"
+   #'omnigent-memory--summary-text
+   (lambda () omnigent-memory--busy)
+   (lambda ()
+     (omnigent-editor-keys
+      'omnigent-memory-save
+      'omnigent-memory-cancel
+      'omnigent-memory-settings))))
 
 ;;;###autoload
 (defun omnigent-memory ()
@@ -8521,8 +8516,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive)
   (omnigent-memory--check-detail)
   (setq omnigent-memory--path (omnigent-memory--read-path))
-  (set-buffer-modified-p t)
-  (omnigent-memory--describe)
+  (omnigent-editor-changed)
   (omnigent-memory-settings))
 
 (defun omnigent-memory-description ()
@@ -8531,8 +8525,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (omnigent-memory--check-detail)
   (setq omnigent-memory--description
         (read-string "Description: " omnigent-memory--description))
-  (set-buffer-modified-p t)
-  (omnigent-memory--describe)
+  (omnigent-editor-changed)
   (omnigent-memory-settings))
 
 (defun omnigent-memory--write (data old)
@@ -8570,7 +8563,7 @@ Saving a note under a new path moves it after confirmation."
     (user-error "Save in progress"))
   (unless omnigent-memory--path
     (setq omnigent-memory--path (omnigent-memory--read-path))
-    (omnigent-memory--describe))
+    (omnigent-editor-describe))
   (let* ((original omnigent-memory--original)
          (old (alist-get 'path original))
          (path omnigent-memory--path)
@@ -8825,20 +8818,16 @@ Saving a note under a new path moves it after confirmation."
 (define-derived-mode omnigent-automation-edit-mode markdown-mode
   "Automation"
   "Write automation instructions and edit draft settings."
-  (setq-local
-   header-line-format
-   '(:eval
-     (substitute-command-keys
-      (concat
-       "  \\[omnigent-automation-save] Save"
-       "  \\[omnigent-automation-cancel] Cancel"
-       "  \\[omnigent-automation-settings] Settings"))))
   (setq-local omnigent-automations--server omnigent-server-url)
-  (setq-local omnigent-automations--summary
-              (make-overlay (point-min) (point-max) nil nil t))
-  (add-hook
-   'kill-buffer-query-functions #'omnigent-automations--discard-p
-   nil t))
+  (omnigent-editor-setup
+   "automation"
+   #'omnigent-automations--summary-text
+   (lambda () omnigent-automations--saving)
+   (lambda ()
+     (omnigent-editor-keys
+      'omnigent-automation-save
+      'omnigent-automation-cancel
+      'omnigent-automation-settings))))
 
 (defun omnigent-automation--edit (draft info &optional original)
   "Open DRAFT with server INFO and optional ORIGINAL record."
@@ -8864,7 +8853,7 @@ Saving a note under a new path moves it after confirmation."
       (insert (alist-get 'prompt original))
       (goto-char (point-min))
       (setq buffer-undo-list nil))
-    (omnigent-automations--describe)
+    (omnigent-editor-describe)
     (set-buffer-modified-p nil)))
 
 (defun omnigent-automation-create ()

@@ -2,6 +2,7 @@
 
 ;;; Code:
 (require 'omnigent-transport)
+(require 'omnigent-editor)
 (require 'tabulated-list)
 (require 'outline)
 
@@ -13,7 +14,6 @@
 (defvar-local omnigent-workflow--list nil)
 (defvar-local omnigent-workflow--busy nil)
 (defvar-local omnigent-workflow--detail nil)
-(defvar-local omnigent-workflow--summary nil)
 (defvar-local omnigent-workflow--name nil)
 (defvar-local omnigent-workflow--highlight nil)
 (defvar-local omnigent-workflow--source nil)
@@ -331,13 +331,10 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
     (with-current-buffer buffer
       (omnigent-workflow--load #'omnigent-workflow--rows))))
 
-(defun omnigent-workflow--describe ()
-  "Show pending settings above the editable Markdown."
+(defun omnigent-workflow--summary-text ()
+  "Return the pending settings shown above the editable Markdown."
   (let ((step omnigent-workflow--step))
-    (overlay-put
-     omnigent-workflow--summary 'before-string
-     (propertize
-      (concat
+    (concat
        (format "Workflow     %s\n"
                (or omnigent-workflow--name "Untitled"))
        (if step
@@ -359,8 +356,7 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
              "Describe the workflow below. A numbered list does not create steps.\n"
              "Use Add step in the section menu. Set Dependencies in the step settings."))
           'face 'font-lock-comment-face))
-       "\n──────────────────────────────────────────────────\n")
-      'face 'shadow))))
+       "\n")))
 
 (defun omnigent-workflow--draft (&optional placement)
   "Open the section at point, or insert a step at PLACEMENT."
@@ -416,11 +412,9 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
            (alist-get 'description source))
          ""))
     (goto-char (point-min))
-    (setq
-     buffer-read-only (omnigent-workflow--viewer-p source)
-     omnigent-workflow--summary (make-overlay (point-min) (point-max) nil nil t))
+    (setq buffer-read-only (omnigent-workflow--viewer-p source))
     (set-buffer-modified-p nil)
-    (omnigent-workflow--describe)))
+    (omnigent-editor-describe)))
 
 (defun omnigent-workflow--discard-p ()
   "Confirm before discarding local workflow changes."
