@@ -197,6 +197,36 @@
      nil nil
      (make-list 26 '("Action" . ignore)))))
 
+(ert-deftest omnigent-conversation-session-actions ()
+  "Target the conversation even on a link and reject a changed session."
+  (with-temp-buffer
+    (let ((omnigent-conversation--session-id "source"))
+      (omnigent-conversation-mode))
+    (goto-char (point-min))
+    (let ((inhibit-read-only t))
+      (insert (propertize "link" 'omnigent-session-id "other")))
+    (goto-char (point-min))
+    (let ((omnigent-session-actions '(("Custom" . forward-char)))
+          suffix)
+      (cl-letf (((symbol-function 'transient-setup)
+                 (lambda (prefix _layout _edit &rest args)
+                   (should (eq prefix 'omnigent--row-menu))
+                   (setq suffix
+                         (nth 2 (caar (plist-get args :scope)))))))
+        (should
+         (eq
+          (key-binding (kbd "C-c C-x"))
+          'omnigent-session-action-at-point))
+        (omnigent-session-action-at-point)
+        (should
+         (equal (omnigent-session--session-id-at-point) "source"))
+        (call-interactively suffix)
+        (should (= (point) (1+ (point-min))))
+        (setq-local omnigent-conversation-session-id "changed")
+        (should-error
+         (call-interactively suffix)
+         :type 'user-error)))))
+
 (ert-deftest omnigent-session-action-selects-row ()
   "Offer only commands for the current row and reject changed targets."
   (with-temp-buffer

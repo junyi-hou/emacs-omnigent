@@ -86,7 +86,7 @@ from the search results, and return to the session tree."
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, mute, toggle unread, organize, archive, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file directly and through the creation menu."
+  "Create, mute, toggle unread, organize, archive from the conversation action menu, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file directly and through the creation menu."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -383,8 +383,9 @@ from the search results, and return to the session tree."
                     id `((title . ,generated-title)))
                    (with-current-buffer conversation
                      (omnigent-integration-answering
-                      '(("Archive session .*\\? \\'" . t))
-                      (omnigent-integration-press "C-c C-a")))
+                      '((:menu . "Archive")
+                        ("Archive session .*\\? \\'" . t))
+                      (omnigent-integration-press "C-c C-x")))
                    (omnigent-integration--session-fields
                     id '((archived . t)))
                    (ert-info
