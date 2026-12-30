@@ -382,7 +382,7 @@
     (should
      (string-search
       "Review draft"
-      (overlay-get omnigent-automations--summary 'before-string))))))
+      (omnigent-editor-summary))))))
 
 (defun omnigent-integration-auto-save (name)
   "Save the new draft and return the server record with NAME."
@@ -958,8 +958,7 @@
                (lambda ()
                  (string-search
                   "trigger itself"
-                  (overlay-get
-                   omnigent-automations--summary 'before-string))))))
+                  (omnigent-editor-summary))))))
             (setq saved
                   (omnigent-integration-auto-save "Review draft"))
             (let ((config (alist-get 'trigger_config saved)))

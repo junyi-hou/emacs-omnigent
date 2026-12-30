@@ -70,7 +70,7 @@ can be checked."
 
 (defun omnigent-integration-memory-summary ()
   "Return the settings summary shown above the note content."
-  (overlay-get omnigent-memory--summary 'before-string))
+  (omnigent-editor-summary))
 
 (defmacro omnigent-integration-memory-with-list (paths &rest body)
   "Run BODY in the memory list and delete PATHS afterwards.

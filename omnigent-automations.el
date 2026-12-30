@@ -3,6 +3,7 @@
 ;;; Code:
 
 (require 'omnigent-transport)
+(require 'omnigent-editor)
 (require 'omnigent-faces)
 (require 'omnigent-sessions)
 (require 'tabulated-list)
@@ -336,7 +337,6 @@
 
 (defvar-local omnigent-automations--draft nil)
 (defvar-local omnigent-automations--original nil)
-(defvar-local omnigent-automations--summary nil)
 (defvar-local omnigent-automations--saving nil)
 (defvar-local omnigent-automations--list-buffer nil)
 (defvar-local omnigent-automations--agent-name nil)
@@ -465,13 +465,10 @@
     (user-error
      "Managed event triggers require Continue. Use S or select an external host with t")))
 
-(defun omnigent-automations--describe ()
-  "Display settings above the prompt without inserting them into its text."
+(defun omnigent-automations--summary-text ()
+  "Return the settings shown above the prompt."
   (let ((draft omnigent-automations--draft))
-    (overlay-put
-     omnigent-automations--summary 'before-string
-     (propertize
-      (concat
+    (concat
        (format "Name       %s\n%sAgent      %s\n"
                (or (alist-get 'name draft) "Untitled")
                (if (omnigent-automations--config)
@@ -509,27 +506,13 @@
               "Saved snapshot: %s\n"
             "Copy %s through its last finished reply at save time.\n")
           source))
-       "Runs may wait for approval.\n"
-       "──────────────────────────────────────────────────\n")
-      'face 'shadow))))
+       "Runs may wait for approval.\n")))
 
 (defun omnigent-automations--set (key value)
   "Update draft KEY to VALUE and keep prompt edits intact."
   (unless (equal (alist-get key omnigent-automations--draft) value)
     (setf (alist-get key omnigent-automations--draft) value)
-    (set-buffer-modified-p t)
-    (omnigent-automations--describe)))
-
-(defun omnigent-automations--discard-p ()
-  "Confirm discarding an unsaved draft."
-  (cond
-   (omnigent-automations--saving
-    (message "Saving automation")
-    nil)
-   ((buffer-modified-p)
-    (yes-or-no-p "Discard automation draft? "))
-   (t
-    t)))
+    (omnigent-editor-changed)))
 
 (defun omnigent-automations--rule (frequency time)
   "Build a daily or weekday rule from FREQUENCY and local TIME."
