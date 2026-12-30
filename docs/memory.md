@@ -15,31 +15,42 @@ as an interactive command so users can bind it themselves.
 
 | Menu key | Action |
 |---|---|
-| RET | Read the full entry in a read-only Markdown buffer |
-| e | Edit the Markdown body |
+| RET | Open the entry in memory details mode |
 | d | Edit the description in the minibuffer |
-| c | Create an entry |
+| c | Create an entry in memory details mode |
 | k | Confirm deletion by path |
 | s | Search when the server supports it |
 | g | Reload all entries and the preference |
 | t | Toggle agent access and show the saved preference |
 
+`RET` in the list also opens the entry at point.
+
 Turning off agent access blocks agent reads and writes. Users can still
 inspect and manage saved notes. Reopen the list to verify the setting.
 
-## Paths and drafts
+## Memory details mode
 
-Use one `completing-read` prompt with free input. Offer `/user/`,
-`/feedback/`, project prefixes from saved paths and the current repository
-when known. A path identifies a note. The runner prioritizes matching
-project paths at startup. Paths do not restrict access.
+`omnigent-memory-detail-mode` edits one note in place, like a workflow
+step or an automation draft. Show the path and description in a summary
+above the content. The summary is not part of the buffer text. Edit the
+Markdown content directly below it.
 
-Keep the path fixed during editing. Show the path and description
-in the header and only the note text in the Markdown buffer.
-Ask for an optional description on creation only. Show the active save
-and cancel bindings before the path and description in the editor
-header. The defaults are `C-c C-c` to save and `C-c C-k` to cancel.
-Confirm before discarding changes. Keep drafts on request failure.
+The header shows the active bindings. The defaults are `C-c C-c` to save,
+`C-c C-k` to cancel and `C-c C-o` to open the settings menu. In the
+settings menu, `p` changes the path and `d` changes the description.
+Settings stay local until the user saves. Confirm before discarding
+changes. Keep drafts on request failure.
+
+Use one `completing-read` prompt with free input for the path. Offer
+`/user/`, `/feedback/`, project prefixes from saved paths and the current
+repository when known. A path identifies a note. The runner prioritizes
+matching project paths at startup. Paths do not restrict access. If a new
+note has no path when the user saves, ask for one.
+
+Changing the path of a saved note moves it. Confirm the move on save,
+and show the pending move in the summary. The server has no rename call.
+Write the note at the new path, then delete the old path. If the new path
+already holds a note, keep the draft and write nothing.
 
 ## Server contract
 
@@ -48,8 +59,10 @@ Use authenticated REST requests. Read `memory` and `memory_search` from
 Use `POST /v1/memory/search` for ranked matches. Refresh restores the list.
 Read and update `/v1/settings/managed-memory` with GET and PUT.
 
-Use GET, PUT and DELETE on `/v1/memory/entry`. Read the full note before
-editing. Check again before saving to detect a duplicate path, deletion
-or concurrent edit. The server has no atomic conditional write, so another
-write can still occur between the check and save. Report server errors
-separately from an empty list. Never use local files or TRAMP for storage.
+Use GET, PUT and DELETE on `/v1/memory/entry`. Read the full note
+before editing. Check again before saving to detect a duplicate path,
+deletion or concurrent edit. A move checks both the old and the new
+path. The server has no atomic conditional write, so another write can
+still occur between the check and save. Report server errors
+separately from an empty list. Never use local files or TRAMP for
+storage.
