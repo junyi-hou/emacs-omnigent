@@ -129,15 +129,12 @@ When MISSING is non-nil, deliver nil for a missing entry."
       (markdown-mode))
     (setq-local header-line-format
                 (list
-                 "  "
-                 (format "%s  %s"
+                 (if edit "  C-c C-c Save  C-c C-k Cancel" "")
+                 (format "  %s  %s"
                          path
                          (or description
                              (alist-get 'description entry)
-                             ""))
-                 (if edit
-                     "  C-c C-c Save  C-c C-k Cancel"
-                   "")))
+                             ""))))
     (insert (or (alist-get 'content entry) ""))
     (goto-char (point-min))
     (set-buffer-modified-p nil)

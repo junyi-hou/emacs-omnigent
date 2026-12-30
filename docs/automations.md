@@ -80,6 +80,9 @@ costs. Reserve the session spinner for a future live refresh mode. See the
 
 ## Editor and settings
 
+Keep the save, cancel and settings shortcuts in the editor header so
+they stay visible when the user scrolls.
+
 Open the editor immediately. Keep it open for the entire draft. Users can
 write a long prompt before choosing any settings. The protected summary above
 the separator reflects the draft. Everything below it is the editable Markdown
@@ -88,13 +91,14 @@ prompt, including headings, lists, and code blocks.
 ```text
 *Omnigent Automation: Daily review*
 
+  C-c C-c Save  C-c C-k Cancel  C-c C-o Settings
+
   Name          Daily review
   Schedule      Weekdays at 09:00 America/Los_Angeles
   Session       Copy of “Review recent commits”
   Agent         Codex
   Workspace     devbox:~/projects/emacs-omnigent
 
-  C-c C-o Settings    C-c C-c Save    C-c C-k Cancel
 -------------------------------------------------------
 Review the last 24 hours of commits using these rules.
 ```

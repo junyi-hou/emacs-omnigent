@@ -2515,7 +2515,7 @@ Confirm removal of managed worktrees and local branches before calling."
           (when (commandp (cdr entry))
             (insert-text-button (car entry)
                                 'face
-                                'omnigent-shadow
+                                'link
                                 'omnigent-navigation
                                 (cdr entry)
                                 'action

@@ -36,8 +36,9 @@ project paths at startup. Paths do not restrict access.
 
 Keep the path fixed during editing. Show the path and description
 in the header and only the note text in the Markdown buffer.
-Ask for an optional description on creation only. Use `C-c C-c` to save
-and `C-c C-k` to cancel, as in the quote editor.
+Ask for an optional description on creation only. Show `C-c C-c` to save
+and `C-c C-k` to cancel before the path and description in the editor
+header so long paths do not hide the shortcuts.
 Confirm before discarding changes. Keep drafts on request failure.
 
 ## Server contract

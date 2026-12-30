@@ -16,7 +16,10 @@
 (defun omnigent-integration-workflow-save (list-buffer)
   "Save the draft and return to LIST-BUFFER."
   (let ((draft (current-buffer)))
-    (omnigent-integration-press "C-x C-s")
+    (ert-info
+     ("The workflow header shows save and cancel")
+     (should (equal header-line-format "  C-c C-c Save  C-c C-k Cancel")))
+    (omnigent-integration-press "C-c C-c")
     (ert-info
      ("Saving closes the draft")
      (omnigent-integration--wait
@@ -25,7 +28,7 @@
   (goto-char (point-min)))
 
 (ert-deftest omnigent-integration-workflow-manage ()
-  "Create a draft, add a step, inspect, clone, cancel deletion and delete."
+  "Read instructions, cancel, save, add a step, inspect, clone and delete."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
     (omnigent-integration-with-run
@@ -37,6 +40,36 @@
          (omnigent-integration-run-command #'omnigent-workflows)
          (let ((list-buffer (current-buffer)))
            (omnigent-integration-workflow-ready list-buffer)
+           (omnigent-integration-answering
+            '((omnigent-workflow-menu "c")
+              ("Workflow name" . "Check code"))
+            (omnigent-integration-press "?"))
+           (ert-info
+            ("The empty draft explains how to add and order steps")
+            (should (zerop (buffer-size)))
+            (should
+             (seq-some
+              (lambda (overlay)
+                (let ((hint (overlay-get overlay 'before-string)))
+                  (and hint
+                       (string-search "Add step" hint)
+                       (string-search "Dependencies" hint))))
+              (overlays-in (point-min) (point-max)))))
+           (insert "Discard this")
+           (let ((draft (current-buffer)))
+             (omnigent-integration-answering
+              '(("Discard workflow" . nil))
+              (omnigent-integration-press "C-c C-k"))
+             (ert-info
+              ("Declining keeps the draft intact")
+              (should (equal (buffer-string) "Discard this")))
+             (omnigent-integration-answering
+              '(("Discard workflow" . t))
+              (omnigent-integration-press "C-c C-k"))
+             (ert-info
+              ("Confirming closes the draft")
+              (should-not (buffer-live-p draft))))
+           (switch-to-buffer list-buffer)
            (omnigent-integration-answering
             '((omnigent-workflow-menu "c")
               ("Workflow name" . "Check code"))
@@ -70,14 +103,12 @@
              (omnigent-integration-workflow-save list-buffer)
              (ert-info
               ("The workflow includes the saved step")
-              (should
-               (equal
-                "check"
-                (alist-get
-                 'id
-                 (car
-                  (alist-get
-                   'steps (omnigent-integration--get-json path)))))))
+              (let ((step
+                     (car
+                      (alist-get
+                       'steps (omnigent-integration--get-json path)))))
+                (should (equal "check" (alist-get 'id step)))
+                (should (equal "Check the diff" (alist-get 'goal step)))))
              (omnigent-integration-press "RET")
              (omnigent-integration-workflow-ready list-buffer)
              (let ((detail
