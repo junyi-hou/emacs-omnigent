@@ -349,7 +349,8 @@ Use the HTTP status when available, and always kill the response buffer."
                    (omnigent-transport--parse-response-headers)))
               (funcall callback
                        (or http-status status)
-                       (omnigent-transport--response-body)))))
+                       (unless (eq http-status 204)
+                         (omnigent-transport--response-body))))))
       (when (buffer-live-p response-buffer)
         (kill-buffer response-buffer)))))
 
