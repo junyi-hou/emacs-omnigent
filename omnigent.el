@@ -7834,10 +7834,11 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (when (and items
                   (eq
                    (current-buffer) (window-buffer (selected-window)))
-                  (equal (point) (omnigent--workflow-start))
-                  (bound-and-true-p corfu-mode)
+                  (equal (point) (omnigent--workflow-start)))
+         (if (and (bound-and-true-p corfu-mode)
                   (fboundp 'corfu--auto-complete-deferred))
-         (corfu--auto-complete-deferred))))))
+             (corfu--auto-complete-deferred)
+           (completion-help-at-point)))))))
 
 (define-derived-mode omnigent-workflows-mode tabulated-list-mode
   "Omnigent Workflows"
