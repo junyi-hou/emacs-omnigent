@@ -8,7 +8,7 @@ Choose where to start a run based on the user's entry point.
 | Entry point | Session |
 |---|---|
 | `/workflow` in the composer | Use the current conversation and its context. |
-| `r` in the workflow list or detail buffer | Always create a new session, even if the user opened the list from a conversation. |
+| `M-RET r` in the workflow list or detail buffer | Always create a new session, even if the user opened the list from a conversation. |
 
 ## Composer completion
 
@@ -41,26 +41,32 @@ does not prevent use of an available skill.
 
 Open `M-x omnigent-workflows` without an active session. Show a read-only
 list with columns for name, step count, role, owner, and last update.
-Keep the selected workflow by server ID across refreshes. Press `?` for
-the action menu.
+Keep the selected workflow by server ID across refreshes. Press `RET` in
+`omnigent-workflow-list-mode` to inspect the selected workflow. Press
+`M-RET` for actions on that row. In both views, press `g` to refresh.
 
-| Key | Action |
+| List menu key | Action |
 |---|---|
-| `RET` | Inspect the selected workflow. |
-| `c` | Create a workflow. |
-| `e` | Choose what to edit. |
+| `c` | Open a new, empty workflow. |
 | `r` | Run in a new session. |
 | `C` | Clone the selected workflow. |
 | `d` | Confirm deletion by name, then delete the selected workflow. |
 | `s` | Share an owned workflow with a user or group. |
 | `p` | View current grants. |
 | `u` | Revoke a grant. |
-| `g` | Refresh from the server. |
 
-Show the name and description in the detail buffer. Use the conversation
-plan's folding conventions for steps. Show each step's instructions and
-dependencies. Keep previous runs separate from the saved definition.
-Show run status when available and let the user visit the linked session.
+In `omnigent-workflow-detail-mode`, show the introduction and each step
+as separate sections. Highlight only the section at point. Use `n` and
+`p` to move between headings and `TAB` to fold or unfold a section.
+Press `RET` to open the introduction or step at point. Keep previous
+runs separate and use `RET` on a run link to visit its session. Press
+`q` to kill the detail buffer and close its window.
+
+Press `M-RET` for section actions. Use `a` to append a step from the
+introduction or insert one after the current step. On a step, use `b`
+to insert before it, `m` to change its position, or `d` to remove it
+after confirmation. Generate a unique step ID when adding a step.
+Preserve that ID when renaming or moving the step.
 
 ### Shared workflows
 
@@ -83,20 +89,23 @@ revoking a grant. Revocation leaves existing run sessions intact.
 
 ### Create and edit
 
-Use separate drafts for the name, description, and Markdown instructions
-of individual steps. Provide commands to add, remove, and reorder steps and
-change dependencies. Preserve step IDs when reordering. Keep server metadata
-out of the editable text.
+Create opens a local detail buffer. The server requires a nonempty
+description. Keep any steps added before the first introduction save
+in the local buffer. Ask before discarding them. Reject an empty or
+whitespace-only introduction and explain why. Ask for a name on the
+first save if the user has not set one.
 
-Show instructions above the draft in the comment face. Keep them out
-of the saved text. For a new workflow, explain how to save a description,
-add steps with `e`, and set dependencies. A numbered list in the
-description does not create steps. For other drafts, explain what to
-enter for the name, description, or step goal.
+Open the introduction or a step in `omnigent-workflow-edit-mode`. Show
+the settings and instructions above the Markdown text. Keep them out
+of the saved text. Show instructions in the comment face. Explain
+that a numbered list in the description does not create steps.
+Viewers can read the section but cannot change it.
 
-Show the active save and cancel bindings in the editor header.
-The defaults are `C-c C-c` to save and `C-c C-k` to cancel.
-Ask before discarding the draft. Keep it open if the user declines.
+Show active bindings in the editor header. Use `C-c C-o` to change the
+name and, for a step, its position and dependencies. Update the summary
+as settings change. Use `C-c C-c` to save the section and its settings
+together. Return to that section. Use `C-c C-k` to close the editor.
+Ask before discarding edits. Keep the draft open if the user declines.
 Do not cancel while a save is in progress.
 
 Before updating an existing workflow, check whether
@@ -106,7 +115,7 @@ after a successful save. Saving never starts a run.
 
 ### Start a new run
 
-Press `r` to run the saved version. Allow additional instructions and use
+Press `M-RET r` to run the saved version. Allow additional instructions and use
 the usual [session creation](session-tree.md) choices for the target
 workspace and runner. Cancel before submission without creating a session.
 

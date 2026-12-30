@@ -13,24 +13,48 @@
       (not (buffer-local-value 'omnigent-workflow--busy buffer)))))
   (switch-to-buffer buffer))
 
-(defun omnigent-integration-workflow-save (list-buffer)
-  "Save the draft and return to LIST-BUFFER."
+(defun omnigent-integration-workflow-save (detail)
+  "Save the section and wait for DETAIL to finish loading."
   (let ((draft (current-buffer)))
-    (ert-info
-     ("The workflow header shows save and cancel")
-     (should
-      (equal (format-mode-line header-line-format)
-             "  C-c C-c Save  C-c C-k Cancel")))
     (omnigent-integration-press "C-c C-c")
     (ert-info
-     ("Saving closes the draft")
+     ("Saving closes the draft and restores the workflow")
      (omnigent-integration--wait
-      (lambda () (not (buffer-live-p draft))))))
-  (omnigent-integration-workflow-ready list-buffer)
-  (goto-char (point-min)))
+      (lambda ()
+        (and (not (buffer-live-p draft))
+             (eq (window-buffer (selected-window)) detail))))))
+  (omnigent-integration-workflow-ready detail))
+
+(defun omnigent-integration-workflow-create (name description)
+  "Create an empty workflow and save NAME and DESCRIPTION from its introduction."
+  (let ((list-buffer (current-buffer)))
+    (omnigent-integration-answering
+     '((omnigent-workflow-menu "c"))
+     (omnigent-integration-press "M-RET"))
+    (let ((detail (current-buffer)))
+      (ert-info
+       ("Create opens an empty workflow")
+       (should (derived-mode-p 'omnigent-workflow-detail-mode))
+       (should (string-match-p "Introduction" (buffer-string))))
+      (omnigent-integration-press "RET")
+      (ert-info
+       ("A missing description leaves the editor open")
+       (should-error
+        (omnigent-integration-press "C-c C-c")
+        :type 'user-error)
+       (should (derived-mode-p 'omnigent-workflow-edit-mode)))
+      (insert description)
+      (omnigent-integration-answering
+       `((omnigent-workflow-settings "n") ("Workflow name" . ,name))
+       (omnigent-integration-press "C-c C-o"))
+      (omnigent-integration-workflow-save detail)
+      (omnigent-integration-workflow-ready list-buffer)
+      (goto-char (point-min))
+      detail)))
 
 (ert-deftest omnigent-integration-workflow-manage ()
-  "Read hints, rebind save, cancel, save, add a step, inspect, clone and delete."
+  "Read hints, rebind save, cancel, correct a blank introduction, save a step, inspect with RET,
+clone, cancel deletion and delete."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
     (omnigent-integration-with-run
@@ -43,9 +67,9 @@
          (let ((list-buffer (current-buffer)))
            (omnigent-integration-workflow-ready list-buffer)
            (omnigent-integration-answering
-            '((omnigent-workflow-menu "c")
-              ("Workflow name" . "Check code"))
-            (omnigent-integration-press "?"))
+            '((omnigent-workflow-menu "c"))
+            (omnigent-integration-press "M-RET"))
+           (omnigent-integration-press "RET")
            (ert-info
             ("The empty draft explains how to add and order steps")
             (should (zerop (buffer-size)))
@@ -63,8 +87,9 @@
            (ert-info
             ("The header follows the local save binding")
             (should
-             (equal (format-mode-line header-line-format)
-                    "  C-c s Save  C-c C-k Cancel")))
+             (equal
+              (format-mode-line header-line-format)
+              "  C-c s Save  C-c C-k Cancel  C-c C-o Settings")))
            (insert "Discard this")
            (let ((draft (current-buffer)))
              (omnigent-integration-answering
@@ -79,15 +104,14 @@
              (ert-info
               ("Confirming closes the draft")
               (should-not (buffer-live-p draft))))
+           (omnigent-integration-press "q")
            (switch-to-buffer list-buffer)
-           (omnigent-integration-answering
-            '((omnigent-workflow-menu "c")
-              ("Workflow name" . "Check code"))
-            (omnigent-integration-press "?"))
-           (insert "Review changes")
-           (omnigent-integration-workflow-save list-buffer)
-           (let ((path
-                  (concat "/v1/workflows/" (tabulated-list-get-id))))
+           (let* ((detail
+                   (omnigent-integration-workflow-create
+                    "Check code" "Review changes"))
+                  (path
+                   (concat "/v1/workflows/" (tabulated-list-get-id))))
+             (switch-to-buffer detail)
              (ert-info
               ("The description is saved")
               (should
@@ -97,45 +121,56 @@
                  'description
                  (omnigent-integration--get-json path)))))
              (omnigent-integration-answering
-              '(("Edit workflow" . "Add step")
-                ("New step ID" . "check")
-                ("Step name" . "Check"))
-              (omnigent-integration-press "e")
-              (ert-info
-               ("Adding a step opens a Markdown draft")
-               (omnigent-integration--wait
-                (lambda ()
-                  (with-current-buffer (window-buffer
-                                        (selected-window))
-                    (derived-mode-p 'omnigent-workflow-edit-mode))))))
-             (switch-to-buffer (window-buffer (selected-window)))
-             (insert "Check the diff")
-             (omnigent-integration-workflow-save list-buffer)
+              '((omnigent-workflow-section-menu "a"))
+              (omnigent-integration-press "M-RET"))
              (ert-info
-              ("The workflow includes the saved step")
-              (let ((step
-                     (car
-                      (alist-get
-                       'steps (omnigent-integration--get-json path)))))
-                (should (equal "check" (alist-get 'id step)))
-                (should (equal "Check the diff" (alist-get 'goal step)))))
-             (omnigent-integration-press "RET")
-             (omnigent-integration-workflow-ready list-buffer)
-             (let ((detail
-                    (get-buffer
-                     (format
-                      "*Workflow %s: %s*"
-                      omnigent-server-url (tabulated-list-get-id)))))
-               (omnigent-integration-workflow-ready detail)
+              ("Add opens a Markdown step draft")
+              (should (derived-mode-p 'omnigent-workflow-edit-mode)))
+             (insert "Check the diff")
+             (omnigent-integration-answering
+              '((omnigent-workflow-settings "n" "d")
+                ("Step name" . "Check")
+                ("Depends on" . nil))
+              (omnigent-integration-press "C-c C-o"))
+             (ert-info
+              ("Step settings stay local until the draft is saved")
+              (should-not
+               (length>
+                (alist-get
+                 'steps (omnigent-integration--get-json path))
+                0)))
+             (omnigent-integration-workflow-save detail)
+             (let ((step
+                    (car
+                     (alist-get
+                      'steps (omnigent-integration--get-json path)))))
                (ert-info
-                ("The detail view shows the goal")
+                ("Saving writes the step name and instructions together")
+                (should (equal "step-1" (alist-get 'id step)))
+                (should (equal "Check" (alist-get 'name step)))
                 (should
-                 (string-match-p "Check the diff" (buffer-string))))
-               (omnigent-integration-answering
-                '(("New workflow name" . "Copy code"))
-                (omnigent-integration-press "C"))
-               (omnigent-integration-workflow-ready detail)
-               (omnigent-integration-workflow-ready list-buffer))
+                 (equal "Check the diff" (alist-get 'goal step)))))
+             (ert-info
+              ("Saving returns to the saved step")
+              (should (looking-at-p "◆ Check")))
+             (omnigent-integration-press "RET")
+             (ert-info
+              ("The step editor shows the saved instructions")
+              (should (equal "Check the diff" (buffer-string))))
+             (omnigent-integration-press "C-c C-k")
+             (ert-info
+              ("Cancel restores the detail buffer")
+              (should (eq (current-buffer) detail)))
+             (omnigent-integration-press "q")
+             (ert-info
+              ("Quit kills the detail buffer")
+              (should-not (buffer-live-p detail)))
+             (omnigent-integration-workflow-ready list-buffer)
+             (omnigent-integration-answering
+              '((omnigent-workflow-menu "C")
+                ("New workflow name" . "Copy code"))
+              (omnigent-integration-press "M-RET"))
+             (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("Cloning creates a second workflow")
               (should
@@ -147,8 +182,9 @@
                      "/v1/workflows"))))))
              (goto-char (point-min))
              (omnigent-integration-answering
-              '(("Delete workflow" . nil))
-              (omnigent-integration-press "d"))
+              '((omnigent-workflow-menu "d")
+                ("Delete workflow" . nil))
+              (omnigent-integration-press "M-RET"))
              (ert-info
               ("Declining deletion preserves both workflows")
               (should
@@ -161,8 +197,9 @@
              (dotimes (_ 2)
                (goto-char (point-min))
                (omnigent-integration-answering
-                '(("Delete workflow" . t))
-                (omnigent-integration-press "d"))
+                '((omnigent-workflow-menu "d")
+                  ("Delete workflow" . t))
+                (omnigent-integration-press "M-RET"))
                (omnigent-integration-workflow-ready list-buffer))
              (ert-info
               ("The server list is empty after both deletions")
@@ -173,7 +210,7 @@
                  "/v1/workflows")))))))))))
 
 (ert-deftest omnigent-integration-workflow-run ()
-  "Complete a workflow in chat, then run it from the list in a new session."
+  "Complete a workflow in chat, then run it from the list menu in a new session."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
     (omnigent-integration-with-session
@@ -234,9 +271,10 @@
           '(((text . "Workflow started") (stream . t)))
           [])
          (omnigent-integration-answering
-          '(("Additional instructions" . "Check code")
+          '((omnigent-workflow-menu "r")
+            ("Additional instructions" . "Check code")
             (omnigent--create-menu "RET"))
-          (omnigent-integration-press "r")
+          (omnigent-integration-press "M-RET")
           (ert-info
            ("Running opens a new session")
            (omnigent-integration--wait (lambda () created))
@@ -260,7 +298,8 @@
                'data (omnigent-integration--get-json path)))))))
          (switch-to-buffer list-buffer)
          (omnigent-integration-answering
-          '(("Delete workflow" . t)) (omnigent-integration-press "d"))
+          '((omnigent-workflow-menu "d") ("Delete workflow" . t))
+          (omnigent-integration-press "M-RET"))
          (omnigent-integration-workflow-ready list-buffer))))))
 
 (defun omnigent-integration-workflow-data (path key)
@@ -276,7 +315,7 @@
     (alist-get key (cdr response))))
 
 (ert-deftest omnigent-integration-workflow-sharing ()
-  "Cancel sharing, grant and inspect access, clone as a viewer, then revoke."
+  "Use the menu to cancel sharing, grant access, read as a viewer, clone and revoke."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
     (omnigent-integration-with-run
@@ -290,11 +329,12 @@
          (omnigent-integration-run-command #'omnigent-workflows)
          (let ((list-buffer (current-buffer)))
            (omnigent-integration-workflow-ready list-buffer)
-           (omnigent-integration-answering
-            '(("Workflow name" . "Shared review"))
-            (omnigent-integration-press "c"))
-           (insert "Review the patch")
-           (omnigent-integration-workflow-save list-buffer)
+           (let ((detail
+                  (omnigent-integration-workflow-create
+                   "Shared review" "Review the patch")))
+             (switch-to-buffer detail)
+             (omnigent-integration-press "q")
+             (switch-to-buffer list-buffer))
            (let* ((id (tabulated-list-get-id))
                   (path (concat "/v1/workflows/" id "/permissions")))
              (ert-info
@@ -302,9 +342,10 @@
               (should
                (equal "Owner" (aref (tabulated-list-get-entry) 2))))
              (omnigent-integration-answering
-              '(("User or group ID" . "viewer@example.com")
+              '((omnigent-workflow-menu "s")
+                ("User or group ID" . "viewer@example.com")
                 ("Allow viewer@example.com" . nil))
-              (omnigent-integration-press "s"))
+              (omnigent-integration-press "M-RET"))
              (ert-info
               ("Cancelling grants no access")
               (should
@@ -315,7 +356,7 @@
               '((omnigent-workflow-menu "s")
                 ("User or group ID" . "viewer@example.com")
                 ("Allow viewer@example.com" . t))
-              (omnigent-integration-press "?"))
+              (omnigent-integration-press "M-RET"))
              (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("The server grants read access to the confirmed viewer")
@@ -328,7 +369,9 @@
                  (equal
                   (alist-get 'user_id grant) "viewer@example.com"))
                 (should (= (alist-get 'level grant) 1))))
-             (omnigent-integration-press "p")
+             (omnigent-integration-answering
+              '((omnigent-workflow-menu "p"))
+              (omnigent-integration-press "M-RET"))
              (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("The access list shows the viewer")
@@ -346,12 +389,33 @@
                 (should (equal id (tabulated-list-get-id)))
                 (should
                  (equal "Viewer" (aref (tabulated-list-get-entry) 2)))
-                (should-error
-                 (omnigent-integration-press "e")
-                 :type 'user-error))
+                (should
+                 (eq
+                  (key-binding (kbd "RET"))
+                  #'omnigent-workflow-view)))
+               (omnigent-integration-press "RET")
+               (omnigent-integration-workflow-ready list-buffer)
+               (let ((detail
+                      (get-buffer
+                       (format "*Workflow %s: %s*"
+                               omnigent-server-url
+                               id))))
+                 (omnigent-integration-workflow-ready detail)
+                 (omnigent-integration-press "RET")
+                 (ert-info
+                  ("Viewers can read the introduction but cannot save it")
+                  (should buffer-read-only)
+                  (should (equal "Review the patch" (buffer-string)))
+                  (should-error
+                   (omnigent-integration-press "C-c C-c")
+                   :type 'user-error))
+                 (omnigent-integration-press "C-c C-k")
+                 (omnigent-integration-press "q")
+                 (switch-to-buffer list-buffer))
                (omnigent-integration-answering
-                '(("New workflow name" . "Shared review"))
-                (omnigent-integration-press "C"))
+                '((omnigent-workflow-menu "C")
+                  ("New workflow name" . "Shared review"))
+                (omnigent-integration-press "M-RET"))
                (omnigent-integration-workflow-ready list-buffer)
                (ert-info
                 ("The viewer owns a separate copy with the same name")
@@ -369,9 +433,10 @@
              (omnigent-integration-workflow-ready list-buffer)
              (goto-char (point-min))
              (omnigent-integration-answering
-              '(("Revoke access for" . "viewer@example.com")
+              '((omnigent-workflow-menu "u")
+                ("Revoke access for" . "viewer@example.com")
                 ("Revoke access to" . t))
-              (omnigent-integration-press "u")
+              (omnigent-integration-press "M-RET")
               (omnigent-integration-workflow-ready list-buffer))
              (ert-info
               ("Revocation removes the grant")
