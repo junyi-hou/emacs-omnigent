@@ -635,7 +635,7 @@ into the transcript once on delivery."
   "Read a reply that shows a workspace image, and open the image.
 Journeys, in order:
 1. Ask the agent, read its reply that links a workspace image, and see
-   the image inline.
+   the image and a Mermaid diagram inline.
 2. See a link to a missing image stay text.
 3. Press RET on the image to open the file in a read-only buffer.
 4. See a later assistant message with an embedded image render below
@@ -653,6 +653,7 @@ Journeys, in order:
            (file-name-as-directory
             (expand-file-name "image-workspace"
                               (omnigent-integration-run-root run))))
+          (diagram "```mermaid\ngraph TD\nA-->B\n```")
           (shown "![Build chart](chart.png)")
           (missing "![Old chart](missing.png)"))
      (make-directory workspace t)
@@ -672,6 +673,13 @@ Journeys, in order:
                     (buffer
                      (omnigent-integration--open-session-row id)))
                (with-current-buffer buffer
+                 ;; Supply rendered bytes without requiring a local browser.
+                 (setq-local omnigent-conversation--images
+                             (make-hash-table :test #'equal))
+                 (puthash
+                  '(mermaid . "graph TD\nA-->B\n")
+                  omnigent-integration--workspace-image-png
+                  omnigent-conversation--images)
                  (omnigent-integration-mock-reply
                   run "Workspace image fixture"
                   `(((text
@@ -680,7 +688,9 @@ Journeys, in order:
                         "Here is the chart:\n\n"
                         shown
                         "\n\nThe old one is gone:\n\n"
-                        missing))
+                        missing
+                        "\n\n"
+                        diagram))
                      (stream . t))))
                  (goto-char (point-max))
                  (insert "Workspace image fixture: show the chart")
@@ -714,6 +724,10 @@ Journeys, in order:
                              'failed)))))
                   (should-not
                    (omnigent-integration--rendered-image missing)))
+                 (ert-info
+                  ("See the Mermaid diagram in the reply")
+                  (should
+                   (omnigent-integration--rendered-image diagram)))
                  (ert-info
                   ("Press RET on the image to open the file")
                   (goto-char

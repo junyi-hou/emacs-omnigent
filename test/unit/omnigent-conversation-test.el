@@ -24,6 +24,40 @@
       (omnigent-conversation-next-prompt -1)
       (should (= start (point))))))
 
+(ert-deftest omnigent-conversation-mermaid ()
+  "Render only complete assistant diagrams and reuse their bytes."
+  (with-temp-buffer
+    (let
+        ((source
+          "Before\n\n```mermaid\ngraph TD\nA-->B\n```\n\nAfter\n```mermaid\nunfinished")
+         calls)
+      (insert source)
+      (cl-letf (((symbol-function
+                  'omnigent-conversation--mermaid-render)
+                 (lambda (key)
+                   (push key calls)
+                   (puthash key "png" omnigent-conversation--images)))
+                ((symbol-function
+                  'omnigent-conversation--image-create)
+                 (lambda (bytes _width) (list 'image bytes))))
+        (omnigent-conversation--markdown-apply
+         (point-min) (point-max) t)
+        (should-not calls)
+        (put-text-property
+         (point-min) (point-max) 'omnigent-assistant-message t)
+        (dotimes (_ 2)
+          (omnigent-conversation--markdown-apply
+           (point-min) (point-max) t))
+        (should (equal calls '((mermaid . "graph TD\nA-->B\n"))))
+        (should (equal source (buffer-string)))
+        (goto-char (point-min))
+        (search-forward "```mermaid")
+        (should
+         (equal (get-text-property (point) 'display) '(image "png")))
+        (should-not (get-text-property (point) 'invisible))
+        (search-forward "After")
+        (should-not (get-text-property (point) 'display))))))
+
 (ert-deftest omnigent-conversation-image-fallback ()
   "Keep labels for assistant images that Emacs cannot display."
   (with-temp-buffer
