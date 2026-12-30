@@ -6264,7 +6264,7 @@ Pass available changes and the head commit to CALLBACK."
   (omnigent-session-pull-request-diff '(16)))
 
 (defun omnigent-session-action-at-point ()
-  "Choose a command for the session, project or linked PR at point."
+  "Choose an action for this conversation or the session list row at point."
   (interactive)
   (let* ((row (omnigent-session--row-key))
          (generation omnigent-transport--generation)

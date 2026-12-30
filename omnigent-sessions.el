@@ -2363,9 +2363,10 @@ Confirm removal of managed worktrees and local branches before calling."
                (time-less-p visit updated))))))
 
 (defun omnigent-session--session-id-at-point ()
-  "Return the session ID for the session or linked PR at point."
+  "Return the session ID for this conversation or the row at point."
   (let ((start (line-beginning-position)))
-    (or (get-text-property start 'omnigent-session-id)
+    (or (bound-and-true-p omnigent-conversation-session-id)
+        (get-text-property start 'omnigent-session-id)
         (car (get-text-property start 'omnigent-session-resource)))))
 
 (defvar-local omnigent-session--folded-projects nil)
@@ -2441,9 +2442,13 @@ Confirm removal of managed worktrees and local branches before calling."
    (line-beginning-position) 'omnigent-session-project))
 
 (defun omnigent-session--row-key ()
-  "Return the identity of the row that contains point."
+  "Return the identity of this conversation or the row at point."
   (let ((start (line-beginning-position)))
-    (or (get-text-property start 'omnigent-session-resource)
+    (or (when-let* ((id
+                     (bound-and-true-p
+                      omnigent-conversation-session-id)))
+          (cons 'session id))
+        (get-text-property start 'omnigent-session-resource)
         (when-let* ((id
                      (get-text-property start 'omnigent-session-id)))
           (cons 'session id))
