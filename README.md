@@ -6,6 +6,22 @@ package provides an Emacs client for Omnigent. The Omnigent API enables a
 remote-first workflow in Emacs so you can chat with agents, browse files,
 and review changes without TRAMP.
 
+## Mandatory screencast
+
+The demo below opens a session from the project tree, steers the agent while
+it works, and sends review comments from the workspace diff back to the chat.
+
+![Omnigent for Emacs demo](assets/example.gif)
+
+Other supported features:
+
+- Create, rename, archive, and move sessions and projects.
+- Use slash commands, `@` file references, and file or image uploads.
+- Open a private side chat with `/btw`.
+- Browse, edit, and save files in the remote workspace.
+- Preliminary support for [automations](#automations), [memory](#memory),
+  and [workflows](#workflows).
+
 ## Why Omnigent?
 
 Omnigent separates the Emacs client, the server, and the hosts that run your
@@ -44,28 +60,6 @@ agents. This design gives you four benefits.
   Control](https://code.claude.com/docs/en/remote-control) lets you continue
   a running session on the web or in the Claude mobile app. With Omnigent,
   you can use one mobile client for sessions across agents and hosts.
-
-## Features
-
-The demo below opens a session from the project tree, steers the agent while
-it works, and sends review comments from the workspace diff back to the chat.
-
-![Omnigent for Emacs demo](assets/example.gif)
-
-Other supported features:
-
-- Create, rename, archive, and move sessions and projects.
-- Use slash commands, `@` file references, and file or image uploads.
-- Open a private side chat with `/btw`.
-- Browse, edit, and save files in the remote workspace.
-- Preliminary support for [automations](#automations), [memory](#memory),
-  and [workflows](#workflows).
-
-### Scope
-
-This package supports Emacs-native workflows for communicating with coding
-agents and reviewing their work. Feature parity with other Omnigent clients
-is not a goal.
 
 ## Installation
 
