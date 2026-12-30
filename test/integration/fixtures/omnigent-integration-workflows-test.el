@@ -331,7 +331,20 @@
               '(("Revoke access for" . "viewer@example.com")
                 ("Revoke access to" . t))
               (omnigent-integration-press "u")
-              (omnigent-integration-workflow-ready list-buffer))
+              (ert-info
+               ("The confirmed revoke request completes")
+               (unwind-protect
+                   (omnigent-integration-workflow-ready list-buffer)
+                 (when (buffer-local-value
+                        'omnigent-workflow--busy list-buffer)
+                   (message
+                    "Pending requests: %S, prompts: %S, server: %s"
+                    omnigent-transport--requests
+                    omnigent-integration--asked
+                    (omnigent-integration--log-text
+                     (process-buffer
+                      (omnigent-integration--server-process
+                       omnigent-server-url))))))))
              (ert-info
               ("Revocation removes the grant")
               (should
