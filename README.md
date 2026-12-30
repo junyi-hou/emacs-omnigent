@@ -72,6 +72,11 @@ workspace patches.
 
 Optional Emacs integration:
 
+- To display Mermaid diagrams inline in agent replies, install
+  [markdown-mermaid](https://github.com/pasunboneleve/markdown-mermaid)
+  and Mermaid CLI (`npm install -g @mermaid-js/mermaid-cli`). Emacs runs
+  `mmdc` locally for complete `mermaid` code blocks. If rendering fails,
+  Emacs shows the source.
 - **Corfu** is the only supported autocomplete frontend for conversation
   buffers. To opt in, install Corfu 2.7 or later and set
   `omnigent-completion-frontend` to `corfu`.

@@ -2504,7 +2504,8 @@ the call returns a session ID."
 
 (defun omnigent-conversation--insert-message-body (id item)
   "Insert the body of message ITEM with ID in content order."
-  (let ((content (alist-get 'content item))
+  (let ((start (point))
+        (content (alist-get 'content item))
         (ready (omnigent-conversation--message-complete-p id item)))
     (if (and (equal (alist-get 'type item) "message")
              (equal (alist-get 'role item) "assistant")
@@ -2535,6 +2536,8 @@ the call returns a session ID."
          (if ready
              (propertize text 'omnigent-conversation-markdown id)
            text))))
+    (when (and ready (equal (alist-get 'role item) "assistant"))
+      (put-text-property start (point) 'omnigent-assistant-message t))
     (insert "\n\n")))
 
 (defun omnigent-conversation--sub-agent-p (item)
@@ -2987,7 +2990,7 @@ font with a different glyph width."
 (declare-function omnigent--workspace-link-path "omnigent" (path))
 
 (defvar-local omnigent-conversation--images nil
-  "Hash table from image link path to bytes, `pending' or `failed'.")
+  "Hash table from image path or Mermaid key to bytes, `pending' or `failed'.")
 
 (defconst omnigent-conversation--image-regexp
   (rx
@@ -3135,16 +3138,132 @@ Return non-nil if the region contains an image link."
                  start stop 'help-echo "Open workspace image")))))))
     found))
 
+(defvar markdown-mermaid-mmdc-path)
+(declare-function markdown-mermaid--generate-theme-config
+                  "markdown-mermaid"
+                  (file-path))
+
+(defun omnigent-conversation--mermaid-finish
+    (buffer key directory process _event)
+  "Cache the diagram from PROCESS in BUFFER under KEY and remove DIRECTORY."
+  (when (memq (process-status process) '(exit signal))
+    (unwind-protect
+        (when (buffer-live-p buffer)
+          (let ((bytes
+                 (and (zerop (process-exit-status process))
+                      (ignore-errors
+                        (with-temp-buffer
+                          (set-buffer-multibyte nil)
+                          (insert-file-contents-literally
+                           (expand-file-name "chart.png" directory))
+                          (buffer-string))))))
+            (with-current-buffer buffer
+              (puthash
+               key (or bytes 'failed) omnigent-conversation--images)
+              (when bytes
+                (omnigent-conversation--image-refresh key)))))
+      (delete-directory directory t))))
+
+(defun omnigent-conversation--mermaid-render (key)
+  "Render the Mermaid source in KEY locally and refresh its images."
+  (let ((buffer (current-buffer))
+        (default-directory temporary-file-directory)
+        directory)
+    (puthash key 'pending omnigent-conversation--images)
+    (condition-case nil
+        (progn
+          (require 'markdown-mermaid)
+          (unless markdown-mermaid-mmdc-path
+            (error "No mmdc"))
+          (setq directory (make-temp-file "omnigent-mermaid-" t))
+          (let ((default-directory
+                 (file-name-as-directory directory)))
+            (markdown-mermaid--generate-theme-config "theme.json")
+            (with-temp-file "chart.mmd"
+              (insert (cdr key)))
+            (make-process
+             :name "omnigent-mermaid"
+             :noquery t
+             :command
+             (list
+              markdown-mermaid-mmdc-path
+              "-i"
+              "chart.mmd"
+              "-o"
+              "chart.png"
+              "-c"
+              "theme.json"
+              "-b"
+              "transparent")
+             :sentinel
+             (apply-partially #'omnigent-conversation--mermaid-finish
+                              buffer key directory))))
+      (error
+       (when directory
+         (delete-directory directory t))
+       (puthash key 'failed omnigent-conversation--images)))))
+
+(defun omnigent-conversation--mermaid-images (begin text width)
+  "Display complete Mermaid fences in fontified TEXT at BEGIN within WIDTH."
+  (let ((offset 0))
+    (while (string-match (rx
+                          line-start
+                          (* blank)
+                          (>= 3 "`")
+                          (* blank)
+                          "mermaid"
+                          (* blank)
+                          "\n")
+                         text
+                         offset)
+      (setq offset (match-end 0))
+      (when-let* ((start (match-beginning 0))
+                  ((< offset (length text)))
+                  ((get-text-property
+                    (- offset 2) 'markdown-gfm-block-begin
+                    text))
+                  (code
+                   (get-text-property offset 'markdown-gfm-code text))
+                  (stop (1- (cadr code)))
+                  ((< stop (length text)))
+                  (close
+                   (get-text-property stop 'markdown-gfm-block-end
+                                      text))
+                  (key
+                   (cons
+                    'mermaid
+                    (substring-no-properties text offset stop))))
+        (unless omnigent-conversation--images
+          (setq omnigent-conversation--images
+                (make-hash-table :test #'equal)))
+        (let ((from (+ begin start))
+              (to (+ begin (1- (cadr close)))))
+          (put-text-property from to 'omnigent-conversation-image key)
+          (unless (gethash key omnigent-conversation--images)
+            (omnigent-conversation--mermaid-render key))
+          (when-let* ((bytes
+                       (gethash key omnigent-conversation--images))
+                      ((stringp bytes))
+                      (image
+                       (omnigent-conversation--image-create
+                        bytes (* (max 1 width) (frame-char-width)))))
+            (remove-text-properties from to '(invisible nil))
+            (put-text-property from to 'display image)))))))
+
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
   (let* ((text (buffer-substring-no-properties begin end))
+         (mermaid
+          (and hide
+               (get-text-property begin 'omnigent-assistant-message)
+               (string-match-p "mermaid" text)))
          (images
           (and hide
                (string-match-p
                 omnigent-conversation--image-regexp text)))
          (width
           (and hide
-               (or images (string-match-p "^[ \t]*|" text))
+               (or mermaid images (string-match-p "^[ \t]*|" text))
                (omnigent-conversation--table-width)))
          (prefix (and width (get-text-property begin 'line-prefix)))
          (prefix-width
@@ -3232,6 +3351,10 @@ Return non-nil if the region contains an image link."
     (when (and images
                (omnigent-conversation--markdown-images
                 begin end (- width prefix-width)))
+      (setq table t))
+    (when mermaid
+      (omnigent-conversation--mermaid-images
+       begin text (- width prefix-width))
       (setq table t))
     (when table
       (add-hook 'window-size-change-functions
