@@ -7802,34 +7802,45 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
                 (car omnigent-workflow--cache)
                 (omnigent-workflow--account)))
               (items (cdr omnigent-workflow--cache)))
-    (let ((names
-           (mapcar (lambda (item) (alist-get 'name item)) items)))
+    (let ((choices
+           (mapcar
+            (lambda (item)
+              (let ((name (alist-get 'name item)))
+                (cons
+                 (if (omnigent-workflow--viewer-p item)
+                     (format "%s (%s, %s)"
+                             name
+                             (alist-get 'owner_display_name item)
+                             (alist-get 'id item))
+                   name)
+                 item)))
+            items)))
       (list
-       start (point) names
+       start (point) (mapcar #'car choices)
        :company-prefix-length t
        :annotation-function
        (lambda (name)
-         (let ((item
-                (cl-find
-                 name
-                 items
-                 :key (lambda (i) (alist-get 'name i))
-                 :test #'equal)))
-           (concat
-            "  "
-            (string-join (split-string
-                          (or (alist-get 'description item) ""))
-                         " "))))
+         (concat
+          "  "
+          (string-join (split-string
+                        (or (alist-get
+                             'description
+                             (cdr (assoc name choices)))
+                            ""))
+                       " ")))
        :exit-function
        (lambda (name status)
-         (when (and (memq status '(finished sole exact))
-                    (member name names)
-                    (equal
-                     name
-                     (buffer-substring-no-properties start (point))))
+         (when-let* ((item (cdr (assoc name choices)))
+                     ((memq status '(finished sole exact)))
+                     ((equal
+                       name
+                       (buffer-substring-no-properties
+                        start (point)))))
            (delete-region start (point))
-           (insert
-            (prin1-to-string (substring-no-properties name)) " ")))
+           (insert (prin1-to-string (alist-get 'name item)))
+           (when (omnigent-workflow--viewer-p item)
+             (insert (format " (ID %s)" (alist-get 'id item))))
+           (insert " ")))
        :exclusive 'no))))
 
 (defun omnigent--workflow-trigger ()
@@ -7837,8 +7848,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (when (and (eq last-command-event ?\s)
              (equal (point) (omnigent--workflow-start))
              (not omnigent-workflow--busy))
-    (omnigent-workflow--pages
-     ""
+    (omnigent-workflow--load
      (lambda (items)
        (when (and items
                   (eq
@@ -7851,9 +7861,13 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 (define-derived-mode omnigent-workflows-mode tabulated-list-mode
   "Omnigent Workflows"
-  "List personal workflows.  Press ? for actions."
+  "List owned and shared workflows.  Press ? for actions."
   (setq tabulated-list-format
-        [("Name" 42 t) ("Steps" 8 t) ("Updated" 17 t)])
+        [("Name" 32 t)
+         ("Steps" 7 t)
+         ("Role" 8 t)
+         ("Owner" 20 t)
+         ("Updated" 17 t)])
   (tabulated-list-init-header))
 
 (define-derived-mode omnigent-workflow-detail-mode special-mode
@@ -7868,7 +7882,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 ;;;###autoload
 (defun omnigent-workflows ()
-  "Browse personal workflows on the current server."
+  "Browse owned and shared workflows on the current server."
   (interactive)
   (let ((owner (omnigent-workflow--account)))
     (pop-to-buffer
@@ -7876,6 +7890,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
       (format "*Omnigent Workflows: %s*" omnigent-server-url)))
     (unless (equal owner omnigent-workflow--owner)
       (omnigent-workflows-mode)
+      (let ((inhibit-read-only t))
+        (erase-buffer))
       (setq omnigent-workflow--owner owner))
     (omnigent-workflow-refresh)))
 
@@ -7884,7 +7900,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive)
   (if omnigent-workflow--item
       (omnigent-workflow--selected #'omnigent-workflow--render)
-    (omnigent-workflow--pages "" #'omnigent-workflow--rows)))
+    (omnigent-workflow--load #'omnigent-workflow--rows)))
 
 (defun omnigent-workflow-view ()
   "Inspect the selected workflow."
@@ -7892,6 +7908,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (omnigent-workflow--selected
    (lambda (item)
      (let ((list-buffer (current-buffer))
+           (sharing omnigent-workflow--sharing)
            (owner omnigent-workflow--owner))
        (pop-to-buffer
         (get-buffer-create
@@ -7901,6 +7918,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
        (omnigent-workflow-detail-mode)
        (setq
         omnigent-workflow--list list-buffer
+        omnigent-workflow--sharing sharing
         omnigent-workflow--owner owner)
        (omnigent-workflow--render item)))))
 
@@ -7924,6 +7942,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (defun omnigent-workflow-edit ()
   "Choose a workflow field or step to edit."
   (interactive)
+  (unless (omnigent-workflow--owned-p)
+    (user-error "Select a workflow you own"))
   (let ((action
          (completing-read "Edit workflow: "
                           '("Name"
@@ -7968,6 +7988,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (defun omnigent-workflow-delete ()
   "Delete a workflow after confirmation."
   (interactive)
+  (unless (omnigent-workflow--owned-p)
+    (user-error "Select a workflow you own"))
   (let* ((id (omnigent-workflow--id))
          (name
           (if omnigent-workflow--item
@@ -8009,19 +8031,99 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
              omnigent--create-draft omnigent-session-agent-overrides))
            (omnigent--create-open-menu)))))))
 
+(defun omnigent-workflow-share ()
+  "Grant a user or group access to view, run and clone this workflow."
+  (interactive)
+  (let* ((path (omnigent-workflow--permissions-path))
+         (name (alist-get 'name (omnigent-workflow--current)))
+         (recipient (string-trim (read-string "User or group ID: "))))
+    (when (string-empty-p recipient)
+      (user-error "Enter a user or group ID"))
+    (when (yes-or-no-p
+           (format "Allow %s to view, run and clone %s? "
+                   recipient
+                   name))
+      (omnigent-workflow--request
+       "PUT" path
+       (lambda (grant)
+         (message "Shared %s with %s"
+                  name
+                  (alist-get 'user_id grant)))
+       `((user_id . ,recipient) (level . 1))))))
+
+(defun omnigent-workflow-permissions ()
+  "Show current user and group grants for this workflow."
+  (interactive)
+  (let ((path (omnigent-workflow--permissions-path))
+        (name (alist-get 'name (omnigent-workflow--current))))
+    (omnigent-workflow--pages
+     path
+     (lambda (grants)
+       (with-help-window "*Omnigent Workflow Access*"
+         (princ (format "Access to %s\n\n" name))
+         (if grants
+             (dolist (grant grants)
+               (princ
+                (format "%s  %s\n"
+                        (alist-get 'user_id grant)
+                        (or (alist-get 'display_name grant) ""))))
+           (princ "No grants.\n")))))))
+
+(defun omnigent-workflow-revoke ()
+  "Revoke a selected user or group grant."
+  (interactive)
+  (let ((path (omnigent-workflow--permissions-path))
+        (name (alist-get 'name (omnigent-workflow--current))))
+    (omnigent-workflow--pages
+     path
+     (lambda (grants)
+       (if (not grants)
+           (message "No grants for %s" name)
+         (let* ((ids
+                 (mapcar
+                  (lambda (grant) (alist-get 'user_id grant)) grants))
+                (id
+                 (completing-read "Revoke access for: " ids nil t)))
+           (when (and (member id ids)
+                      (yes-or-no-p
+                       (format "Revoke access to %s for %s? "
+                               name id)))
+             (omnigent-workflow--request
+              "DELETE" (concat path "/" (url-hexify-string id))
+              (lambda (_)
+                (message "Revoked access to %s for %s"
+                         name id))))))))))
+
 (transient-define-prefix
  omnigent-workflow-menu () "Manage saved workflows."
- ["Workflows"
-  ("RET"
-   "View"
-   omnigent-workflow-view
+ ["Workflows" ("RET" "View" omnigent-workflow-view
    :if
    (lambda () (derived-mode-p 'omnigent-workflows-mode)))
   ("c" "Create" omnigent-workflow-create)
-  ("e" "Edit" omnigent-workflow-edit)
+  ("e"
+   "Edit"
+   omnigent-workflow-edit
+   :if omnigent-workflow--owned-p)
   ("C" "Clone" omnigent-workflow-clone)
-  ("d" "Delete" omnigent-workflow-delete)
-  ("r" "Run in new session" omnigent-workflow-run)
+  ("d"
+   "Delete"
+   omnigent-workflow-delete
+   :if omnigent-workflow--owned-p)
+  ("s"
+   "Share"
+   omnigent-workflow-share
+   :if omnigent-workflow--shareable-p)
+  ("p"
+   "View access"
+   omnigent-workflow-permissions
+   :if omnigent-workflow--shareable-p)
+  ("u"
+   "Revoke access"
+   omnigent-workflow-revoke
+   :if omnigent-workflow--shareable-p)
+  ("r"
+   "Run in new session"
+   omnigent-workflow-run)
   ("g" "Refresh" omnigent-workflow-refresh)])
 
 (dolist (map
@@ -8030,6 +8132,9 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
           omnigent-workflow-detail-mode-map))
   (keymap-set map "?" #'omnigent-workflow-menu)
   (keymap-set map "c" #'omnigent-workflow-create)
+  (keymap-set map "s" #'omnigent-workflow-share)
+  (keymap-set map "p" #'omnigent-workflow-permissions)
+  (keymap-set map "u" #'omnigent-workflow-revoke)
   (keymap-set map "e" #'omnigent-workflow-edit)
   (keymap-set map "C" #'omnigent-workflow-clone)
   (keymap-set map "d" #'omnigent-workflow-delete)

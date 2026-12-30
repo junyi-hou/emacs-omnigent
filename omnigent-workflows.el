@@ -1,4 +1,4 @@
-;;; omnigent-workflows.el --- Personal workflows -*- lexical-binding: t; -*-
+;;; omnigent-workflows.el --- Saved workflows -*- lexical-binding: t; -*-
 
 ;;; Code:
 (require 'omnigent-transport)
@@ -8,6 +8,8 @@
 (defvar omnigent-workflow--cache nil)
 (defvar-local omnigent-workflow--owner nil)
 (defvar-local omnigent-workflow--item nil)
+(defvar-local omnigent-workflow--items nil)
+(defvar-local omnigent-workflow--sharing nil)
 (defvar-local omnigent-workflow--list nil)
 (defvar-local omnigent-workflow--busy nil)
 (defvar-local omnigent-workflow--build nil)
@@ -18,10 +20,12 @@
   (list
    omnigent-server-url omnigent-transport--generation
    (secure-hash
-    'sha256 (prin1-to-string (omnigent-transport--auth-headers)))))
+    'sha256 (prin1-to-string (omnigent-transport--request-headers)))))
 
-(defun omnigent-workflow--request (method suffix done &optional data)
-  "Send METHOD and DATA to workflow SUFFIX and call DONE in this buffer."
+(defun omnigent-workflow--request
+    (method suffix done &optional data failed)
+  "Send METHOD and DATA to workflow SUFFIX and call DONE in this buffer.
+A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
   (let ((buffer (current-buffer))
         (owner (omnigent-workflow--account)))
     (when (and omnigent-workflow--owner
@@ -31,7 +35,10 @@
       (user-error "Workflow request in progress"))
     (setq omnigent-workflow--busy t)
     (omnigent-transport-request
-     method (concat "/v1/workflows" suffix)
+     method
+     (if suffix
+         (concat "/v1/workflows" suffix)
+       "/v1/info")
      (lambda (status body)
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
@@ -46,33 +53,109 @@
             (t
              (message "%s"
                       (omnigent-transport-error-message
-                       "Workflows" status body)))))))
+                       "Workflows" status body))
+             (when failed
+               (funcall failed)))))))
      data)))
 
-(defun omnigent-workflow--pages (path done &optional cursor previous)
-  "Collect PATH pages after CURSOR and pass PREVIOUS and new rows to DONE."
-  (omnigent-workflow--request
-   "GET"
-   (concat
-    path
-    (when cursor
-      (concat
-       (if (string-empty-p path)
-           "?after="
-         "?before=")
-       (url-hexify-string cursor))))
-   (lambda (body)
-     (let ((rows (nconc previous (append (alist-get 'data body) nil)))
-           (next (alist-get 'next_cursor body)))
-       (if next
-           (omnigent-workflow--pages path done next rows)
-         (when (string-empty-p path)
-           (setq omnigent-workflow--cache
-                 (cons (omnigent-workflow--account) rows)))
-         (funcall done rows))))))
+(defun omnigent-workflow--pages
+    (path done &optional cursor previous failed)
+  "Pass PREVIOUS and new PATH rows after CURSOR to DONE or call FAILED."
+  (omnigent-workflow--request "GET"
+                              (concat
+                               path
+                               (when cursor
+                                 (concat
+                                  (if (string-suffix-p "/runs" path)
+                                      "?before="
+                                    "?after=")
+                                  (url-hexify-string cursor))))
+                              (lambda (body)
+                                (let ((rows
+                                       (nconc
+                                        previous
+                                        (append
+                                         (or (alist-get 'data body)
+                                             (alist-get
+                                              'permissions body))
+                                         nil)))
+                                      (next
+                                       (alist-get 'next_cursor body)))
+                                  (if next
+                                      (omnigent-workflow--pages
+                                       path done
+                                       next rows failed)
+                                    (funcall done rows))))
+                              nil failed))
+
+(defun omnigent-workflow--load (done)
+  "Deliver personal and shared definitions to DONE for the current account."
+  (setq omnigent-workflow--sharing nil)
+  (omnigent-workflow--pages
+   ""
+   (lambda (owned)
+     (let* ((finish
+             (lambda (items)
+               (setq omnigent-workflow--cache
+                     (cons (omnigent-workflow--account) items))
+               (funcall done items)))
+            (personal (lambda () (funcall finish owned))))
+       (omnigent-workflow--request "GET" nil
+                                   (lambda (info)
+                                     (setq omnigent-workflow--sharing
+                                           (eq
+                                            t
+                                            (alist-get
+                                             'workflow_sharing info)))
+                                     (if omnigent-workflow--sharing
+                                         (omnigent-workflow--pages
+                                          "/shared"
+                                          (lambda (shared)
+                                            (funcall
+                                             finish
+                                             (append owned shared)))
+                                          nil nil personal)
+                                       (funcall personal)))
+                                   nil personal)))))
+
+(defun omnigent-workflow--viewer-p (item)
+  "Return non-nil when ITEM belongs to someone else."
+  (equal (alist-get 'viewer_role item) "viewer"))
+
+(defun omnigent-workflow--current ()
+  "Return the selected definition or list summary."
+  (or omnigent-workflow--item
+      (when-let* ((id (tabulated-list-get-id)))
+        (cl-find
+         id
+         omnigent-workflow--items
+         :key (lambda (item) (alist-get 'id item))
+         :test #'equal))))
+
+(defun omnigent-workflow--owned-p ()
+  "Return non-nil when the selected workflow belongs to this account."
+  (when-let* ((item (omnigent-workflow--current)))
+    (not (omnigent-workflow--viewer-p item))))
+
+(defun omnigent-workflow--shareable-p ()
+  "Return non-nil when the owner can manage permissions here."
+  (and omnigent-workflow--sharing
+       (omnigent-workflow--owned-p)
+       (eq t (alist-get 'shareable (omnigent-workflow--current)))))
+
+(defun omnigent-workflow--permissions-path ()
+  "Return the selected workflow's permissions path or explain the restriction."
+  (unless (omnigent-workflow--owned-p)
+    (user-error "Select a workflow you own"))
+  (unless omnigent-workflow--sharing
+    (user-error "Workflow sharing is unavailable"))
+  (unless (omnigent-workflow--shareable-p)
+    (user-error "Clone this workflow to share the copy"))
+  (concat "/" (omnigent-workflow--id) "/permissions"))
 
 (defun omnigent-workflow--rows (items)
   "Display ITEMS and retain the selected workflow."
+  (setq omnigent-workflow--items items)
   (setq tabulated-list-entries
         (mapcar
          (lambda (item)
@@ -87,6 +170,12 @@
                "0")
               (t
                "?"))
+             (if (omnigent-workflow--viewer-p item)
+                 "Viewer"
+               "Owner")
+             (if (omnigent-workflow--viewer-p item)
+                 (or (alist-get 'owner_display_name item) "")
+               "Me")
              (format-time-string "%Y-%m-%d %H:%M"
                                  (alist-get 'updated_at item)))))
          items))
@@ -120,9 +209,11 @@
     (erase-buffer)
     (insert
      (alist-get 'name item)
-     "\n\n"
-     (or (alist-get 'description item) "")
-     "\n")
+     (if (omnigent-workflow--viewer-p item)
+         (format "  (Viewer, shared by %s)"
+                 (or (alist-get 'owner_display_name item) "unknown"))
+       "")
+     "\n\n" (or (alist-get 'description item) "") "\n")
     (mapc
      (lambda (step)
        (insert
@@ -162,7 +253,7 @@
   (setq omnigent-workflow--cache nil)
   (when (buffer-live-p list-buffer)
     (with-current-buffer list-buffer
-      (omnigent-workflow--pages "" #'omnigent-workflow--rows)))
+      (omnigent-workflow--load #'omnigent-workflow--rows)))
   (when id
     (dolist (buffer (buffer-list))
       (when (and (eq
