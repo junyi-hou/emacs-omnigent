@@ -273,6 +273,8 @@ The menu filters built-in changes by PR state and workspace permissions."
 (defcustom omnigent-session-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
+    (define-key map (kbd "n") #'next-line)
+    (define-key map (kbd "p") #'previous-line)
     (define-key map (kbd "RET") #'omnigent-session-open-at-point)
     (define-key map (kbd "TAB") #'omnigent-session-toggle-tree)
     (define-key map (kbd "<tab>") #'omnigent-session-toggle-tree)

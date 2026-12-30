@@ -2468,7 +2468,9 @@ Confirm removal of managed worktrees and local branches before calling."
               (push key before)
             (push key after)))
         (forward-line 1))
-      (nconc (nreverse after) before))))
+      (cons
+       (get-text-property start 'omnigent-navigation)
+       (nconc (nreverse after) before)))))
 
 (defun omnigent-session-render ()
   "Render the session list and restore point to the best surviving row."
@@ -2476,6 +2478,7 @@ Confirm removal of managed worktrees and local branches before calling."
     (with-current-buffer buffer
       (let* ((window-rows
               (list (cons nil (omnigent-session--row-preferences))))
+             tree-start
              (inhibit-read-only t)
              (sessions
               (sort (seq-remove
@@ -2505,6 +2508,24 @@ Confirm removal of managed worktrees and local branches before calling."
               (push (cons window (omnigent-session--row-preferences))
                     window-rows))))
         (erase-buffer)
+        (dolist (entry
+                 '(("⚙ Workflows" . omnigent-workflows)
+                   ("◷ Automations" . omnigent-automations)
+                   ("◇ Memory" . omnigent-memory)))
+          (when (commandp (cdr entry))
+            (insert-text-button (car entry)
+                                'face
+                                'omnigent-shadow
+                                'omnigent-navigation
+                                (cdr entry)
+                                'action
+                                (lambda (button)
+                                  (call-interactively
+                                   (button-get
+                                    button 'omnigent-navigation))))
+            (insert "\n")))
+        (put-text-property (1- (point)) (point) 'line-spacing 1.0)
+        (setq tree-start (point))
         (setq omnigent-session--family-members
               (make-hash-table :test 'equal))
         (let ((line-width
@@ -2620,7 +2641,10 @@ Confirm removal of managed worktrees and local branches before calling."
         (let ((positions (make-hash-table :test 'equal)))
           (goto-char (point-min))
           (while (not (eobp))
-            (when-let* ((key (omnigent-session--row-key)))
+            (when-let* ((key
+                         (or (get-text-property
+                              (point) 'omnigent-navigation)
+                             (omnigent-session--row-key))))
               (puthash key (point) positions))
             (forward-line 1))
           (dolist (entry window-rows)
@@ -2630,7 +2654,7 @@ Confirm removal of managed worktrees and local branches before calling."
                         (lambda (key)
                           (gethash key positions))
                         (cdr entry))
-                       (point-min))))
+                       tree-start)))
               (if window
                   (set-window-point window position)
                 (goto-char position)))))))))

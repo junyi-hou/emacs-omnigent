@@ -355,6 +355,30 @@
           (should-not
            (omnigent-session--updated-since-visit-p session)))))))
 
+(ert-deftest omnigent-session-navigation-buttons ()
+  "Keep point on the tree initially and preserve the selected button."
+  (let ((omnigent-sessions '(((id . "a") (title . "First"))))
+        (buffer (get-buffer-create "*omnigent-sessions*")))
+    (unwind-protect
+        (with-current-buffer buffer
+          (omnigent-session-mode)
+          (cl-letf (((symbol-function 'omnigent-workflows)
+                     #'omnigent-automations))
+            (omnigent-session-render)
+            (should (looking-at "▾ Unassigned"))
+            (goto-char (point-min))
+            (dolist (label
+                     '("⚙ Workflows" "◷ Automations" "◇ Memory"))
+              (should
+               (equal (button-label (button-at (point))) label))
+              (forward-line 1))
+            (forward-line -1)
+            (omnigent-session-render)
+            (should (looking-at "◇ Memory"))
+            (should (eq (key-binding (kbd "p")) #'previous-line))
+            (should (eq (key-binding (kbd "n")) #'next-line))))
+      (kill-buffer buffer))))
+
 (ert-deftest omnigent-session-render-truncates-title-to-window-width
     ()
   "Keep a long session title on one line before its age label."
@@ -372,7 +396,9 @@
                      (lambda (_) "2d")))
             (omnigent-session-render))
           (should
-           (equal (buffer-string) "▾ Unassigned\n    A ve… 2d\n")))
+           (equal
+            (buffer-substring (point) (point-max))
+            "▾ Unassigned\n    A ve… 2d\n")))
       (when-let* ((buffer (get-buffer "*omnigent-sessions*")))
         (kill-buffer buffer)))))
 
@@ -4206,7 +4232,6 @@ quotes go before the block, and commit moves the block to the composer."
                 '(space :align-to (- right 6)))))
             (let ((omnigent-session--folded-projects '(unassigned)))
               (omnigent-session-render)
-              (goto-char (point-min))
               (should (looking-at "▸ Unassigned !$"))
               (should
                (eq
@@ -6444,7 +6469,6 @@ Add nothing to the transcript."
           (should-not
            (string-match-p "Family sibling" (buffer-string)))
           (should (string-match-p "Standalone" (buffer-string)))
-          (goto-char (point-min))
           (forward-line 1)
           (omnigent-session-toggle-tree)
           (should

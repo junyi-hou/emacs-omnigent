@@ -313,6 +313,15 @@ folding only changes which rows are visible.
 ## Session list
 
 Use `*omnigent-sessions*`, with a mode derived from `special-mode`.
+Show a vertical list of buttons above the project tree. Use a subdued
+face and align the icons with the project arrows. Show `⚙ Workflows`
+when `omnigent-workflows` is available, then `◷ Automations` and
+`◇ Memory`. Each button opens its own buffer on click or `RET`.
+
+Start point on the first project. Use `n` and `p` to move between rows.
+Leave one line of visual space below Memory so that one keypress moves
+between Memory and the first project. Keep the selected button on refresh.
+
 Group root sessions by server project. Show sessions without a project
 under Unassigned. Press `A` to search archived titles and messages.
 Confirm a match to restore and open it. Sort each group by most recent update first. Create
