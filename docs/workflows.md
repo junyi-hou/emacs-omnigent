@@ -94,7 +94,8 @@ add steps with `e`, and set dependencies. A numbered list in the
 description does not create steps. For other drafts, explain what to
 enter for the name, description, or step goal.
 
-Show `C-c C-c` to save and `C-c C-k` to cancel in the editor header.
+Show the active save and cancel bindings in the editor header.
+The defaults are `C-c C-c` to save and `C-c C-k` to cancel.
 Ask before discarding the draft. Keep it open if the user declines.
 Do not cancel while a save is in progress.
 

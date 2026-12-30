@@ -129,7 +129,13 @@ When MISSING is non-nil, deliver nil for a missing entry."
       (markdown-mode))
     (setq-local header-line-format
                 (list
-                 (if edit "  C-c C-c Save  C-c C-k Cancel" "")
+                 (if edit
+                     '(:eval
+                       (substitute-command-keys
+                        (concat
+                         "  \\[omnigent-memory-save] Save"
+                         "  \\[omnigent-memory-cancel] Cancel")))
+                   "")
                  (format "  %s  %s"
                          path
                          (or description
