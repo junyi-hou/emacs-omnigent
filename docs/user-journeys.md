@@ -21,6 +21,7 @@ and how to update this list.
 | Send a message while the agent is busy, reopen the conversation and see it until the agent takes it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-saved-message`) |
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
+| Complete a saved workflow in chat and create, edit, inspect, clone, run and delete personal workflows | `omnigent-integration-workflows-test.el` |
 | Create, inspect, edit and delete a personal memory, and change agent access | `omnigent-integration-memory-test.el` |
 | Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |
 | See the spinner and muted fold marker for running background processes and read their commands | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-background-processes`) |
