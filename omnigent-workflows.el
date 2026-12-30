@@ -239,7 +239,7 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
        (format "Read only    Shared by %s"
                (alist-get 'owner_display_name item)))
       (t
-       "RET Edit    M-RET Actions    g Refresh")))
+       "RET Edit    ? Actions    g Refresh")))
     (erase-buffer)
     (omnigent-workflow--section-text
      'intro

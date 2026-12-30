@@ -7867,7 +7867,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 (define-derived-mode omnigent-workflow-list-mode tabulated-list-mode
   "Omnigent Workflows"
-  "List owned and shared workflows.  Press M-RET for actions."
+  "List owned and shared workflows.  Press ? for actions."
   (setq tabulated-list-format
         [("Name" 32 t)
          ("Steps" 7 t)
@@ -8330,14 +8330,14 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    :if (lambda () (alist-get 'id omnigent-workflow--item)))])
 
 (keymap-set
- omnigent-workflow-list-mode-map "M-RET" #'omnigent-workflow-menu)
+ omnigent-workflow-list-mode-map "?" #'omnigent-workflow-menu)
 (keymap-set
  omnigent-workflow-list-mode-map "RET" #'omnigent-workflow-view)
 (keymap-set
  omnigent-workflow-list-mode-map "g" #'omnigent-workflow-refresh)
 (keymap-set
  omnigent-workflow-detail-mode-map
- "M-RET"
+ "?"
  #'omnigent-workflow-section-menu)
 (keymap-set
  omnigent-workflow-detail-mode-map "RET" #'omnigent-workflow-edit)

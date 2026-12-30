@@ -29,8 +29,7 @@
   "Create an empty workflow and save NAME and DESCRIPTION from its introduction."
   (let ((list-buffer (current-buffer)))
     (omnigent-integration-answering
-     '((omnigent-workflow-menu "c"))
-     (omnigent-integration-press "M-RET"))
+     '((omnigent-workflow-menu "c")) (omnigent-integration-press "?"))
     (let ((detail (current-buffer)))
       (ert-info
        ("Create opens an empty workflow")
@@ -68,7 +67,7 @@ clone, cancel deletion and delete."
            (omnigent-integration-workflow-ready list-buffer)
            (omnigent-integration-answering
             '((omnigent-workflow-menu "c"))
-            (omnigent-integration-press "M-RET"))
+            (omnigent-integration-press "?"))
            (omnigent-integration-press "RET")
            (ert-info
             ("The empty draft explains how to add and order steps")
@@ -122,7 +121,7 @@ clone, cancel deletion and delete."
                  (omnigent-integration--get-json path)))))
              (omnigent-integration-answering
               '((omnigent-workflow-section-menu "a"))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (ert-info
               ("Add opens a Markdown step draft")
               (should (derived-mode-p 'omnigent-workflow-edit-mode)))
@@ -169,7 +168,7 @@ clone, cancel deletion and delete."
              (omnigent-integration-answering
               '((omnigent-workflow-menu "C")
                 ("New workflow name" . "Copy code"))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("Cloning creates a second workflow")
@@ -184,7 +183,7 @@ clone, cancel deletion and delete."
              (omnigent-integration-answering
               '((omnigent-workflow-menu "d")
                 ("Delete workflow" . nil))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (ert-info
               ("Declining deletion preserves both workflows")
               (should
@@ -199,7 +198,7 @@ clone, cancel deletion and delete."
                (omnigent-integration-answering
                 '((omnigent-workflow-menu "d")
                   ("Delete workflow" . t))
-                (omnigent-integration-press "M-RET"))
+                (omnigent-integration-press "?"))
                (omnigent-integration-workflow-ready list-buffer))
              (ert-info
               ("The server list is empty after both deletions")
@@ -274,7 +273,7 @@ clone, cancel deletion and delete."
           '((omnigent-workflow-menu "r")
             ("Additional instructions" . "Check code")
             (omnigent--create-menu "RET"))
-          (omnigent-integration-press "M-RET")
+          (omnigent-integration-press "?")
           (ert-info
            ("Running opens a new session")
            (omnigent-integration--wait (lambda () created))
@@ -299,7 +298,7 @@ clone, cancel deletion and delete."
          (switch-to-buffer list-buffer)
          (omnigent-integration-answering
           '((omnigent-workflow-menu "d") ("Delete workflow" . t))
-          (omnigent-integration-press "M-RET"))
+          (omnigent-integration-press "?"))
          (omnigent-integration-workflow-ready list-buffer))))))
 
 (defun omnigent-integration-workflow-data (path key)
@@ -345,7 +344,7 @@ clone, cancel deletion and delete."
               '((omnigent-workflow-menu "s")
                 ("User or group ID" . "viewer@example.com")
                 ("Allow viewer@example.com" . nil))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (ert-info
               ("Cancelling grants no access")
               (should
@@ -356,7 +355,7 @@ clone, cancel deletion and delete."
               '((omnigent-workflow-menu "s")
                 ("User or group ID" . "viewer@example.com")
                 ("Allow viewer@example.com" . t))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("The server grants read access to the confirmed viewer")
@@ -371,7 +370,7 @@ clone, cancel deletion and delete."
                 (should (= (alist-get 'level grant) 1))))
              (omnigent-integration-answering
               '((omnigent-workflow-menu "p"))
-              (omnigent-integration-press "M-RET"))
+              (omnigent-integration-press "?"))
              (omnigent-integration-workflow-ready list-buffer)
              (ert-info
               ("The access list shows the viewer")
@@ -415,7 +414,7 @@ clone, cancel deletion and delete."
                (omnigent-integration-answering
                 '((omnigent-workflow-menu "C")
                   ("New workflow name" . "Shared review"))
-                (omnigent-integration-press "M-RET"))
+                (omnigent-integration-press "?"))
                (omnigent-integration-workflow-ready list-buffer)
                (ert-info
                 ("The viewer owns a separate copy with the same name")
@@ -436,7 +435,7 @@ clone, cancel deletion and delete."
               '((omnigent-workflow-menu "u")
                 ("Revoke access for" . "viewer@example.com")
                 ("Revoke access to" . t))
-              (omnigent-integration-press "M-RET")
+              (omnigent-integration-press "?")
               (omnigent-integration-workflow-ready list-buffer))
              (ert-info
               ("Revocation removes the grant")

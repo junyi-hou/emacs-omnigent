@@ -8,7 +8,7 @@ Choose where to start a run based on the user's entry point.
 | Entry point | Session |
 |---|---|
 | `/workflow` in the composer | Use the current conversation and its context. |
-| `M-RET r` in the workflow list or detail buffer | Always create a new session, even if the user opened the list from a conversation. |
+| `? r` in the workflow list or detail buffer | Always create a new session, even if the user opened the list from a conversation. |
 
 ## Composer completion
 
@@ -43,7 +43,7 @@ Open `M-x omnigent-workflows` without an active session. Show a read-only
 list with columns for name, step count, role, owner, and last update.
 Keep the selected workflow by server ID across refreshes. Press `RET` in
 `omnigent-workflow-list-mode` to inspect the selected workflow. Press
-`M-RET` for actions on that row. In both views, press `g` to refresh.
+`?` for actions on that row. In both views, press `g` to refresh.
 
 | List menu key | Action |
 |---|---|
@@ -62,7 +62,7 @@ Press `RET` to open the introduction or step at point. Keep previous
 runs separate and use `RET` on a run link to visit its session. Press
 `q` to kill the detail buffer and close its window.
 
-Press `M-RET` for section actions. Use `a` to append a step from the
+Press `?` for section actions. Use `a` to append a step from the
 introduction or insert one after the current step. On a step, use `b`
 to insert before it, `m` to change its position, or `d` to remove it
 after confirmation. Generate a unique step ID when adding a step.
@@ -115,7 +115,7 @@ after a successful save. Saving never starts a run.
 
 ### Start a new run
 
-Press `M-RET r` to run the saved version. Allow additional instructions and use
+Press `? r` to run the saved version. Allow additional instructions and use
 the usual [session creation](session-tree.md) choices for the target
 workspace and runner. Cancel before submission without creating a session.
 

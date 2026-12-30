@@ -22,7 +22,7 @@ and how to update this list.
 | Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Open Automations and Memory from the links in the session list | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-navigation`) |
-| Complete a workflow in chat, create with `M-RET`, read hints, check a custom binding, cancel edits, correct a blank introduction, save a step, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |
+| Complete a workflow in chat, create with `?`, read hints, check a custom binding, cancel edits, correct a blank introduction, save a step, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |
 | Share a workflow, inspect grants, read and clone as a viewer and revoke access | `omnigent-integration-workflows-test.el` |
 | Check the draft shortcuts, create, inspect, edit and delete a personal memory, and change agent access | `omnigent-integration-memory-test.el` |
 | Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |

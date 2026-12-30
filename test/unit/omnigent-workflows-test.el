@@ -3,19 +3,26 @@
 (require 'omnigent)
 
 (ert-deftest omnigent-workflow-menu-bindings ()
-  "Use contextual menus, direct refresh and section navigation."
-  (with-temp-buffer
-    (omnigent-workflow-list-mode)
-    (should (eq (key-binding (kbd "M-RET")) #'omnigent-workflow-menu))
-    (should (eq (key-binding (kbd "RET")) #'omnigent-workflow-view))
-    (should (eq (key-binding "g") #'omnigent-workflow-refresh))
-    (omnigent-workflow-detail-mode)
+  "Bind contextual menus, direct refresh and section navigation."
+  (let ((list-map omnigent-workflow-list-mode-map)
+        (detail-map omnigent-workflow-detail-mode-map))
+    (should
+     (eq (keymap-lookup list-map "?") #'omnigent-workflow-menu))
+    (should
+     (eq (keymap-lookup list-map "RET") #'omnigent-workflow-view))
+    (should
+     (eq (keymap-lookup list-map "g") #'omnigent-workflow-refresh))
     (should
      (eq
-      (key-binding (kbd "M-RET")) #'omnigent-workflow-section-menu))
-    (should (eq (key-binding (kbd "RET")) #'omnigent-workflow-edit))
-    (should (eq (key-binding "q") #'kill-buffer-and-window))
-    (should (eq (key-binding "g") #'omnigent-workflow-refresh))))
+      (keymap-lookup detail-map "?")
+      #'omnigent-workflow-section-menu))
+    (should
+     (eq (keymap-lookup detail-map "RET") #'omnigent-workflow-edit))
+    (should
+     (eq (keymap-lookup detail-map "q") #'kill-buffer-and-window))
+    (should
+     (eq
+      (keymap-lookup detail-map "g") #'omnigent-workflow-refresh))))
 
 (ert-deftest omnigent-workflow-step-draft ()
   "Stage changes, restore the moved step and highlight only that section."
