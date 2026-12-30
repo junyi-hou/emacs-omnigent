@@ -44,3 +44,29 @@
     (should
      (string-match-p
       "ID abc.*Check API" (alist-get 'arguments data)))))
+
+(ert-deftest omnigent-workflow-completion-trigger ()
+  "Show native completion without inserting a candidate or changing a later draft."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let ((omnigent-conversation--prompt-start
+             (copy-marker (point)))
+            (omnigent--conversation-command-skills
+             '(("/workflow" . "Run")))
+            (last-command-event ?\s)
+            callback
+            shown)
+        (cl-letf (((symbol-function 'omnigent-workflow--pages)
+                   (lambda (_path done) (setq callback done)))
+                  ((symbol-function 'completion-help-at-point)
+                   (lambda () (setq shown t))))
+          (insert "/workflow ")
+          (omnigent--workflow-trigger)
+          (funcall callback '(((name . "Review"))))
+          (should shown)
+          (should (equal (buffer-string) "/workflow "))
+          (setq shown nil)
+          (insert "Something else")
+          (funcall callback '(((name . "Review"))))
+          (should-not shown))))))
