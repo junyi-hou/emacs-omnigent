@@ -7885,7 +7885,13 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-workflow-edit-mode markdown-mode
   "Omnigent Workflow Draft"
   "Edit a workflow draft."
-  (setq-local header-line-format "  C-c C-c Save  C-c C-k Cancel"))
+  (setq-local
+   header-line-format
+   '(:eval
+     (substitute-command-keys
+      (concat
+       "  \\[omnigent-workflow-save] Save"
+       "  \\[omnigent-workflow-cancel] Cancel")))))
 
 ;;;###autoload
 (defun omnigent-workflows ()
@@ -7935,10 +7941,12 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (let ((name (read-string "Workflow name: ")))
     (omnigent-workflow--draft
      name "" nil
-     (concat
-      "1. Describe the workflow below and save it.\n"
-      "2. In the list, press e and choose Add step for each step.\n"
-      "3. Use e and Dependencies to make one step wait for another.\n")
+     (substitute-command-keys
+      (concat
+       "\\<omnigent-workflows-mode-map>"
+       "1. Describe the workflow below and save it.\n"
+       "2. In the list, press \\[omnigent-workflow-edit] and choose Add step for each step.\n"
+       "3. Choose Dependencies to make one step wait for another.\n"))
      (lambda (description)
        (list (cons 'name name) (cons 'description description))))))
 
@@ -7983,7 +7991,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
               action (or (alist-get field item) "") item
               (if (eq field 'name)
                   "Enter the workflow name on one line.\n"
-                "Describe the workflow. Use e in the list to add steps.\n")
+                "Describe the workflow. Add steps from the workflow list.\n")
               (lambda (text)
                 (list
                  (cons
@@ -8561,8 +8569,14 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-automation-edit-mode markdown-mode
   "Automation"
   "Write automation instructions and edit draft settings."
-  (setq-local header-line-format
-              "  C-c C-c Save  C-c C-k Cancel  C-c C-o Settings")
+  (setq-local
+   header-line-format
+   '(:eval
+     (substitute-command-keys
+      (concat
+       "  \\[omnigent-automation-save] Save"
+       "  \\[omnigent-automation-cancel] Cancel"
+       "  \\[omnigent-automation-settings] Settings"))))
   (setq-local omnigent-automations--server omnigent-server-url)
   (setq-local omnigent-automations--summary
               (make-overlay (point-min) (point-max) nil nil t))

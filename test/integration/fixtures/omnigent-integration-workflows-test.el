@@ -18,7 +18,9 @@
   (let ((draft (current-buffer)))
     (ert-info
      ("The workflow header shows save and cancel")
-     (should (equal header-line-format "  C-c C-c Save  C-c C-k Cancel")))
+     (should
+      (equal (format-mode-line header-line-format)
+             "  C-c C-c Save  C-c C-k Cancel")))
     (omnigent-integration-press "C-c C-c")
     (ert-info
      ("Saving closes the draft")
@@ -28,7 +30,7 @@
   (goto-char (point-min)))
 
 (ert-deftest omnigent-integration-workflow-manage ()
-  "Read instructions, cancel, save, add a step, inspect, clone and delete."
+  "Read hints, rebind save, cancel, save, add a step, inspect, clone and delete."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
     (omnigent-integration-with-run
@@ -55,6 +57,14 @@
                        (string-search "Add step" hint)
                        (string-search "Dependencies" hint))))
               (overlays-in (point-min) (point-max)))))
+           (use-local-map (copy-keymap (current-local-map)))
+           (local-unset-key (kbd "C-c C-c"))
+           (local-set-key (kbd "C-c s") #'omnigent-workflow-save)
+           (ert-info
+            ("The header follows the local save binding")
+            (should
+             (equal (format-mode-line header-line-format)
+                    "  C-c s Save  C-c C-k Cancel")))
            (insert "Discard this")
            (let ((draft (current-buffer)))
              (omnigent-integration-answering

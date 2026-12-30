@@ -80,8 +80,9 @@ costs. Reserve the session spinner for a future live refresh mode. See the
 
 ## Editor and settings
 
-Keep the save, cancel and settings shortcuts in the editor header so
-they stay visible when the user scrolls.
+Show the active save, cancel and settings bindings in the editor
+header so they stay visible when the user scrolls. The example shows
+the default bindings.
 
 Open the editor immediately. Keep it open for the entire draft. Users can
 write a long prompt before choosing any settings. The protected summary above

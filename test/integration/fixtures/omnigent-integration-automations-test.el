@@ -362,7 +362,7 @@
   (ert-info
    ("The header shows save, cancel and settings")
    (should
-    (equal header-line-format
+    (equal (format-mode-line header-line-format)
            "  C-c C-c Save  C-c C-k Cancel  C-c C-o Settings")))
   (insert "# Instructions\n\n- Review changes")
   (omnigent-integration-answering
