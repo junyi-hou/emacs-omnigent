@@ -88,7 +88,17 @@ of individual steps. Provide commands to add, remove, and reorder steps and
 change dependencies. Preserve step IDs when reordering. Keep server metadata
 out of the editable text.
 
-Save with `C-x C-s`. Before updating an existing workflow, check whether
+Show instructions above the draft in the comment face. Keep them out
+of the saved text. For a new workflow, explain how to save a description,
+add steps with `e`, and set dependencies. A numbered list in the
+description does not create steps. For other drafts, explain what to
+enter for the name, description, or step goal.
+
+Show `C-c C-c` to save and `C-c C-k` to cancel in the editor header.
+Ask before discarding the draft. Keep it open if the user declines.
+Do not cancel while a save is in progress.
+
+Before updating an existing workflow, check whether
 the server copy changed since editing began. On conflict or save failure,
 keep the draft and report the problem. Refresh the list and detail buffer
 after a successful save. Saving never starts a run.

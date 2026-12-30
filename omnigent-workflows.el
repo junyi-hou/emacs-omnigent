@@ -271,8 +271,8 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
             (omnigent-workflow--selected
              #'omnigent-workflow--render)))))))
 
-(defun omnigent-workflow--draft (label text original build)
-  "Edit TEXT under LABEL and use BUILD to create the update to ORIGINAL."
+(defun omnigent-workflow--draft (label text original hint build)
+  "Show HINT above TEXT under LABEL.  Use BUILD to update ORIGINAL."
   (let ((list-buffer (or omnigent-workflow--list (current-buffer)))
         (owner omnigent-workflow--owner))
     (pop-to-buffer
@@ -284,8 +284,11 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
      omnigent-workflow--source original
      omnigent-workflow--build build)
     (insert text)
-    (set-buffer-modified-p nil)
-    (message "C-x C-s saves this workflow draft")))
+    (overlay-put (make-overlay (point-min) (point-min))
+                 'before-string
+                 (propertize hint 'face 'font-lock-comment-face))
+    (goto-char (point-min))
+    (set-buffer-modified-p nil)))
 
 (defun omnigent-workflow--save (data &optional original)
   "Write DATA after checking ORIGINAL or the draft source for changes."
@@ -382,6 +385,7 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
                (read-string "Step name: " (alist-get 'name step))))
           (omnigent-workflow--draft
            name (or (alist-get 'goal step) "") item
+           "Describe what this step should do and its expected result.\n"
            (lambda (text)
              (setf
               (alist-get 'name step) name

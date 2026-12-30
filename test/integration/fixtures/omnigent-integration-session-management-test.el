@@ -86,7 +86,7 @@ from the search results, and return to the session tree."
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-navigation ()
-  "Open Automations and Memory from the session list."
+  "Open Automations and Memory from links in the session list."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -106,6 +106,7 @@ from the search results, and return to the session tree."
           (goto-char (point-min))
           (should (search-forward (car entry) nil t))
           (beginning-of-line)
+          (should (eq (button-get (button-at (point)) 'face) 'link))
           (omnigent-integration-press "RET")
           (should (derived-mode-p (cdr entry)))))))))
 

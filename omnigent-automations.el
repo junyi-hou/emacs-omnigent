@@ -510,7 +510,7 @@
             "Copy %s through its last finished reply at save time.\n")
           source))
        "Runs may wait for approval.\n"
-       "\nC-c C-o Settings    C-c C-c Save    C-c C-k Cancel\n──────────────────────────────────────────────────\n")
+       "──────────────────────────────────────────────────\n")
       'face 'shadow))))
 
 (defun omnigent-automations--set (key value)

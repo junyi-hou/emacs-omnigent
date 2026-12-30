@@ -12,7 +12,7 @@
   (switch-to-buffer buffer))
 
 (ert-deftest omnigent-integration-memory-manage ()
-  "Create, read, edit, describe and delete a personal note."
+  "Check the draft header, save, read, edit and delete a note."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=memory")))
     (omnigent-integration-with-run
@@ -31,6 +31,12 @@
               ("Description" . "Tests"))
             (omnigent-integration-press "?"))
            (should (derived-mode-p 'markdown-mode))
+           (ert-info
+            ("Save and cancel precede the memory path")
+            (should
+             (string-prefix-p
+              "  C-c C-c Save  C-c C-k Cancel  /user/testing"
+              (format-mode-line header-line-format))))
            (insert "Run tests")
            (omnigent-integration-press "C-c C-c")
            (let ((draft (current-buffer)))

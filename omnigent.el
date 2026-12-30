@@ -7884,7 +7884,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 
 (define-derived-mode omnigent-workflow-edit-mode markdown-mode
   "Omnigent Workflow Draft"
-  "Edit a workflow draft and save with C-x C-s.")
+  "Edit a workflow draft."
+  (setq-local header-line-format "  C-c C-c Save  C-c C-k Cancel"))
 
 ;;;###autoload
 (defun omnigent-workflows ()
@@ -7934,6 +7935,10 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (let ((name (read-string "Workflow name: ")))
     (omnigent-workflow--draft
      name "" nil
+     (concat
+      "1. Describe the workflow below and save it.\n"
+      "2. In the list, press e and choose Add step for each step.\n"
+      "3. Use e and Dependencies to make one step wait for another.\n")
      (lambda (description)
        (list (cons 'name name) (cons 'description description))))))
 
@@ -7944,6 +7949,16 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    (funcall omnigent-workflow--build
             (buffer-substring-no-properties
              (point-min) (point-max)))))
+
+(defun omnigent-workflow-cancel ()
+  "Discard this workflow draft after confirmation."
+  (interactive)
+  (unless omnigent-workflow--build
+    (user-error "No workflow draft"))
+  (when omnigent-workflow--busy
+    (user-error "Save in progress"))
+  (when (yes-or-no-p "Discard workflow draft? ")
+    (kill-buffer)))
 
 (defun omnigent-workflow-edit ()
   "Choose a workflow field or step to edit."
@@ -7966,6 +7981,9 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
            (let ((field (intern (downcase action))))
              (omnigent-workflow--draft
               action (or (alist-get field item) "") item
+              (if (eq field 'name)
+                  "Enter the workflow name on one line.\n"
+                "Describe the workflow. Use e in the list to add steps.\n")
               (lambda (text)
                 (list
                  (cons
@@ -8151,7 +8169,9 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (keymap-set
  omnigent-workflow-detail-mode-map "TAB" #'outline-toggle-children)
 (keymap-set
- omnigent-workflow-edit-mode-map "C-x C-s" #'omnigent-workflow-save)
+ omnigent-workflow-edit-mode-map "C-c C-c" #'omnigent-workflow-save)
+(keymap-set
+ omnigent-workflow-edit-mode-map "C-c C-k" #'omnigent-workflow-cancel)
 
 (define-derived-mode omnigent-memory-mode tabulated-list-mode
   "Omnigent Memory"
@@ -8541,6 +8561,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-automation-edit-mode markdown-mode
   "Automation"
   "Write automation instructions and edit draft settings."
+  (setq-local header-line-format
+              "  C-c C-c Save  C-c C-k Cancel  C-c C-o Settings")
   (setq-local omnigent-automations--server omnigent-server-url)
   (setq-local omnigent-automations--summary
               (make-overlay (point-min) (point-max) nil nil t))

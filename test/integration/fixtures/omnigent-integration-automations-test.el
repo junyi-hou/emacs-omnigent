@@ -359,6 +359,11 @@
 (defun omnigent-integration-auto-draft (rule)
   "Compose a multiline prompt and configure RULE through the menu."
   (omnigent-integration-press "c")
+  (ert-info
+   ("The header shows save, cancel and settings")
+   (should
+    (equal header-line-format
+           "  C-c C-c Save  C-c C-k Cancel  C-c C-o Settings")))
   (insert "# Instructions\n\n- Review changes")
   (omnigent-integration-answering
    `((omnigent-automation-settings "n" "s" "z" "a" "RET")
@@ -395,7 +400,7 @@
         (omnigent-integration-auto-request "GET" "")))))))
 
 (ert-deftest omnigent-integration-automations-create ()
-  "Compose a prompt, configure its recurrence, then save once."
+  "Check the header, compose a prompt, set recurrence and save."
   (omnigent-integration-auto-task
     (omnigent-integration-auto-draft
      "FREQ=DAILY;BYHOUR=13;BYMINUTE=15")
