@@ -6299,21 +6299,27 @@ Pass available changes and the head commit to CALLBACK."
                   head))))))))))
 
 (defun omnigent-session-open-at-point ()
-  "Open the session or linked PR at point."
+  "Open the navigation button, session or linked PR at point."
   (interactive)
-  (if-let* ((resource
-             (get-text-property
-              (line-beginning-position) 'omnigent-session-resource)))
-      (browse-url (cdr resource))
-    (let* ((id (omnigent-session--session-id-at-point))
-           (session (and id (omnigent-sessions-row id))))
-      (unless session
-        (user-error "No session at point"))
-      (let ((side-chat (alist-get 'omnigent-side-chat session)))
-        (omnigent--open id
-                        (or (alist-get 'title session)
-                            (and side-chat "Side chat"))
-                        side-chat)))))
+  (let* ((start (line-beginning-position))
+         (command (get-text-property start 'omnigent-navigation))
+         (resource
+          (get-text-property start 'omnigent-session-resource)))
+    (cond
+     (command
+      (call-interactively command))
+     (resource
+      (browse-url (cdr resource)))
+     (t
+      (let* ((id (omnigent-session--session-id-at-point))
+             (session (and id (omnigent-sessions-row id))))
+        (unless session
+          (user-error "No session at point"))
+        (let ((side-chat (alist-get 'omnigent-side-chat session)))
+          (omnigent--open id
+                          (or (alist-get 'title session)
+                              (and side-chat "Side chat"))
+                          side-chat)))))))
 
 (defun omnigent-session--search-complete ()
   "Show completions for the session search input."

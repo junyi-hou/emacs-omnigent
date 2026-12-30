@@ -85,6 +85,30 @@ from the search results, and return to the session tree."
      ("The server returns the resource status")
      (omnigent-integration--wait (lambda () result)))))
 
+(ert-deftest omnigent-integration-session-navigation ()
+  "Open Automations and Memory from the session list."
+  (omnigent-integration-with-run
+   run
+   (let ((omnigent-server-url
+          (omnigent-integration-run-server-url run))
+         (omnigent-auth-token-function nil))
+     (save-window-excursion
+       (omnigent-integration-run-command #'omnigent-session-list)
+       (ert-info
+        ("The session list opens in the sidebar")
+        (should (get-buffer-window "*omnigent-sessions*")))
+       (dolist (entry
+                '(("◷ Automations" . omnigent-automations-mode)
+                  ("◇ Memory" . omnigent-memory-mode)))
+         (select-window (get-buffer-window "*omnigent-sessions*"))
+         (ert-info
+          ((format "RET opens %s from the sidebar" (car entry)))
+          (goto-char (point-min))
+          (should (search-forward (car entry) nil t))
+          (beginning-of-line)
+          (omnigent-integration-press "RET")
+          (should (derived-mode-p (cdr entry)))))))))
+
 (ert-deftest omnigent-integration-session-management ()
   "Create, mute, toggle unread, organize, archive, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file directly and through the creation menu."
   (omnigent-integration-with-run
