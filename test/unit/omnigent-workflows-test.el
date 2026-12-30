@@ -36,7 +36,7 @@
   (let* ((fields
           (omnigent-workflow--run-fields
            '((id . "abc") (name . "Review")) "Check API"))
-         (input (aref (alist-get 'initial_items fields) 0))
+         (input (alist-get 'initial_input fields))
          (data (alist-get 'data input)))
     (should (equal (alist-get 'workflow_id fields) "abc"))
     (should (equal (alist-get 'type input) "slash_command"))

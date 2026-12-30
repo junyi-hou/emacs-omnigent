@@ -315,7 +315,7 @@
              ((kind . "skill")
               (name . "workflow")
               (arguments . ,args))))))
-    `((workflow_id . ,id) (initial_items . ,(vector event)))))
+    `((workflow_id . ,id) (initial_input . ,event))))
 
 (provide 'omnigent-workflows)
 ;;; omnigent-workflows.el ends here

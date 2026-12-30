@@ -1528,17 +1528,19 @@ When MENU is non-nil, restore the draft after a failed request."
 
 (defun omnigent--create-send (draft menu)
   "Send DRAFT and restore MENU after a failed request when non-nil."
-  (let* ((fields (copy-alist (cdr draft)))
-         (selection (alist-get 'worktree_selection fields))
-         (routing (omnigent--create-routing-p))
-         (prompt
-          (and routing
-               (read-string "First message to route and send: "))))
-    (when (and (alist-get 'workflow_id fields)
-               (equal (alist-get 'host_type fields) "managed"))
-      (setf (alist-get 'initial_input fields)
-            (aref (alist-get 'initial_items fields) 0))
-      (setq fields (assq-delete-all 'initial_items fields)))
+  (let*
+      ((fields (copy-alist (cdr draft)))
+       (selection (alist-get 'worktree_selection fields))
+       (routing (omnigent--create-routing-p))
+       ;; External hosts accept skills through session events.  Managed
+       ;; hosts consume initial_input while provisioning the runner.
+       (workflow
+        (and (alist-get 'workflow_id fields)
+             (equal (alist-get 'host_type fields) "external")
+             (alist-get 'initial_input fields)))
+       (prompt
+        (and routing
+             (read-string "First message to route and send: "))))
     (when routing
       (when (string-blank-p prompt)
         (user-error "Smart Routing requires a first message"))
@@ -1610,12 +1612,19 @@ When MENU is non-nil, restore the draft after a failed request."
        (car draft) fields
        (lambda (status body)
          (omnigent-sessions--created status body)
-         (when (and (or harness prompt)
+         (when (and (or harness prompt workflow)
                     (omnigent-transport-success-p status)
                     (listp body)
                     (alist-get 'id body))
            (setq buffer
                  (omnigent-sessions-buffer (alist-get 'id body)))
+           (when (and workflow buffer)
+             (with-current-buffer buffer
+               (omnigent--conversation-submit
+                (concat
+                 "/workflow "
+                 (alist-get 'arguments (alist-get 'data workflow)))
+                workflow)))
            (when (and prompt buffer)
              (with-current-buffer buffer
                (omnigent--conversation-message prompt t)))
