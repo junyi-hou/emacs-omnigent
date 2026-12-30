@@ -26,6 +26,7 @@
 (require 'omnigent-transport)
 (require 'omnigent-sessions)
 (require 'omnigent-automations)
+(require 'omnigent-memory)
 (require 'omnigent-workspace)
 (require 'omnigent-conversation)
 (require 'omnigent-diff)
@@ -7760,6 +7761,222 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (interactive (list (omnigent-workspace--session-at-point)))
   (omnigent--workspace-review-repository
    id (lambda (repository) (omnigent-diff--workspace id repository))))
+
+(define-derived-mode omnigent-memory-mode tabulated-list-mode
+  "Omnigent Memory"
+  "Browse personal memory.  Press ? for actions."
+  (setq tabulated-list-format
+        [("Path" 35 t) ("Description" 48 t) ("Updated" 17 t)])
+  (tabulated-list-init-header))
+
+(define-derived-mode omnigent-memory-edit-mode markdown-mode
+  "Omnigent Memory Draft"
+  "Edit a personal memory in Markdown.")
+
+;;;###autoload
+(defun omnigent-memory ()
+  "List personal memories on the current server."
+  (interactive)
+  (let* ((project
+          (cond
+           ((derived-mode-p 'omnigent-conversation-mode)
+            (omnigent-sessions-project-key
+             omnigent-conversation-header-data))
+           ((derived-mode-p 'omnigent-session-mode)
+            (or (omnigent-session--project-at-point)
+                (omnigent-sessions-project-key
+                 (omnigent-sessions-row
+                  (omnigent-session--session-id-at-point)))))))
+         (url
+          (and project (omnigent--project-repository-url project))))
+    (pop-to-buffer
+     (get-buffer-create
+      (format "*Omnigent Memory: %s*" omnigent-server-url)))
+    (unless (derived-mode-p 'omnigent-memory-mode)
+      (omnigent-memory-mode)
+      (setq omnigent-memory--server omnigent-server-url))
+    (setq omnigent-memory--repository
+          (and url
+               (string-remove-suffix
+                ".git" (car (last (split-string url "[/:]" t))))))
+    (omnigent-memory-refresh)))
+
+(defun omnigent-memory-refresh ()
+  "Reload all notes and the agent access setting."
+  (interactive)
+  (omnigent-memory--request
+   "GET" "/v1/info"
+   (lambda (info)
+     (setq omnigent-memory--search
+           (eq t (alist-get 'memory_search info)))
+     (if (eq t (alist-get 'memory info))
+         (omnigent-memory--request
+          "GET" omnigent-memory--settings
+          (lambda (body)
+            (omnigent-memory--preference body)
+            (omnigent-memory--page)))
+       (setq
+        mode-line-process " Memory unavailable"
+        omnigent-memory--entries nil
+        omnigent-memory--enabled nil
+        tabulated-list-entries nil)
+       (tabulated-list-print)
+       (message "Memory unavailable on this server")))))
+
+(defun omnigent-memory-toggle ()
+  "Toggle agent access to personal memories."
+  (interactive)
+  (unless omnigent-memory--enabled
+    (user-error "Refresh memory first"))
+  (omnigent-memory--request
+   "PUT" omnigent-memory--settings #'omnigent-memory--preference
+   `((enabled
+      .
+      ,(if (eq t omnigent-memory--enabled)
+           :json-false t)))))
+
+(defun omnigent-memory-search (query)
+  "Find memories matching QUERY."
+  (interactive "sSearch memories: ")
+  (omnigent-memory--request
+   "POST" "/v1/memory/search"
+   (lambda (body)
+     (omnigent-memory--render
+      (mapcar
+       (lambda (hit) (alist-get 'entry hit)) (alist-get 'hits body))
+      t))
+   `((query . ,query))))
+
+(defun omnigent-memory-view ()
+  "Read the selected note."
+  (interactive)
+  (omnigent-memory--request
+   "GET"
+   (omnigent-memory--entry-url (omnigent-memory--at-point))
+   (lambda (entry) (omnigent-memory--open entry nil))))
+
+(defun omnigent-memory-edit ()
+  "Edit only the body of the selected note."
+  (interactive)
+  (omnigent-memory--request
+   "GET" (omnigent-memory--entry-url (omnigent-memory--at-point))
+   (lambda (entry)
+     (omnigent-memory--open entry t (alist-get 'description entry)))))
+
+(defun omnigent-memory-edit-description ()
+  "Change the selected description without editing its Markdown body."
+  (interactive)
+  (let* ((path (omnigent-memory--at-point))
+         (old (aref (cadr (assoc path tabulated-list-entries)) 1))
+         (description (read-string "Description: " old)))
+    (unless (equal old description)
+      (omnigent-memory--request
+       "GET" (omnigent-memory--entry-url path)
+       (lambda (entry)
+         (if (not (equal old (or (alist-get 'description entry) "")))
+             (message "Description changed. Refresh before editing")
+           (omnigent-memory--request
+            "PUT"
+            "/v1/memory/entry"
+            (lambda (_) (omnigent-memory-refresh))
+            `((path . ,path)
+              (content . ,(alist-get 'content entry))
+              (description . ,description)))))))))
+
+(defun omnigent-memory-create ()
+  "Start a new note at a freely chosen path."
+  (interactive)
+  (unless (and omnigent-memory--enabled
+               (equal omnigent-memory--server omnigent-server-url))
+    (user-error "Open memory on the current server"))
+  (let ((path
+         (completing-read
+          "Memory path: " (omnigent-memory--prefixes))))
+    (when (or (not (string-prefix-p "/" path))
+              (string-suffix-p "/" path))
+      (user-error "Enter an absolute path ending in a topic"))
+    (when (seq-find
+           (lambda (entry)
+             (equal path (alist-get 'path entry)))
+           omnigent-memory--entries)
+      (user-error "Memory already exists"))
+    (omnigent-memory--open
+     `((path . ,path)) t (read-string "Description: "))))
+
+(defun omnigent-memory-delete ()
+  "Confirm and delete the selected note."
+  (interactive)
+  (let ((path (omnigent-memory--at-point)))
+    (when (yes-or-no-p (format "Delete memory %s? " path))
+      (omnigent-memory--request
+       "DELETE"
+       (omnigent-memory--entry-url path)
+       (lambda (_) (omnigent-memory-refresh))))))
+
+(defun omnigent-memory-save ()
+  "Save this draft if the server copy has not changed."
+  (interactive)
+  (unless omnigent-memory--original
+    (user-error "No memory draft"))
+  (let* ((path (alist-get 'path omnigent-memory--original))
+         (original
+          (and (assq 'content omnigent-memory--original)
+               omnigent-memory--original))
+         (data
+          `((path . ,path)
+            (description . ,omnigent-memory--description)
+            (content
+             .
+             ,(buffer-substring-no-properties
+               (point-min) (point-max))))))
+    (omnigent-memory--request
+     "GET" (omnigent-memory--entry-url path)
+     (lambda (current)
+       (if (not (equal current original))
+           (message "Memory changed on server. Draft kept")
+         (omnigent-memory--request
+          "PUT"
+          "/v1/memory/entry"
+          (lambda (_) (omnigent-memory--finish))
+          data)))
+     nil (not original))))
+
+(defun omnigent-memory-cancel ()
+  "Discard this memory draft after confirmation."
+  (interactive)
+  (unless omnigent-memory--original
+    (user-error "No memory draft"))
+  (when omnigent-memory--busy
+    (user-error "Save in progress"))
+  (when (yes-or-no-p "Discard memory draft? ")
+    (kill-buffer)))
+
+(transient-define-prefix
+ omnigent-memory-menu () "Manage personal memories."
+ [["Entry"
+   ("RET" "View" omnigent-memory-view)
+   ("e" "Edit body" omnigent-memory-edit)
+   ("d" "Edit description" omnigent-memory-edit-description)
+   ("c" "Create" omnigent-memory-create)
+   ("k" "Delete" omnigent-memory-delete)]
+  ["Browse" ("s"
+    "Search"
+    omnigent-memory-search
+    :if (lambda () omnigent-memory--search))
+   ("g" "Refresh" omnigent-memory-refresh)]
+  ["Settings" ("t" omnigent-memory-toggle
+    :if (lambda () omnigent-memory--enabled)
+    :description
+    (lambda ()
+      (if (eq t omnigent-memory--enabled)
+          "Agent memory (on)"
+        "Agent memory (off)")))]])
+
+(keymap-set omnigent-memory-mode-map "?" #'omnigent-memory-menu)
+(keymap-set
+ omnigent-memory-edit-mode-map "C-c C-c" #'omnigent-memory-save)
+(keymap-set
+ omnigent-memory-edit-mode-map "C-c C-k" #'omnigent-memory-cancel)
 
 (define-derived-mode omnigent-automations-mode tabulated-list-mode
   "Automations"
