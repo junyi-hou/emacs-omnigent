@@ -55,20 +55,17 @@ it works, and sends review comments from the workspace diff back to the chat.
 Other supported features:
 
 - Create, rename, archive, and move sessions and projects.
-- Answer agent questions and approval requests inline.
 - Use slash commands, `@` file references, and file or image uploads.
 - Open a private side chat with `/btw`.
-- Review GitHub pull requests in Emacs, and merge them or change their status.
 - Browse, edit, and save files in the remote workspace.
-- Schedule automations with `M-x omnigent-automations` (preliminary, see
-  below).
+- Preliminary support for [automations](#automations), [memory](#memory),
+  and [workflows](#workflows).
 
 ### Scope
 
 This package supports Emacs-native workflows for communicating with coding
 agents and reviewing their work. Feature parity with other Omnigent clients
-is not a goal. Support for automations is preliminary. See the [automation
-design](docs/automations.md).
+is not a goal.
 
 ## Installation
 
@@ -449,6 +446,21 @@ to `corfu`. The integration is off by default.
 
 Disabling automatic recovery does not disable normal stream reconnection. The
 client supports at most 500 open conversation buffers. See [conversation buffers](docs/conversation-buffer.md).
+
+### Automations
+
+Run `M-x omnigent-automations` to list [automations](docs/automations.md)
+on the current server.
+
+### Memory
+
+Run `M-x omnigent-memory` to list your [personal memories](docs/memory.md)
+on the current server.
+
+### Workflows
+
+Run `M-x omnigent-workflows` to browse your [workflows](docs/workflows.md)
+on the current server.
 
 ### Server commands and options
 
