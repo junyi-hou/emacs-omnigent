@@ -437,6 +437,7 @@ to `corfu`. The integration is off by default.
 | `omnigent-conversation-mode-map` | See bindings above. | Customize conversation bindings. |
 | `omnigent-conversation-peer-message-display` | `collapse` | Use `collapse`, `show`, or `hide` for messages from other sessions. |
 | `omnigent-conversation-queue-map` | See above. | Customize queued message bindings. |
+| `omnigent-edit-mode-map` | See above. | Customize the automation, workflow and memory editor bindings. |
 | `omnigent-queue-edit-mode-map` | See above. | Customize the queue editor bindings. |
 | `omnigent-quote-edit-mode-map` | See above. | Customize the quote editor bindings. |
 | `omnigent-transport-history-limit` | `5000` | Limit committed conversation items loaded and retained. |

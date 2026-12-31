@@ -52,7 +52,7 @@
       detail)))
 
 (ert-deftest omnigent-integration-workflow-manage ()
-  "Read hints, rebind save, cancel, correct a blank introduction, save a step, inspect with RET,
+  "Read hints, rebind the shared save command, cancel, correct a blank introduction, save a step, inspect with RET,
 clone, cancel deletion and delete."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
@@ -80,9 +80,9 @@ clone, cancel deletion and delete."
                        (string-search "Add step" hint)
                        (string-search "Dependencies" hint))))
               (overlays-in (point-min) (point-max)))))
-           (use-local-map (copy-keymap (current-local-map)))
+           (use-local-map (copy-keymap omnigent-edit-mode-map))
            (local-unset-key (kbd "C-c C-c"))
-           (local-set-key (kbd "C-c s") #'omnigent-workflow-save)
+           (local-set-key (kbd "C-c s") #'omnigent-editor-save)
            (ert-info
             ("The header follows the local save binding")
             (should
