@@ -80,7 +80,7 @@ model. Give each test fresh sessions and automations. Clean them up even after
 a failure. Schedule runs well in the future and use Run now to avoid waiting
 for the clock. Check saved settings and run records through the API.
 
-Press `?` for automation actions, including run history and run details.
+Press `RET` to open a row, `TAB` to toggle history, or `?` for actions.
 Each row names a separate ERT test.
 
 | Journey | Integration test |
