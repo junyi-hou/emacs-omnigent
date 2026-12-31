@@ -1462,15 +1462,15 @@ With a prefix argument EDIT, open the session creation menu."
 
 ;;;###autoload
 (defun omnigent-sessions-create-from-file (&optional edit)
-  "Create an unassigned session from the current file buffer.
+  "Create an unassigned session from the current buffer.
+If the buffer visits no file, use `default-directory'.
 Use the project root or buffer directory on the matching execution host.
 With a prefix argument EDIT, open the session creation menu."
   (interactive "P")
-  (unless buffer-file-name
-    (user-error "Current buffer does not visit a file"))
-  (let* ((remote (file-remote-p buffer-file-name))
+  (let* ((remote
+          (file-remote-p (or buffer-file-name default-directory)))
          (default-directory
-          (if remote
+          (if (and remote buffer-file-name)
               (file-name-directory buffer-file-name)
             default-directory))
          (project (project-current nil))
@@ -1482,7 +1482,7 @@ With a prefix argument EDIT, open the session creation menu."
          (fields (omnigent--create-default-fields))
          (draft (cons omnigent-transport--generation fields)))
     (unless (equal remote (file-remote-p workspace))
-      (user-error "The project and file use different hosts"))
+      (user-error "The project and buffer use different hosts"))
     (setf
      (alist-get 'host_type fields) "external"
      (alist-get 'workspace fields) (file-local-name workspace)
@@ -1499,7 +1499,7 @@ With a prefix argument EDIT, open the session creation menu."
                   (or remote 'local)
                   (omnigent-workspace-host-mapping fields))
            (user-error
-            "Select an execution host that matches the file buffer"))
+            "Select an execution host that matches the current buffer"))
          (if edit
              (omnigent--create-open-menu)
            (omnigent--create-submit))))

@@ -250,9 +250,10 @@ automatically.
 
 Use `omnigent-session-rename-at-point` to rename a session or project. Use
 `omnigent-generate-session-title` to generate a title from recent messages.
-Run `omnigent-sessions-create-from-file` from a file buffer to create a session
-in its project root or current directory. For a remote file, select a runner
-whose address resolves to the file's TRAMP prefix. With a prefix argument,
+Run `omnigent-sessions-create-from-file` to create a session in the project root
+or current directory. If the buffer visits no file, the command uses
+`default-directory` to find the project and host. For a remote path, select a
+runner whose address matches its TRAMP prefix. With a prefix argument,
 the command opens the session creation menu with these settings.
 
 Session creation uses the defaults below and prompts for missing required

@@ -1576,7 +1576,7 @@ FILE-MAPPING is the local marker or SSH prefix of the source file."
                "Select host"
              "Select workspace")
            (if file-mapping
-               "No online execution host matches the file buffer"
+               "No online execution host matches the current buffer"
              "No online execution hosts"))
         (let* ((choice
                 (if (cdr choices)

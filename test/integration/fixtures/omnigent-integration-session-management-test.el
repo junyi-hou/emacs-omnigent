@@ -112,7 +112,7 @@ from the search results, and return to the session tree."
           (should (derived-mode-p (cdr entry)))))))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, mute, toggle unread, organize, archive from the conversation action menu, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file on its matching host directly and through the creation menu."
+  "Create, mute, toggle unread, organize, archive from the conversation action menu, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file or the buffer directory on its matching host directly and through the creation menu."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -485,14 +485,16 @@ from the search results, and return to the session tree."
                    (= 404
                       (omnigent-integration--management-get-status
                        (concat "/v1/projects/" project-id)))))
-                 ;; Create from a file, directly and through the
+                 ;; Create from a file or directory, directly and through the
                  ;; creation menu, and delete from its conversation.
-                 (dolist (prefix '(nil (4)))
-                   (let* ((file
+                 (dolist (source '(file menu directory))
+                   (let* ((prefix (and (eq source 'menu) '(4)))
+                          (file
                            (expand-file-name "management.txt"
                                              workspace))
                           (omnigent-session-use-random-worktree t)
-                          (omnigent-session-default-host "unrelated-host")
+                          (omnigent-session-default-host
+                           "unrelated-host")
                           (omnigent-session-default-agent
                            (alist-get 'agent_id session))
                           (omnigent-session-agent-overrides
@@ -503,14 +505,15 @@ from the search results, and return to the session tree."
                      (with-temp-file file
                        (insert "Session workspace\n"))
                      (with-temp-buffer
-                       (setq
-                        buffer-file-name file
-                        default-directory
-                        (concat
-                         "~/"
-                         (file-relative-name
-                          (file-name-directory file)
-                          (expand-file-name "~/"))))
+                       (setq buffer-file-name
+                             (unless (eq source 'directory)
+                               file)
+                             default-directory
+                             (concat
+                              "~/"
+                              (file-relative-name
+                               (file-name-directory file)
+                               (expand-file-name "~/"))))
                        (let ((omnigent-sessions-open-hook
                               (list
                                (lambda (row)
@@ -524,8 +527,8 @@ from the search results, and return to the session tree."
                              prefix)
                             (ert-info
                              ((format
-                               "Creating a session from a file with prefix %S opens the new session"
-                               prefix))
+                               "Creating a session from %S with prefix %S opens the new session"
+                               source prefix))
                              (omnigent-integration--wait
                               (lambda () created)))
                             (ert-info
@@ -553,7 +556,7 @@ from the search results, and return to the session tree."
                            t))
                         (omnigent-integration-press "C-c C-d")))
                      (ert-info
-                      ("Permanent deletion removes the file session from the list and server")
+                      ("Permanent deletion removes the session from the list and server")
                       (omnigent-integration--wait
                        (lambda ()
                          (not
