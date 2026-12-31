@@ -2321,7 +2321,8 @@ composer, each with its own spinner."
     (should (= 1 (how-many "You:" (point-min) (point-max))))
     (goto-char (point-min))
     (search-forward "/review check this")
-    (search-forward "used 1 skill")
+    (let ((case-fold-search nil))
+      (search-forward "Used 1 skill"))
     (should
      (invisible-p
       (save-excursion

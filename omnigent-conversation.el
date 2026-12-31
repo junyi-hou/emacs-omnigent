@@ -3887,7 +3887,7 @@ fetch the session once and return SENDER until the title arrives."
                 (if group
                     (list
                      (if (eq (car-safe id) 'skills)
-                         "used 1 skill"
+                         "Used 1 skill"
                        (omnigent-conversation--activity-heading
                         (mapcar
                          (lambda (call)
