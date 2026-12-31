@@ -167,9 +167,11 @@
          omnigent-automations--tasks)))))))
 
 (ert-deftest omnigent-integration-automations-run-now ()
-  "Pause, run manually while paused, and resume."
+  "Pause from the menu, run manually while paused, and resume."
   (omnigent-integration-auto-task
-    (omnigent-integration-press "t")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "t"))
+     (omnigent-integration-press "?"))
     (omnigent-integration-auto-state id "paused")
     (omnigent-integration-mock-reply
      run "Automation check" '(((text . "Ready") (stream . t))) [])

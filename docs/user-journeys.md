@@ -95,7 +95,7 @@ Each row names a separate ERT test.
 | Create an automation from a session row with empty instructions and verify the default replay prompt | `omnigent-integration-automations-test.el` `omnigent-integration-automations-from-row` |
 | Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | `omnigent-integration-automations-test.el` `omnigent-integration-automations-new-sessions` |
 | Continue an existing session and verify that both prompts arrive there | `omnigent-integration-automations-test.el` `omnigent-integration-automations-continue` |
-| Pause, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
+| Pause with `? t`, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
 | Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | `omnigent-integration-automations-test.el` `omnigent-integration-automations-history` |
 | Open a failed run without a conversation and read the launch error | `omnigent-integration-automations-test.el` `omnigent-integration-automations-launch-failure` |
 | Decline deletion with `k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-test.el` `omnigent-integration-automations-delete` |

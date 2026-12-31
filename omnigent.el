@@ -8665,6 +8665,23 @@ Saving a note under a new path moves it after confirmation."
   (setq-local revert-buffer-function
               (lambda (&rest _) (omnigent-automations--refresh))))
 
+(transient-define-prefix
+ omnigent-automation-menu () "Manage automations."
+ [["Automation"
+   ("c" "Create" omnigent-automation-create)
+   ("e" "Edit" omnigent-automation-edit)
+   ("t" "Pause or resume" omnigent-automation-toggle)
+   ("r" "Run now" omnigent-automation-run)
+   ("k" "Delete" omnigent-automation-delete)]
+  ["Browse"
+   ("RET" "Open" omnigent-automation-open)
+   ("TAB" "Expand or fold" omnigent-automation-fold)
+   ("i" "Run details" omnigent-automation-run-details)
+   ("g" "Refresh" revert-buffer)]])
+
+(keymap-set
+ omnigent-automations-mode-map "?" #'omnigent-automation-menu)
+
 ;;;###autoload
 (defun omnigent-automations ()
   "List automations on the current server."

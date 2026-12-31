@@ -48,6 +48,7 @@ selection and in `help-echo` for mouse users.
 
 | Key | Action |
 |---|---|
+| `?` | Open the automation menu |
 | `RET` or `TAB` | Expand or fold the selected automation |
 | `c` | Open a new draft with an empty prompt |
 | `e` | Edit the saved automation or return to its open draft |
