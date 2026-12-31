@@ -62,8 +62,8 @@ Return the buffer of the workspace copy."
   "Search a workspace, open a match, edit it and save it to its session.
 Journeys: find files by fuzzy path, search contents and open a match at
 its line without SSH, save the edited copy to the session workspace,
-keep edits when the server file changed, and save to the right session
-when two sessions hold the same path."
+merge independent edits, resolve a conflict, and save to the right
+session when two sessions hold the same path."
   (omnigent-integration-with-run
    run
    (let* ((omnigent-server-url
@@ -153,21 +153,58 @@ when two sessions hold the same path."
                      (cadr files))
                     other-text)))
                  (with-temp-file (car files)
-                   (insert "Changed by the agent\n"))
-                 (insert "Conflicting edit\n")
+                   (insert
+                    "Agent first line\nA search needle & literal text\nLast line\nSaved from Emacs\n"))
+                 (goto-char (point-max))
+                 (insert "Local last line\n")
                  (omnigent-integration-workspace-search--save)
-                 (ert-info
-                  ("A save after a server change keeps the local edits")
-                  (should (buffer-modified-p))
-                  (should
-                   (string-suffix-p
-                    "Conflicting edit\n" (buffer-string)))
-                  (should
-                   (equal
-                    (omnigent-integration-workspace-search--contents
-                     (car files))
-                    "Changed by the agent\n"))))
-               (omnigent-integration-workspace-search--start run other)
+                 (should-not (buffer-modified-p))
+                 (should
+                  (string-prefix-p
+                   "Agent first line\n" (buffer-string)))
+                 (should
+                  (string-suffix-p
+                   "Local last line\n" (buffer-string)))
+                 (should
+                  (equal
+                   (buffer-string)
+                   (omnigent-integration-workspace-search--contents
+                    (car files))))
+                 (with-temp-file (car files)
+                   (insert "Changed by the agent\n"))
+                 (erase-buffer)
+                 (insert "Conflicting edit\n")
+                 (should-error
+                  (omnigent-integration-press "C-x C-s")
+                  :type 'user-error)
+                 (should (buffer-modified-p))
+                 (should (bound-and-true-p smerge-mode))
+                 (should (looking-at "<<<<<<< Local"))
+                 (should-error
+                  (omnigent-integration-press "C-x C-s")
+                  :type 'user-error)
+                 (should
+                  (string-suffix-p
+                   "Local last line\n"
+                   (omnigent-integration-workspace-search--contents
+                    buffer-file-name)))
+                 (should
+                  (equal
+                   (omnigent-integration-workspace-search--contents
+                    (car files))
+                   "Changed by the agent\n"))
+                 (omnigent-integration-run-command
+                  #'smerge-keep-upper)
+                 (should (equal (buffer-string) "Conflicting edit\n"))
+                 (omnigent-integration-workspace-search--save)
+                 (should-not (buffer-modified-p))
+                 (should
+                  (equal
+                   (omnigent-integration-workspace-search--contents
+                    (car files))
+                   "Conflicting edit\n")))
+               (omnigent-integration-workspace-search--start
+                run other)
                (setq preview
                      (omnigent-integration-workspace-search--open
                       other path "other needle"))
@@ -191,7 +228,7 @@ when two sessions hold the same path."
                    (equal
                     (omnigent-integration-workspace-search--contents
                      (car files))
-                    "Changed by the agent\n"))))))
+                    "Conflicting edit\n"))))))
          (dolist (preview previews)
            (when (buffer-live-p preview)
              (with-current-buffer preview

@@ -72,26 +72,37 @@ resolving remote symlinks.
 
 ## Saving files
 
-A workspace copy is an ordinary file buffer. After `save-buffer` writes the
-local file, the client uploads the saved bytes with `PUT` to the session
-filesystem endpoint for the copy's original session and path. An absolute
-path adds `base=host`. The upload makes no TRAMP calls.
+Each workspace copy keeps its session, path, and the server bytes used
+as the base for edits. Initially, the base is the downloaded file.
+Before writing the local copy, Emacs reads the file from the same session.
+If the read fails, Emacs stops the save and keeps the edits.
 
-The request sends the bytes as UTF-8 text. It carries an `If-Match` header
-with the SHA-256 ETag of the server bytes that the copy last matched: the
-downloaded bytes, then the bytes of the last successful upload. When the
-server file has changed since then, the server answers 412 and does not
-write.
+If the server file changed, Emacs runs `git merge-file` locally with the
+edited buffer, the base, and the latest server file. No checkout is
+necessary. Emacs applies the merge as one undoable change. The latest
+server file becomes the new base, even when the merge has conflicts.
 
-When an upload fails, the buffer stays modified, so the edits stay in the
-buffer and the next save tries again. A 412 answer reports that the file
-changed in the workspace. Reopen the file to see the change. The client
-refuses bytes that are not valid UTF-8 and copies from an earlier server
-connection. A save during an upload starts another upload after the
-current one succeeds.
+- A clean merge continues the save. Emacs reports success after the
+  server accepts the upload.
+- For conflicts, Emacs stops before writing either file, enables
+  `smerge-mode`, and moves to the first conflict. The upper section holds
+  local edits. The lower section holds server edits. Resolve all conflicts
+  and save again. Any resolution is valid if the server file still
+  matches the base.
+- If Git is unavailable or the merge fails, Emacs preserves the edits
+  and the base and offers a diff.
 
-The copy names its session, so two sessions with the same relative path
-save to their own workspaces.
+After the local save, Emacs uploads UTF-8 text with `PUT` to the original
+session filesystem endpoint. Absolute paths use `base=host`. The request
+uses the SHA-256 ETag of the base in `If-Match`. If the server file changes
+during the save, the server rejects the upload with HTTP 412. Emacs offers
+a diff and keeps the edits for the next save. It never retries without
+`If-Match`.
+
+A successful upload makes the uploaded bytes the new base. A save during
+an upload queues the latest local file for a conditional upload after the
+first succeeds. A failed upload leaves the buffer modified. Emacs refuses
+invalid UTF-8 and copies from an earlier connection. No step uses TRAMP.
 
 ## Finding files
 
