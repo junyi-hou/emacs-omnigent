@@ -259,12 +259,12 @@ argument to `omnigent-conversation-send' uses the other mode."
   :type 'keymap
   :group 'omnigent)
 
-(defcustom omnigent-memory-mode-map
+(defcustom omnigent-memory-list-mode-map
   (let ((map (make-sparse-keymap)))
     (keymap-set map "?" #'omnigent-memory-menu)
     (keymap-set map "RET" #'omnigent-memory-view)
     map)
-  "Keymap for `omnigent-memory-mode'."
+  "Keymap for `omnigent-memory-list-mode'."
   :type 'keymap
   :group 'omnigent)
 
@@ -278,8 +278,9 @@ argument to `omnigent-conversation-send' uses the other mode."
   :type 'keymap
   :group 'omnigent)
 
-(defcustom omnigent-automations-mode-map
+(defcustom omnigent-automation-list-mode-map
   (let ((map (make-sparse-keymap)))
+    (keymap-set map "?" #'omnigent-automation-menu)
     (keymap-set map "k" #'omnigent-automation-delete)
     (keymap-set map "r" #'omnigent-automation-run)
     (keymap-set map "t" #'omnigent-automation-toggle)
@@ -289,7 +290,7 @@ argument to `omnigent-conversation-send' uses the other mode."
     (keymap-set map "c" #'omnigent-automation-create)
     (keymap-set map "e" #'omnigent-automation-edit)
     map)
-  "Keymap for `omnigent-automations-mode'."
+  "Keymap for `omnigent-automation-list-mode'."
   :type 'keymap
   :group 'omnigent)
 
