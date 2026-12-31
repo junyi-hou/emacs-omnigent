@@ -313,10 +313,10 @@ folding only changes which rows are visible.
 ## Session list
 
 Use `*omnigent-sessions*`, with a mode derived from `special-mode`.
-Show a vertical list of buttons above the project tree. Use the `link`
-face and align the icons with the project arrows. Show `⚙ Workflows`
-when `omnigent-workflows` is available, then `◷ Automations` and
-`◇ Memory`. Each button opens its own buffer on click or `RET`.
+Show a vertical list of buttons above the project tree. Use the `default`
+face and align the icons with the project arrows. Show `⚙ [Workflows]`
+when `omnigent-workflows` is available, then `◷ [Automations]` and
+`◇ [Memory]`. Each button opens its own buffer on click or `RET`.
 
 Start point on the first project. Use `n` and `p` to move between rows.
 Leave one line of visual space below Memory so that one keypress moves

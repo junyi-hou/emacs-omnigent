@@ -2517,13 +2517,13 @@ Confirm removal of managed worktrees and local branches before calling."
                     window-rows))))
         (erase-buffer)
         (dolist (entry
-                 '(("⚙ Workflows" . omnigent-workflows)
-                   ("◷ Automations" . omnigent-automations)
-                   ("◇ Memory" . omnigent-memory)))
+                 '(("⚙ [Workflows]" . omnigent-workflows)
+                   ("◷ [Automations]" . omnigent-automations)
+                   ("◇ [Memory]" . omnigent-memory)))
           (when (commandp (cdr entry))
             (insert-text-button (car entry)
                                 'face
-                                'link
+                                'default
                                 'omnigent-navigation
                                 (cdr entry)
                                 'action

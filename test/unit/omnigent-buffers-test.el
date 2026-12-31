@@ -368,13 +368,15 @@
             (should (looking-at "▾ Unassigned"))
             (goto-char (point-min))
             (dolist (label
-                     '("⚙ Workflows" "◷ Automations" "◇ Memory"))
+                     '("⚙ [Workflows]"
+                       "◷ [Automations]"
+                       "◇ [Memory]"))
               (should
                (equal (button-label (button-at (point))) label))
               (forward-line 1))
             (forward-line -1)
             (omnigent-session-render)
-            (should (looking-at "◇ Memory"))
+            (should (looking-at (regexp-quote "◇ [Memory]")))
             (should (eq (key-binding (kbd "p")) #'previous-line))
             (should (eq (key-binding (kbd "n")) #'next-line))))
       (kill-buffer buffer))))

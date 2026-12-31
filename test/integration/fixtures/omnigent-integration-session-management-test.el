@@ -86,7 +86,7 @@ from the search results, and return to the session tree."
      (omnigent-integration--wait (lambda () result)))))
 
 (ert-deftest omnigent-integration-session-navigation ()
-  "Open Automations and Memory from links in the session list."
+  "Open Automations and Memory from buttons in the session list."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -98,15 +98,16 @@ from the search results, and return to the session tree."
         ("The session list opens in the sidebar")
         (should (get-buffer-window "*omnigent-sessions*")))
        (dolist (entry
-                '(("◷ Automations" . omnigent-automation-list-mode)
-                  ("◇ Memory" . omnigent-memory-list-mode)))
+                '(("◷ [Automations]" . omnigent-automation-list-mode)
+                  ("◇ [Memory]" . omnigent-memory-list-mode)))
          (select-window (get-buffer-window "*omnigent-sessions*"))
          (ert-info
           ((format "RET opens %s from the sidebar" (car entry)))
           (goto-char (point-min))
           (should (search-forward (car entry) nil t))
           (beginning-of-line)
-          (should (eq (button-get (button-at (point)) 'face) 'link))
+          (should
+           (eq (button-get (button-at (point)) 'face) 'default))
           (omnigent-integration-press "RET")
           (should (derived-mode-p (cdr entry)))))))))
 
