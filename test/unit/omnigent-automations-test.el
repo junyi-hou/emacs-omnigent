@@ -2,6 +2,12 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-automations-menu ()
+  "Offer the automation menu from the list."
+  (with-temp-buffer
+    (omnigent-automations-mode)
+    (should (eq (key-binding "?") #'omnigent-automation-menu))))
+
 (ert-deftest omnigent-automations-independent-status ()
   "Render state and outcome independently even for a misleading name."
   (let ((cells
