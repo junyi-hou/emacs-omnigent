@@ -260,9 +260,7 @@
 
 (defun omnigent-integration-auto-expand (id count)
   "Expand task ID and wait for COUNT children."
-  (omnigent-integration-answering
-   '((omnigent-automation-menu "TAB"))
-   (omnigent-integration-press "?"))
+  (omnigent-integration-press "TAB")
   (ert-info
    ("Recent runs appear below their parent")
    (omnigent-integration--wait
@@ -277,8 +275,7 @@
     (omnigent-integration-auto-fire run path 6)
     (omnigent-integration-auto-expand id 5)
     (forward-line 6)
-    (omnigent-integration-answering
-     '((omnigent-automation-menu "RET")) (omnigent-integration-press "?"))
+    (omnigent-integration-press "RET")
     (ert-info
      ("Older runs append in the same buffer")
      (omnigent-integration--wait
@@ -302,8 +299,7 @@
                  (omnigent-automations--history id)
                  :message)))))
        (should (equal selected (tabulated-list-get-id)))))
-    (omnigent-integration-answering
-     '((omnigent-automation-menu "TAB")) (omnigent-integration-press "?"))
+    (omnigent-integration-press "TAB")
     (ert-info
      ("Folding returns to the parent")
      (should (equal id (tabulated-list-get-id)))
@@ -334,9 +330,7 @@
        (dolist (session ids)
          (pop-to-buffer list-buffer)
          (forward-line 1)
-         (omnigent-integration-answering
-          '((omnigent-automation-menu "RET"))
-          (omnigent-integration-press "?"))
+         (omnigent-integration-press "RET")
          (should
           (equal session omnigent-conversation-session-id)))))))
 
@@ -370,9 +364,7 @@
        (should-not (alist-get 'conversation_id failed))
        (omnigent-integration-auto-expand id 1)
        (forward-line 1)
-       (omnigent-integration-answering
-        '((omnigent-automation-menu "RET"))
-        (omnigent-integration-press "?"))
+       (omnigent-integration-press "RET")
        (with-current-buffer "*Omnigent Run*"
          (should
           (string-search
@@ -1092,9 +1084,7 @@
                (with-current-buffer "*Omnigent Run*"
                  (should
                   (string-search "prompt delivery" (buffer-string)))))
-              (omnigent-integration-answering
-               '((omnigent-automation-menu "RET"))
-               (omnigent-integration-press "?"))
+              (omnigent-integration-press "RET")
               (ert-info
                ("The run opens the continued conversation")
                (should

@@ -3,11 +3,13 @@
 (require 'omnigent)
 
 (ert-deftest omnigent-automations-menu ()
-  "Keep automation shortcuts in the menu only."
+  "Bind the menu and row navigation directly in the list."
   (with-temp-buffer
     (omnigent-automation-list-mode)
     (should (eq (key-binding "?") #'omnigent-automation-menu))
-    (dolist (key '("c" "e" "k" "r" "t" "i" "RET" "TAB"))
+    (should (eq (key-binding (kbd "RET")) #'omnigent-automation-open))
+    (should (eq (key-binding (kbd "TAB")) #'omnigent-automation-fold))
+    (dolist (key '("c" "e" "k" "r" "t" "i"))
       (should
        (eq
         (keymap-lookup
