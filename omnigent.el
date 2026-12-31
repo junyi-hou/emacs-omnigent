@@ -464,8 +464,11 @@ from a child session's workspace."
 (defvar-local omnigent--workspace-file-source nil
   "Connection generation, session ID, and server path of this preview.")
 
-(defvar-local omnigent--workspace-file-etag nil
-  "ETag of the server file that this copy last matched.")
+(defvar-local omnigent--workspace-file-base nil
+  "Server bytes on which the current edits are based.")
+
+(defvar-local omnigent--workspace-file-merged nil
+  "Non-nil after merging server changes until the upload succeeds."))
 
 (defvar-local omnigent--workspace-file-uploading nil
   "Connection generation of this copy's upload in progress, or nil.")
@@ -516,7 +519,11 @@ Saving the copy uploads it to PATH."
           (with-current-buffer buffer
             (setq
              omnigent--workspace-file-source (list omnigent-transport--generation session-id path)
-             omnigent--workspace-file-etag (omnigent-workspace-etag bytes))
+             omnigent--workspace-file-base bytes)
+            (add-hook 'write-contents-functions
+                      #'omnigent--workspace-check-save
+                      nil
+                      t)
             (add-hook 'after-save-hook #'omnigent--workspace-upload
                       nil
                       t)
@@ -531,6 +538,137 @@ Saving the copy uploads it to PATH."
           (pop-to-buffer buffer))
       (unless buffer
         (omnigent--workspace-delete-copy file directory)))))
+
+(defun omnigent--workspace-current-bytes ()
+  "Read the server copy before saving or comparing the current buffer."
+  (pcase-let ((`(,generation ,id ,path)
+               omnigent--workspace-file-source)
+              (reply nil))
+    (funcall (if (file-name-absolute-p path)
+                 #'omnigent-workspace-read-family-file
+               #'omnigent-workspace-read-file)
+             id
+             path
+             (lambda (status body) (setq reply (cons status body))))
+    (with-timeout (omnigent-transport-snapshot-timeout
+                   (user-error "Workspace file check timed out"))
+      (while (and (not reply)
+                  (eql generation omnigent-transport--generation))
+        (accept-process-output nil 0.05)))
+    (unless (eql generation omnigent-transport--generation)
+      (user-error "Server connection changed, reopen %s" path))
+    (unless (omnigent-transport-success-p (car reply))
+      (user-error "%s"
+                  (omnigent-transport-error-message
+                   "Check workspace file" (car reply) (cdr reply))))
+    (cdr reply)))
+
+(defun omnigent--workspace-compare (path &optional bytes)
+  "Offer to compare the edited buffer with the latest BYTES from PATH."
+  (when (y-or-n-p
+         (format
+          "%s changed in the session workspace.  Compare edits? "
+          path))
+    (let ((edits (current-buffer))
+          (latest (or bytes (omnigent--workspace-current-bytes)))
+          (coding buffer-file-coding-system))
+      (with-temp-buffer
+        (insert (decode-coding-string latest coding))
+        (diff (current-buffer) edits "-u")))))
+
+(defun omnigent--workspace-merge (path remote)
+  "Merge REMOTE bytes for PATH into the edited buffer before saving."
+  (let ((edits (current-buffer))
+        (local
+         (buffer-substring-no-properties (point-min) (point-max)))
+        (base
+         (decode-coding-string
+          omnigent--workspace-file-base buffer-file-coding-system))
+        (latest
+         (decode-coding-string remote buffer-file-coding-system))
+        (git (executable-find "git"))
+        status)
+    (with-temp-buffer
+      (when git
+        (let ((default-directory
+               (file-name-as-directory
+                (make-temp-file "omnigent-merge-" t)))
+              (coding-system-for-write 'utf-8-unix)
+              (coding-system-for-read 'utf-8-unix))
+          (unwind-protect
+              (setq status
+                    (condition-case nil
+                        (progn
+                          (write-region local nil "local" nil 'silent)
+                          (write-region base nil "base" nil 'silent)
+                          (write-region latest nil "remote"
+                                        nil
+                                        'silent)
+                          (call-process git
+                                        nil
+                                        '(t nil)
+                                        nil
+                                        "merge-file"
+                                        "-p"
+                                        "-L"
+                                        "Local"
+                                        "-L"
+                                        "Base"
+                                        "-L"
+                                        "Remote"
+                                        "local"
+                                        "base"
+                                        "remote"))
+                      (file-error
+                       nil)))
+            (delete-directory default-directory t))))
+      (unless (and (integerp status)
+                   (<= 0 status 127)
+                   (or (zerop status)
+                       (save-excursion
+                         (goto-char (point-min))
+                         (re-search-forward "^<<<<<<< Local$"
+                                            nil
+                                            t))))
+        (with-current-buffer edits
+          (omnigent--workspace-compare path remote))
+        (user-error "Cannot merge %s, edits kept" path))
+      (let ((result (current-buffer)))
+        (with-current-buffer edits
+          (undo-boundary)
+          (atomic-change-group
+            (replace-buffer-contents result))
+          (setq
+           omnigent--workspace-file-base remote
+           omnigent--workspace-file-merged t))))
+    (unless (zerop status)
+      (smerge-mode 1)
+      (goto-char (point-min))
+      (re-search-forward "^<<<<<<< Local$" nil t)
+      (beginning-of-line)
+      (user-error "Resolve the conflicts in %s and save again"
+                  path))))
+
+(defun omnigent--workspace-check-save ()
+  "Merge server changes before writing the local workspace copy."
+  (save-restriction
+    (widen)
+    (when (and omnigent--workspace-file-merged
+               (save-excursion
+                 (goto-char (point-min))
+                 (re-search-forward
+                  "^\\(<<<<<<< Local\\|>>>>>>> Remote\\)$"
+                  nil t)))
+      (user-error "Resolve the workspace conflicts before saving"))
+    ;; Queued uploads use the ETag from the preceding successful upload.
+    (pcase-let ((`(,generation ,_ ,path)
+                 omnigent--workspace-file-source))
+      (when (and (eql generation omnigent-transport--generation)
+                 (not omnigent--workspace-file-uploading))
+        (let ((remote (omnigent--workspace-current-bytes)))
+          (unless (equal remote omnigent--workspace-file-base)
+            (omnigent--workspace-merge path remote))))))
+  nil)
 
 (defun omnigent--workspace-upload ()
   "Upload the saved workspace copy to its session and server path.
@@ -561,29 +699,34 @@ copy last matched it."
          omnigent--workspace-file-uploading generation
          omnigent--workspace-file-upload-again nil)
         (omnigent-workspace-write-file
-         session-id path bytes omnigent--workspace-file-etag
+         session-id
+         path
+         bytes
+         (omnigent-workspace-etag omnigent--workspace-file-base)
          (lambda (status body)
            (when (buffer-live-p buffer)
              (with-current-buffer buffer
                (setq omnigent--workspace-file-uploading nil)
                (cond
                 ((omnigent-transport-success-p status)
-                 (setq omnigent--workspace-file-etag
-                       (omnigent-workspace-etag bytes))
+                 (setq omnigent--workspace-file-base bytes)
                  (if omnigent--workspace-file-upload-again
                      (omnigent--workspace-upload)
-                   (message "Saved %s to the session workspace"
-                            path)))
+                   (message
+                    (if omnigent--workspace-file-merged
+                        "Merged workspace changes and saved %s"
+                      "Saved %s to the session workspace")
+                    path)
+                   (setq omnigent--workspace-file-merged nil)))
                 (t
                  (set-buffer-modified-p t)
-                 (message
-                  "%s"
-                  (if (eql status 412)
-                      (format
-                       "%s changed in the session workspace; edits kept, reopen to compare"
-                       path)
-                    (omnigent-transport-error-message
-                     "Save workspace file" status body))))))))))))))
+                 (if (eql status 412)
+                     (omnigent--workspace-compare path)
+                   (message "%s"
+                            (omnigent-transport-error-message
+                             "Save workspace file"
+                             status
+                             body))))))))))))))
 
 (defun omnigent--workspace-delete-copy (file directory)
   "Remove preview FILE and its private DIRECTORY if empty."

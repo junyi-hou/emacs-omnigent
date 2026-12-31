@@ -3222,37 +3222,93 @@ Each upload pushes (ID PATH BYTES ETAG CALLBACK) onto WRITES."
 
 (ert-deftest omnigent-workspace-save-uploads-copy ()
   "Saving a copy uploads the saved bytes against the downloaded ETag."
-  (omnigent-conversation-test--with-workspace-copy "one\n" writes
-    (goto-char (point-max))
-    (insert "two\n")
-    (save-buffer)
-    (should (= (length writes) 1))
-    (pcase-let ((`(,id ,path ,bytes ,etag ,callback) (car writes)))
+  (let ((remote "one\n"))
+    (omnigent-conversation-test--with-workspace-copy remote writes
+      (goto-char (point-max))
+      (insert "two\n")
+      (save-buffer)
+      (should (= (length writes) 1))
+      (pcase-let ((`(,id ,path ,bytes ,etag ,callback) (car writes)))
+        (should
+         (equal
+          (list id path bytes)
+          '("session" "src/file.txt" "one\ntwo\n")))
+        (should (equal etag (omnigent-workspace-etag "one\n")))
+        (setq remote bytes)
+        (funcall callback 200 nil))
+      (should-not (buffer-modified-p))
+      (insert "three\n")
+      (save-buffer)
       (should
        (equal
-        (list id path bytes)
-        '("session" "src/file.txt" "one\ntwo\n")))
-      (should (equal etag (omnigent-workspace-etag "one\n")))
-      (funcall callback 200 nil))
-    (should-not (buffer-modified-p))
-    (insert "three\n")
-    (save-buffer)
-    (should
-     (equal
-      (nth 3 (car writes)) (omnigent-workspace-etag "one\ntwo\n")))))
+        (nth 3 (car writes))
+        (omnigent-workspace-etag "one\ntwo\n"))))))
+
+(ert-deftest omnigent-workspace-save-merges-independent-edits ()
+  "Save both edits against the latest remote version."
+  (let ((remote "first\nmiddle\nlast\n"))
+    (omnigent-conversation-test--with-workspace-copy remote writes
+      (insert "local ")
+      (setq remote "first\nmiddle\nremote last\n")
+      (save-buffer)
+      (should
+       (equal (buffer-string) "local first\nmiddle\nremote last\n"))
+      (should (equal (nth 2 (car writes)) (buffer-string)))
+      (should
+       (equal
+        (nth 3 (car writes)) (omnigent-workspace-etag remote))))))
+
+(ert-deftest omnigent-workspace-save-resolves-conflict ()
+  "Keep conflicts local and accept a resolution different from the server."
+  (let ((remote "original\n"))
+    (omnigent-conversation-test--with-workspace-copy remote writes
+      (insert "local ")
+      (setq remote "remote\n")
+      (should-error (save-buffer) :type 'user-error)
+      (should (bound-and-true-p smerge-mode))
+      (should (looking-at "<<<<<<< Local"))
+      (should (buffer-modified-p))
+      (should-error (save-buffer) :type 'user-error)
+      (should-not writes)
+      (smerge-keep-upper)
+      (save-buffer)
+      (should (equal (nth 2 (car writes)) "local original\n"))
+      (should
+       (equal
+        (nth 3 (car writes)) (omnigent-workspace-etag remote))))))
+
+(ert-deftest omnigent-workspace-save-without-git ()
+  "Compare a changed server file without writing or uploading the edits."
+  (let ((remote "one\n")
+        compared)
+    (omnigent-conversation-test--with-workspace-copy remote writes
+      (insert "zero\n")
+      (setq remote "other\n")
+      (cl-letf (((symbol-function 'executable-find) (lambda (_) nil))
+                ((symbol-function 'y-or-n-p) (lambda (_) t))
+                ((symbol-function 'diff)
+                 (lambda (old new _)
+                   (setq compared
+                         (mapcar
+                          (lambda (buf)
+                            (with-current-buffer buf
+                              (buffer-string)))
+                          (list old new))))))
+        (should-error (save-buffer) :type 'user-error))
+      (should (equal compared '("other\n" "zero\none\n")))
+      (should (buffer-modified-p))
+      (should-not writes))))
 
 (ert-deftest omnigent-workspace-save-conflict-keeps-edits ()
   "A server conflict keeps the buffer modified and the ETag unchanged."
   (omnigent-conversation-test--with-workspace-copy "one\n" writes
     (insert "zero\n")
     (save-buffer)
-    (funcall (nth 4 (car writes)) 412 nil)
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+      (funcall (nth 4 (car writes)) 412 nil))
     (should (buffer-modified-p))
     (should (equal (buffer-string) "zero\none\n"))
-    (should
-     (equal
-      omnigent--workspace-file-etag
-      (omnigent-workspace-etag "one\n")))))
+    (should (equal omnigent--workspace-file-base "one\n"))))
 
 (ert-deftest omnigent-workspace-save-during-upload-uploads-again ()
   "A save during an upload sends the latest bytes after the upload ends."
