@@ -2631,14 +2631,6 @@ GROUPED displays reasoning text directly in its parent fold."
       (not omnigent-conversation--response-id)
       (not (equal id omnigent-conversation--section-id))))
 
-(defvar omnigent-conversation--markdown-link-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map [follow-link] 'mouse-face)
-    (define-key map [mouse-2] #'omnigent-conversation-follow-link)
-    (define-key map (kbd "RET") #'omnigent-conversation-follow-link)
-    map)
-  "Keymap for Markdown links in rendered conversation text.")
-
 (defun omnigent-conversation--markdown-table-row ()
   "Return cell bounds and pipe positions for the table row at point."
   (save-excursion
@@ -2741,7 +2733,7 @@ font with a different glyph width."
                      (buffer-substring pos next))))
               (when (eq
                      (get-text-property pos 'keymap)
-                     omnigent-conversation--markdown-link-map)
+                     omnigent-conversation-markdown-link-map)
                 (add-text-properties
                  0 (length part)
                  (list
@@ -3133,7 +3125,7 @@ Return non-nil if the region contains an image link."
                  start
                  stop
                  'keymap
-                 omnigent-conversation--markdown-link-map)
+                 omnigent-conversation-markdown-link-map)
                 (put-text-property
                  start stop 'help-echo "Open workspace image")))))))
     found))
@@ -3286,7 +3278,7 @@ Return non-nil if the region contains an image link."
         markdown-mode-font-lock-keywords))
       (let ((markdown-mode-mouse-map
              (if hide
-                 omnigent-conversation--markdown-link-map
+                 omnigent-conversation-markdown-link-map
                markdown-mode-mouse-map)))
         (font-lock-ensure))
       (when width
@@ -3322,12 +3314,12 @@ Return non-nil if the region contains an image link."
                (get-text-property offset property text)))
             (when (eq
                    (get-text-property offset 'keymap text)
-                   omnigent-conversation--markdown-link-map)
+                   omnigent-conversation-markdown-link-map)
               (put-text-property
                (+ begin offset)
                (+ begin next)
                'keymap
-               omnigent-conversation--markdown-link-map)))
+               omnigent-conversation-markdown-link-map)))
           (setq offset next))))
     (let ((pos begin))
       (while (< pos end)
@@ -5119,13 +5111,6 @@ Show HEADING in FACE, or in the shadow face when FACE is nil."
         (setq watchers (assoc-delete-all id watchers)))))
     watchers))
 
-(defvar omnigent-conversation--watch-map
-  (let ((map (make-sparse-keymap)))
-    (define-key
-     map (kbd "C-c C-k") #'omnigent-conversation-watch-cancel)
-    map)
-  "Keymap active on an individual watcher row.")
-
 (defun omnigent-conversation--watch-render ()
   "Insert the watcher heading and its open rows at point."
   (when-let* ((watchers
@@ -5150,7 +5135,7 @@ Show HEADING in FACE, or in the shadow face when FACE is nil."
            start (point)
            (list
             'keymap
-            omnigent-conversation--watch-map
+            omnigent-conversation-watch-map
             'omnigent-watch-id
             id
             'help-echo

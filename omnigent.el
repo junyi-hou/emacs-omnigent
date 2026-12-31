@@ -3544,11 +3544,6 @@ Construct the path without checking it on the runner."
      (t
       (backward-delete-char-untabify arg)))))
 
-(define-key
- omnigent-conversation-mode-map
- (kbd "DEL")
- #'omnigent-conversation-delete-backward)
-
 (defvar omnigent--conversation-submitted-draft nil)
 
 (defvar-local omnigent--conversation-skill-pending nil)
@@ -3972,15 +3967,6 @@ ACTION requests explicit feedback.  Clear DRAFT on success if unchanged."
                    (concat "  " (string-join words " ")))))))
          :exclusive 'no)))))
 
-(define-key
- omnigent-conversation-mode-map
- (kbd "C-c @ C-c")
- #'omnigent-conversation-close-block)
-(define-key
- omnigent-conversation-mode-map
- (kbd "C-c @ C-e")
- #'omnigent-conversation-open-block)
-
 (defun omnigent--conversation-connect ()
   "Start the current conversation stream without replacing its draft."
   (let ((buffer (current-buffer))
@@ -4145,11 +4131,6 @@ Use 'new to also skip history loading for a fresh side chat."
                select-enable-clipboard
                (omnigent--paste-attachment))
     (yank arg)))
-
-(define-key
- omnigent-conversation-mode-map
- [remap yank]
- #'omnigent-conversation-paste)
 
 (with-eval-after-load 'evil-commands
   (require 'omnigent-evil))
@@ -6384,10 +6365,9 @@ Show the project and parent in completion annotations."
                   (when (eq omnigent-completion-frontend 'corfu)
                     (require 'omnigent-corfu)
                     (omnigent-corfu-setup)
-                    (use-local-map (copy-keymap (current-local-map)))
-                    (local-set-key
-                     [remap minibuffer-complete]
-                     #'omnigent-session--search-complete)))
+                    (use-local-map
+                     (make-composed-keymap omnigent-session-search-map
+                                           (current-local-map)))))
               (completing-read "Search loaded sessions: "
                                (lambda (input predicate action)
                                  (if (eq action 'metadata)
@@ -8325,39 +8305,6 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    omnigent-workflow-run
    :if (lambda () (alist-get 'id omnigent-workflow--item)))])
 
-(keymap-set
- omnigent-workflow-list-mode-map "?" #'omnigent-workflow-menu)
-(keymap-set
- omnigent-workflow-list-mode-map "RET" #'omnigent-workflow-view)
-(keymap-set
- omnigent-workflow-list-mode-map "g" #'omnigent-workflow-refresh)
-(keymap-set
- omnigent-workflow-detail-mode-map
- "?"
- #'omnigent-workflow-section-menu)
-(keymap-set
- omnigent-workflow-detail-mode-map "RET" #'omnigent-workflow-edit)
-(keymap-set
- omnigent-workflow-detail-mode-map "g" #'omnigent-workflow-refresh)
-(keymap-set
- omnigent-workflow-detail-mode-map "n" #'outline-next-visible-heading)
-(keymap-set
- omnigent-workflow-detail-mode-map
- "p"
- #'outline-previous-visible-heading)
-(keymap-set
- omnigent-workflow-detail-mode-map "TAB" #'omnigent-workflow-toggle)
-(keymap-set
- omnigent-workflow-detail-mode-map "q" #'kill-buffer-and-window)
-(keymap-set
- omnigent-workflow-edit-mode-map
- "C-c C-o"
- #'omnigent-workflow-settings)
-(keymap-set
- omnigent-workflow-edit-mode-map "C-c C-c" #'omnigent-workflow-save)
-(keymap-set
- omnigent-workflow-edit-mode-map "C-c C-k" #'omnigent-workflow-cancel)
-
 (define-derived-mode omnigent-memory-mode tabulated-list-mode
   "Omnigent Memory"
   "Browse personal memory.  Press ? for actions."
@@ -8637,15 +8584,6 @@ Saving a note under a new path moves it after confirmation."
           "Agent memory (on)"
         "Agent memory (off)")))]])
 
-(keymap-set omnigent-memory-mode-map "?" #'omnigent-memory-menu)
-(keymap-set omnigent-memory-mode-map "RET" #'omnigent-memory-view)
-(keymap-set
- omnigent-memory-detail-mode-map "C-c C-c" #'omnigent-memory-save)
-(keymap-set
- omnigent-memory-detail-mode-map "C-c C-k" #'omnigent-memory-cancel)
-(keymap-set
- omnigent-memory-detail-mode-map "C-c C-o" #'omnigent-memory-settings)
-
 (define-derived-mode omnigent-automations-mode tabulated-list-mode
   "Automations"
   "Browse scheduled prompts on the connected server."
@@ -8727,13 +8665,6 @@ Saving a note under a new path moves it after confirmation."
            (format "Delete automation %s? " (alist-get 'name task)))
       (omnigent-automation--change "Delete automation" "DELETE"))))
 
-(define-key
- omnigent-automations-mode-map (kbd "k") #'omnigent-automation-delete)
-(define-key
- omnigent-automations-mode-map (kbd "r") #'omnigent-automation-run)
-(define-key
- omnigent-automations-mode-map (kbd "t") #'omnigent-automation-toggle)
-
 
 (defun omnigent-automation-fold ()
   "Expand a task or collapse its history and return to the parent."
@@ -8805,15 +8736,6 @@ Saving a note under a new path moves it after confirmation."
        (alist-get 'conversation_id (omnigent-automations--run))))
      (t
       (omnigent-automation-run-details)))))
-
-(define-key
- omnigent-automations-mode-map (kbd "RET") #'omnigent-automation-open)
-(define-key
- omnigent-automations-mode-map (kbd "TAB") #'omnigent-automation-fold)
-(define-key
- omnigent-automations-mode-map
- (kbd "i")
- #'omnigent-automation-run-details)
 
 (define-derived-mode omnigent-automation-edit-mode markdown-mode
   "Automation"
@@ -9416,21 +9338,6 @@ Saving a note under a new path moves it after confirmation."
     (user-error "Open an automation draft"))
   (kill-buffer (current-buffer)))
 
-(define-key
- omnigent-automations-mode-map (kbd "c") #'omnigent-automation-create)
-(define-key
- omnigent-automation-edit-mode-map
- (kbd "C-c C-o")
- #'omnigent-automation-settings)
-(define-key
- omnigent-automation-edit-mode-map
- (kbd "C-c C-c")
- #'omnigent-automation-save)
-(define-key
- omnigent-automation-edit-mode-map
- (kbd "C-c C-k")
- #'omnigent-automation-cancel)
-
 (defun omnigent-automation-target ()
   "Cycle host types while retaining each location in the editor."
   (interactive)
@@ -9669,9 +9576,6 @@ Saving a note under a new path moves it after confirmation."
              task)
             omnigent-automations--info
             task))))))))
-
-(define-key
- omnigent-automations-mode-map (kbd "e") #'omnigent-automation-edit)
 
 (provide 'omnigent)
 ;;; omnigent.el ends here

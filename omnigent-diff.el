@@ -328,9 +328,9 @@
     (overlay-put editor 'face '(:underline t))
     (with-current-buffer draft
       (text-mode)
-      (use-local-map (copy-keymap (current-local-map)))
-      (local-set-key (kbd "C-c C-c") #'omnigent-diff-add-comment)
-      (local-set-key (kbd "C-c C-k") #'omnigent-diff-cancel-comment)
+      (use-local-map
+       (make-composed-keymap omnigent-diff-draft-map
+                             (current-local-map)))
       (setq-local header-line-format
                   (substitute-command-keys
                    (concat

@@ -147,6 +147,13 @@ Nil leaves the conversation buffer undisplayed."
     (define-key map (kbd "<backtab>") #'widget-backward)
     (define-key map (kbd "C-c C-a") #'omnigent-conversation-archive)
     (define-key map (kbd "C-c C-d") #'omnigent-delete)
+    (define-key
+     map (kbd "DEL") #'omnigent-conversation-delete-backward)
+    (define-key
+     map (kbd "C-c @ C-c") #'omnigent-conversation-close-block)
+    (define-key
+     map (kbd "C-c @ C-e") #'omnigent-conversation-open-block)
+    (define-key map [remap yank] #'omnigent-conversation-paste)
     map)
   "Keymap for `omnigent-conversation-mode'."
   :type 'keymap
@@ -215,6 +222,123 @@ argument to `omnigent-conversation-send' uses the other mode."
     (define-key map (kbd "C-c C-d") #'omnigent-diff-delete-comment)
     map)
   "Keymap for reviewing unified patches."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-workflow-list-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "?" #'omnigent-workflow-menu)
+    (keymap-set map "RET" #'omnigent-workflow-view)
+    (keymap-set map "g" #'omnigent-workflow-refresh)
+    map)
+  "Keymap for `omnigent-workflow-list-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-workflow-detail-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "?" #'omnigent-workflow-section-menu)
+    (keymap-set map "RET" #'omnigent-workflow-edit)
+    (keymap-set map "g" #'omnigent-workflow-refresh)
+    (keymap-set map "n" #'outline-next-visible-heading)
+    (keymap-set map "p" #'outline-previous-visible-heading)
+    (keymap-set map "TAB" #'omnigent-workflow-toggle)
+    (keymap-set map "q" #'kill-buffer-and-window)
+    map)
+  "Keymap for `omnigent-workflow-detail-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-workflow-edit-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "C-c C-o" #'omnigent-workflow-settings)
+    (keymap-set map "C-c C-c" #'omnigent-workflow-save)
+    (keymap-set map "C-c C-k" #'omnigent-workflow-cancel)
+    map)
+  "Keymap for `omnigent-workflow-edit-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-memory-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "?" #'omnigent-memory-menu)
+    (keymap-set map "RET" #'omnigent-memory-view)
+    map)
+  "Keymap for `omnigent-memory-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-memory-detail-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "C-c C-c" #'omnigent-memory-save)
+    (keymap-set map "C-c C-k" #'omnigent-memory-cancel)
+    (keymap-set map "C-c C-o" #'omnigent-memory-settings)
+    map)
+  "Keymap for `omnigent-memory-detail-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-automations-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "k" #'omnigent-automation-delete)
+    (keymap-set map "r" #'omnigent-automation-run)
+    (keymap-set map "t" #'omnigent-automation-toggle)
+    (keymap-set map "RET" #'omnigent-automation-open)
+    (keymap-set map "TAB" #'omnigent-automation-fold)
+    (keymap-set map "i" #'omnigent-automation-run-details)
+    (keymap-set map "c" #'omnigent-automation-create)
+    (keymap-set map "e" #'omnigent-automation-edit)
+    map)
+  "Keymap for `omnigent-automations-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-automation-edit-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "C-c C-o" #'omnigent-automation-settings)
+    (keymap-set map "C-c C-c" #'omnigent-automation-save)
+    (keymap-set map "C-c C-k" #'omnigent-automation-cancel)
+    map)
+  "Keymap for `omnigent-automation-edit-mode'."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-conversation-markdown-link-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map [follow-link] 'mouse-face)
+    (define-key map [mouse-2] #'omnigent-conversation-follow-link)
+    (define-key map (kbd "RET") #'omnigent-conversation-follow-link)
+    map)
+  "Keymap for Markdown links in rendered conversation text."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-conversation-watch-map
+  (let ((map (make-sparse-keymap)))
+    (define-key
+     map (kbd "C-c C-k") #'omnigent-conversation-watch-cancel)
+    map)
+  "Keymap active on an individual watcher row."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-diff-draft-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "C-c C-c" #'omnigent-diff-add-comment)
+    (keymap-set map "C-c C-k" #'omnigent-diff-cancel-comment)
+    map)
+  "Keymap for editing a review comment."
+  :type 'keymap
+  :group 'omnigent)
+
+(defcustom omnigent-session-search-map
+  (let ((map (make-sparse-keymap)))
+    (define-key
+     map
+     [remap minibuffer-complete]
+     #'omnigent-session--search-complete)
+    map)
+  "Keymap for session search with Corfu."
   :type 'keymap
   :group 'omnigent)
 

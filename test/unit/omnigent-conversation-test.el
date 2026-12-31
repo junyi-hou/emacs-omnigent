@@ -2500,7 +2500,7 @@ Images are lists of the bytes and the maximum width."
       (should
        (eq
         (get-text-property (point) 'keymap)
-        omnigent-conversation--markdown-link-map)))))
+        omnigent-conversation-markdown-link-map)))))
 
 (ert-deftest omnigent-conversation-delayed-workspace-image ()
   "Render a downloaded image when redisplay starts before the link."
