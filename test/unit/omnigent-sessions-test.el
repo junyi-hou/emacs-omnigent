@@ -1056,7 +1056,7 @@
             (should (equal result '("remote" . "/repo/"))))
            (t
             (should-not result)
-            (should (string-match-p "matches the file" failure)))))))))
+            (should (string-match-p "matches the current buffer" failure)))))))))
 
 (ert-deftest omnigent-sessions-create-from-file-uses-buffer-workspace
     ()
@@ -1091,9 +1091,7 @@
                    (should-not (alist-get 'git fields))))))
       (with-temp-buffer
         (setq default-directory "~/repo/subdir/")
-        (should-error
-         (omnigent-sessions-create-from-file)
-         :type 'user-error)
+        (omnigent-sessions-create-from-file)
         (setq
          buffer-file-name "/repo/subdir/file"
          root "~/repo/")
@@ -1161,7 +1159,10 @@
                          (alist-get 'workspace (cdr draft))))))
         (omnigent-sessions-create-from-file)
         (should (equal submitted "/repo/"))
-        (setq project-root-path nil)
+        (setq
+         project-root-path nil
+         default-directory "/ssh:dev@runner:/repo/subdir/"
+         buffer-file-name nil)
         (omnigent-sessions-create-from-file)
         (should (equal submitted "/repo/subdir/"))
         (let ((omnigent-host-address-function
