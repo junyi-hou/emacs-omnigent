@@ -111,7 +111,7 @@ from the search results, and return to the session tree."
           (should (derived-mode-p (cdr entry)))))))))
 
 (ert-deftest omnigent-integration-session-management ()
-  "Create, mute, toggle unread, organize, archive from the conversation action menu, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file directly and through the creation menu."
+  "Create, mute, toggle unread, organize, archive from the conversation action menu, decline and accept restoration, delete projects, decline and confirm session and worktree deletion, then create sessions from a file on its matching host directly and through the creation menu."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -491,8 +491,7 @@ from the search results, and return to the session tree."
                            (expand-file-name "management.txt"
                                              workspace))
                           (omnigent-session-use-random-worktree t)
-                          (omnigent-session-default-host
-                           (alist-get 'host_id session))
+                          (omnigent-session-default-host "unrelated-host")
                           (omnigent-session-default-agent
                            (alist-get 'agent_id session))
                           (omnigent-session-agent-overrides

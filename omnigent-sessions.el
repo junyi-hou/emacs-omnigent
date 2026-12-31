@@ -1461,12 +1461,13 @@ AFTER and DIRECTORIES carry the cursor and entries across listing pages."
       (funcall finish nil))))
 
 (defun omnigent-sessions--read-workspace
-    (callback &optional session fixed-host fixed-workspace)
+    (callback &optional session fixed-host fixed-workspace file-mapping)
   "Select a host and workspace asynchronously, then call CALLBACK with their cons.
 Call CALLBACK with nil if the user cancels selection.
 Use the sole online host, or prompt when several hosts are online.
 Use SESSION as a workspace default when its host matches.
 Use FIXED-HOST or FIXED-WORKSPACE when already configured.
+Restrict hosts to FILE-MAPPING when supplied.
 Report discovery failures through `omnigent-sessions-error-hook'."
   (message "Reading execution hosts...")
   (let ((generation omnigent-transport--generation))
@@ -1475,7 +1476,7 @@ Report discovery failures through `omnigent-sessions-error-hook'."
      (lambda (status body)
        (omnigent-sessions--select-host
         generation callback session status body
-        fixed-host fixed-workspace)))))
+        fixed-host fixed-workspace nil file-mapping)))))
 
 (defun omnigent-sessions--read-host (callback)
   "Call CALLBACK with the selected online host ID, or nil on cancellation."
@@ -1526,10 +1527,12 @@ Show the ID for unnamed hosts and qualify duplicate names with IDs."
      &optional
      fixed-host
      fixed-workspace
-     host-only)
+     host-only
+     file-mapping)
   "Present hosts from BODY after STATUS and call CALLBACK on GENERATION.
 Use SESSION for context and retain FIXED-HOST and FIXED-WORKSPACE.
-When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
+When HOST-ONLY is non-nil, call CALLBACK with the host ID alone.
+FILE-MAPPING is the local marker or SSH prefix of the source file."
   (cond
    ((not (omnigent-transport-success-p status))
     (omnigent-sessions--error "List hosts" status body))
@@ -1547,6 +1550,9 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
              (lambda (host)
                (and (equal
                      (alist-get 'status host) "online")
+                    (or (not file-mapping)
+                        (equal file-mapping
+                               (omnigent-workspace-host-mapping host)))
                     (or (not fixed-host)
                         (equal
                          fixed-host (alist-get 'host_id host)))))
@@ -1569,7 +1575,9 @@ When HOST-ONLY is non-nil, call CALLBACK with the host ID alone."
            (if host-only
                "Select host"
              "Select workspace")
-           "No online execution hosts")
+           (if file-mapping
+               "No online execution host matches the file buffer"
+             "No online execution hosts"))
         (let* ((choice
                 (if (cdr choices)
                     (condition-case nil

@@ -1026,6 +1026,38 @@
         (omnigent-sessions-create)
         (should-not unlinks)))))
 
+(ert-deftest omnigent-sessions-file-host-choices ()
+  "Only offer online hosts that match the file."
+  (let ((omnigent-host-address-function
+         (lambda (host)
+           (if (equal (alist-get 'host_id host) "remote")
+               "runner"
+             "127.0.0.1")))
+        (hosts [((host_id . "remote") (status . "online"))
+                ((host_id . "one") (status . "online"))
+                ((host_id . "two") (status . "online"))
+                ((host_id . "off") (status . "offline"))])
+        omnigent-workspace--host-records result failure
+        (omnigent-transport--generation 1))
+    (let ((omnigent-sessions-error-hook
+           (list (lambda (message) (setq failure message)))))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _)
+                   (should (equal (mapcar #'cdr choices) '("one" "two")))
+                   "two")))
+        (dolist (mapping '("/ssh:runner:" local "/ssh:missing:"))
+          (setq result nil)
+          (omnigent-sessions--select-host
+           1 (lambda (target) (setq result target))
+           nil 200 (list (cons 'hosts hosts)) nil "/repo/" nil mapping)
+          (cond
+           ((eq mapping 'local) (should (equal result '("two" . "/repo/"))))
+           ((equal mapping "/ssh:runner:")
+            (should (equal result '("remote" . "/repo/"))))
+           (t
+            (should-not result)
+            (should (string-match-p "matches the file" failure)))))))))
+
 (ert-deftest omnigent-sessions-create-from-file-uses-buffer-workspace
     ()
   "Send the project root or buffer directory without a server project."
@@ -1037,7 +1069,7 @@
     (cl-letf (((symbol-function 'project-current)
                (lambda (&rest _) (and root (cons 'transient root))))
               ((symbol-function 'omnigent-sessions--read-workspace)
-               (lambda (callback _session _host workspace)
+               (lambda (callback _session _host workspace _mapping)
                  (funcall callback (cons "host" workspace))))
               ((symbol-function 'omnigent-workspace-host-mapping)
                (lambda (_host) 'local))
@@ -1078,7 +1110,7 @@
     (cl-letf (((symbol-function 'project-current)
                (lambda (&rest _) (cons 'transient "/repo/")))
               ((symbol-function 'omnigent-sessions--read-workspace)
-               (lambda (callback _session _host workspace)
+               (lambda (callback _session _host workspace _mapping)
                  (funcall callback (cons "host" workspace))))
               ((symbol-function 'omnigent-workspace-host-mapping)
                (lambda (_host) 'local))
@@ -1121,7 +1153,7 @@
                    (and project-root-path
                         (cons 'transient project-root-path))))
                 ((symbol-function 'omnigent-sessions--read-workspace)
-                 (lambda (callback _session _host workspace)
+                 (lambda (callback _session _host workspace _mapping)
                    (funcall callback (cons "runner-id" workspace))))
                 ((symbol-function 'omnigent--create-resolve)
                  (lambda (draft &rest _)
