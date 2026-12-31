@@ -1361,12 +1361,14 @@ With a prefix argument EDIT, open the session creation menu."
              (omnigent--create-open-menu)
            (omnigent--create-submit))))
      nil
-     t)))
+     t
+     (or remote 'local))))
 
 (defun omnigent--create-pick-location
-    (draft callback &optional session keep)
+    (draft callback &optional session keep file-mapping)
   "Update DRAFT location using SESSION context, then call CALLBACK.
-When KEEP is non-nil, retain any location settings already in DRAFT."
+When KEEP is non-nil, retain any location settings already in DRAFT.
+When supplied, FILE-MAPPING determines the eligible hosts."
   (let* ((fields (cdr draft))
          (host (alist-get 'host_id fields))
          (workspace (and keep (alist-get 'workspace fields)))
@@ -1390,6 +1392,9 @@ When KEEP is non-nil, retain any location settings already in DRAFT."
                  (alist-get 'workspace (cdr draft)) (cdr target)))
               (funcall callback target)))))
     (cond
+     (file-mapping
+      (omnigent-sessions--read-workspace
+       selected session nil workspace file-mapping))
      ((or host workspace)
       (omnigent-sessions--read-workspace
        selected session host workspace))
