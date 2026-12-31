@@ -8310,7 +8310,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
    omnigent-workflow-run
    :if (lambda () (alist-get 'id omnigent-workflow--item)))])
 
-(define-derived-mode omnigent-memory-mode tabulated-list-mode
+(define-derived-mode omnigent-memory-list-mode tabulated-list-mode
   "Omnigent Memory"
   "Browse personal memory.  Press ? for actions."
   (setq tabulated-list-format
@@ -8349,8 +8349,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
     (pop-to-buffer
      (get-buffer-create
       (format "*Omnigent Memory: %s*" omnigent-server-url)))
-    (unless (derived-mode-p 'omnigent-memory-mode)
-      (omnigent-memory-mode)
+    (unless (derived-mode-p 'omnigent-memory-list-mode)
+      (omnigent-memory-list-mode)
       (setq omnigent-memory--server omnigent-server-url))
     (setq omnigent-memory--repository
           (and url
@@ -8589,7 +8589,7 @@ Saving a note under a new path moves it after confirmation."
           "Agent memory (on)"
         "Agent memory (off)")))]])
 
-(define-derived-mode omnigent-automations-mode tabulated-list-mode
+(define-derived-mode omnigent-automation-list-mode tabulated-list-mode
   "Automations"
   "Browse scheduled prompts on the connected server."
   (setq
@@ -8622,9 +8622,6 @@ Saving a note under a new path moves it after confirmation."
    ("i" "Run details" omnigent-automation-run-details)
    ("g" "Refresh" revert-buffer)]])
 
-(keymap-set
- omnigent-automations-mode-map "?" #'omnigent-automation-menu)
-
 ;;;###autoload
 (defun omnigent-automations ()
   "List automations on the current server."
@@ -8632,8 +8629,8 @@ Saving a note under a new path moves it after confirmation."
   (pop-to-buffer
    (get-buffer-create
     (format "*Omnigent Automations: %s*" omnigent-server-url)))
-  (unless (derived-mode-p 'omnigent-automations-mode)
-    (omnigent-automations-mode)
+  (unless (derived-mode-p 'omnigent-automation-list-mode)
+    (omnigent-automation-list-mode)
     (setq omnigent-automations--server omnigent-server-url))
   (omnigent-automations--refresh))
 
@@ -8776,7 +8773,7 @@ Saving a note under a new path moves it after confirmation."
 (defun omnigent-automation--edit (draft info &optional original)
   "Open DRAFT with server INFO and optional ORIGINAL record."
   (let ((origin
-         (when (derived-mode-p 'omnigent-automations-mode)
+         (when (derived-mode-p 'omnigent-automation-list-mode)
            (current-buffer))))
     (pop-to-buffer (generate-new-buffer "*Omnigent Automation*"))
     (omnigent-automation-edit-mode)

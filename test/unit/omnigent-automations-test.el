@@ -5,7 +5,7 @@
 (ert-deftest omnigent-automations-menu ()
   "Offer the automation menu from the list."
   (with-temp-buffer
-    (omnigent-automations-mode)
+    (omnigent-automation-list-mode)
     (should (eq (key-binding "?") #'omnigent-automation-menu))))
 
 (ert-deftest omnigent-automations-independent-status ()

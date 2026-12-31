@@ -98,8 +98,8 @@ from the search results, and return to the session tree."
         ("The session list opens in the sidebar")
         (should (get-buffer-window "*omnigent-sessions*")))
        (dolist (entry
-                '(("◷ Automations" . omnigent-automations-mode)
-                  ("◇ Memory" . omnigent-memory-mode)))
+                '(("◷ Automations" . omnigent-automation-list-mode)
+                  ("◇ Memory" . omnigent-memory-list-mode)))
          (select-window (get-buffer-window "*omnigent-sessions*"))
          (ert-info
           ((format "RET opens %s from the sidebar" (car entry)))

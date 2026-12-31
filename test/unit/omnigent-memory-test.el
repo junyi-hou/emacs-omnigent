@@ -122,7 +122,7 @@ Requests are recorded in `requests'."
 (ert-deftest omnigent-memory-pages ()
   "Follow the encoded token and keep entries from both pages."
   (with-temp-buffer
-    (omnigent-memory-mode)
+    (omnigent-memory-list-mode)
     (setq omnigent-memory--server omnigent-server-url)
     (let ((pages 0))
       (cl-letf (((symbol-function 'omnigent-transport-request)
