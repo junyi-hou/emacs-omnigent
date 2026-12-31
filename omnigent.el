@@ -468,7 +468,7 @@ from a child session's workspace."
   "Server bytes on which the current edits are based.")
 
 (defvar-local omnigent--workspace-file-merged nil
-  "Non-nil after merging server changes until the upload succeeds."))
+  "Non-nil after merging server changes until the upload succeeds.")
 
 (defvar-local omnigent--workspace-file-uploading nil
   "Connection generation of this copy's upload in progress, or nil.")
