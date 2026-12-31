@@ -9,6 +9,11 @@
     (should (eq (key-binding "?") #'omnigent-automation-menu))
     (should (eq (key-binding (kbd "RET")) #'omnigent-automation-open))
     (should (eq (key-binding (kbd "TAB")) #'omnigent-automation-fold))
+    (dolist (key '("RET" "TAB"))
+      (should-not
+       (ignore-errors
+         (transient-get-suffix 'omnigent-automation-menu key))))
+    (should (eq (key-binding "g") #'undefined))
     (dolist (key '("c" "e" "k" "r" "t" "i"))
       (should
        (eq

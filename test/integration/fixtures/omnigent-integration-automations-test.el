@@ -132,7 +132,7 @@
               (not (search-forward "1 Reminder" nil t))))))))
 
 (ert-deftest omnigent-integration-automations-list ()
-  "Refresh a four-column automation list and keep the selected task."
+  "Refresh from the menu and keep the selected task."
   (omnigent-integration-auto-task
     (ert-info
      ("A new task has no runs")
@@ -140,7 +140,9 @@
      (should (equal "Never" (aref (tabulated-list-get-entry) 3))))
     (omnigent-integration-auto-request "PATCH" path
                                        '((state . "paused")))
-    (omnigent-integration-press "g")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "g"))
+     (omnigent-integration-press "?"))
     (ert-info
      ("Refresh preserves selection and dims the paused name")
      (omnigent-integration--wait
@@ -185,7 +187,9 @@
         (alist-get
          'last_run_status
          (omnigent-integration-auto-request "GET" path))))
-     (omnigent-integration-press "g")
+     (omnigent-integration-answering
+      '((omnigent-automation-menu "g"))
+      (omnigent-integration-press "?"))
      (omnigent-integration--wait
       (lambda ()
         (not (equal "Never" (aref (tabulated-list-get-entry) 3)))))
@@ -288,7 +292,9 @@
     (goto-char (point-min))
     (forward-line 1)
     (let ((selected (tabulated-list-get-id)))
-      (omnigent-integration-press "g")
+      (omnigent-integration-answering
+       '((omnigent-automation-menu "g"))
+       (omnigent-integration-press "?"))
       (ert-info
        ("Refresh retains the selected run")
        (omnigent-integration--wait

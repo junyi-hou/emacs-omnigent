@@ -55,7 +55,7 @@ selection and in `help-echo` for mouse users.
 | `? r` | Run the saved automation now, including when paused |
 | `? t` | Pause an active automation or resume a paused one |
 | `? k` | Confirm deletion by name, then delete |
-| `g` | Refresh |
+| `? g` | Refresh |
 | `q` | Quit the window |
 
 ### Faces and highlighting
@@ -300,7 +300,7 @@ Show loading, empty, and failure messages under the affected automation.
 | `? i` | Inspect run times, status, error code, and available error details |
 | `TAB` | Fold the parent and move point to it |
 | `RET` on Show older runs | Append the next five runs under this automation |
-| `g` | Refresh the list and expanded histories |
+| `? g` | Refresh the list and expanded histories |
 
 Offer **Show older runs** only when the server returns `next_cursor`.  Sort
 automation rows as groups. Keep their runs attached and newest first.

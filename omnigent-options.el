@@ -281,6 +281,8 @@ argument to `omnigent-conversation-send' uses the other mode."
 (defcustom omnigent-automation-list-mode-map
   (let ((map (make-sparse-keymap)))
     (keymap-set map "?" #'omnigent-automation-menu)
+    ;; Refresh through the menu only, overriding tabulated-list-mode.
+    (keymap-set map "g" #'undefined)
     (keymap-set map "RET" #'omnigent-automation-open)
     (keymap-set map "TAB" #'omnigent-automation-fold)
     map)

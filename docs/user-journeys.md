@@ -85,7 +85,7 @@ Each row names a separate ERT test.
 
 | Journey | Integration test |
 |---|---|
-| Refresh the four-column list, keep the selected row, and identify a paused name and the latest run result by their independent faces and text cues | `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
+| Refresh the four-column list with `? g`, keep the selected row, and identify a paused name and the latest run result by their independent faces and text cues | `omnigent-integration-automations-test.el` `omnigent-integration-automations-list` |
 | Check the editor shortcuts and write a multiline Markdown prompt, choose a schedule and time zone in Transient, return without saving, then save and reopen the automation | `omnigent-integration-automations-test.el` `omnigent-integration-automations-create` |
 | Cancel a picker, dismiss settings, switch buffers, then decline and confirm discarding a modified draft | `omnigent-integration-automations-test.el` `omnigent-integration-automations-discard` |
 | Correct a rejected schedule and save again without losing the prompt or settings | `omnigent-integration-automations-test.el` `omnigent-integration-automations-save-retry` |

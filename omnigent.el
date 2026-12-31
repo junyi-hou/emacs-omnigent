@@ -8616,10 +8616,9 @@ Saving a note under a new path moves it after confirmation."
    ("t" "Pause or resume" omnigent-automation-toggle)
    ("r" "Run now" omnigent-automation-run)
    ("k" "Delete" omnigent-automation-delete)]
-  ["Browse"
-   ("RET" "Open" omnigent-automation-open)
-   ("TAB" "Expand or fold" omnigent-automation-fold)
-   ("i" "Run details" omnigent-automation-run-details)
+  ["Browse" ("i"
+    "Run details"
+    omnigent-automation-run-details)
    ("g" "Refresh" revert-buffer)]])
 
 ;;;###autoload
