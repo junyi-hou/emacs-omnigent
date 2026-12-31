@@ -6291,7 +6291,7 @@ Add nothing to the transcript."
           (should
            (eq
             (get-text-property (1- (point)) 'keymap)
-            omnigent-conversation--markdown-link-map)))
+            omnigent-conversation-markdown-link-map)))
         (search-forward "x\\|y")
         (should-not (get-text-property (- (point) 2) 'display))
         (search-forward "```text\n")
@@ -6412,7 +6412,7 @@ Add nothing to the transcript."
           (should
            (eq
             (get-text-property link 'keymap row)
-            omnigent-conversation--markdown-link-map))
+            omnigent-conversation-markdown-link-map))
           (forward-char offset)
           (should
            (equal (markdown-link-url) "https://example.org")))))))
