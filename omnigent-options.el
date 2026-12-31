@@ -281,14 +281,6 @@ argument to `omnigent-conversation-send' uses the other mode."
 (defcustom omnigent-automation-list-mode-map
   (let ((map (make-sparse-keymap)))
     (keymap-set map "?" #'omnigent-automation-menu)
-    (keymap-set map "k" #'omnigent-automation-delete)
-    (keymap-set map "r" #'omnigent-automation-run)
-    (keymap-set map "t" #'omnigent-automation-toggle)
-    (keymap-set map "RET" #'omnigent-automation-open)
-    (keymap-set map "TAB" #'omnigent-automation-fold)
-    (keymap-set map "i" #'omnigent-automation-run-details)
-    (keymap-set map "c" #'omnigent-automation-create)
-    (keymap-set map "e" #'omnigent-automation-edit)
     map)
   "Keymap for `omnigent-automation-list-mode'."
   :type 'keymap

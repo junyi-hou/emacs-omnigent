@@ -21,7 +21,9 @@
           t
           (alist-get
            'automations_enabled omnigent-automations--info)))))
-     (omnigent-integration-press "c")
+     (omnigent-integration-answering
+      '((omnigent-automation-menu "c"))
+      (omnigent-integration-press "?"))
      (insert "Review changes")
      (omnigent-integration-answering
       '((omnigent-automation-settings "T" "E" "RET")

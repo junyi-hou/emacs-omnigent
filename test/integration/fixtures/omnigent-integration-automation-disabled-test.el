@@ -32,7 +32,9 @@
                   header-line-format
                   "Automations unavailable on this server")))
               (should-error
-               (omnigent-integration-press "c")
+               (omnigent-integration-answering
+                '((omnigent-automation-menu "c"))
+                (omnigent-integration-press "?"))
                :type 'user-error))
            (kill-buffer (current-buffer))))))))
 

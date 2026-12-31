@@ -80,6 +80,7 @@ model. Give each test fresh sessions and automations. Clean them up even after
 a failure. Schedule runs well in the future and use Run now to avoid waiting
 for the clock. Check saved settings and run records through the API.
 
+Press `?` for automation actions, including run history and run details.
 Each row names a separate ERT test.
 
 | Journey | Integration test |
@@ -98,7 +99,7 @@ Each row names a separate ERT test.
 | Pause with `? t`, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
 | Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | `omnigent-integration-automations-test.el` `omnigent-integration-automations-history` |
 | Open a failed run without a conversation and read the launch error | `omnigent-integration-automations-test.el` `omnigent-integration-automations-launch-failure` |
-| Decline deletion with `k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-test.el` `omnigent-integration-automations-delete` |
+| Decline deletion with `? k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-test.el` `omnigent-integration-automations-delete` |
 
 Use a separate server configuration for the disabled case. Verify that
 `/v1/info` reports automations unavailable before testing the commands.
