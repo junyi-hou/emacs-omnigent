@@ -175,7 +175,9 @@
     (omnigent-integration-auto-state id "paused")
     (omnigent-integration-mock-reply
      run "Automation check" '(((text . "Ready") (stream . t))) [])
-    (omnigent-integration-press "r")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "r"))
+     (omnigent-integration-press "?"))
     (ert-info
      ("A paused task still accepts a manual run")
      (omnigent-integration--wait
@@ -192,7 +194,9 @@
        "paused"
        (alist-get
         'state (omnigent-integration-auto-request "GET" path)))))
-    (omnigent-integration-press "t")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "t"))
+     (omnigent-integration-press "?"))
     (omnigent-integration-auto-state id "active")
     (ert-info
      ("Server confirms resume")
@@ -203,10 +207,12 @@
         'state (omnigent-integration-auto-request "GET" path)))))))
 
 (ert-deftest omnigent-integration-automations-delete ()
-  "Decline deletion, then confirm and verify removal."
+  "Decline deletion from the menu, then confirm and verify removal."
   (omnigent-integration-auto-task
     (omnigent-integration-answering
-     '(("Delete automation" . nil)) (omnigent-integration-press "k"))
+     '((omnigent-automation-menu "k")
+       ("Delete automation" . nil))
+     (omnigent-integration-press "?"))
     (ert-info
      ("Declining keeps the task")
      (should
@@ -215,7 +221,9 @@
        (alist-get
         'id (omnigent-integration-auto-request "GET" path)))))
     (omnigent-integration-answering
-     '(("Delete automation" . t)) (omnigent-integration-press "k"))
+     '((omnigent-automation-menu "k")
+       ("Delete automation" . t))
+     (omnigent-integration-press "?"))
     (omnigent-integration-auto-state id nil)
     (ert-info
      ("Server no longer lists the deleted task")
@@ -232,7 +240,9 @@
   (dotimes (n count)
     (omnigent-integration-mock-reply
      run "Automation check" '(((text . "Ready") (stream . t))) [])
-    (omnigent-integration-press "r")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "r"))
+     (omnigent-integration-press "?"))
     (ert-info
      ((format "Run %d is recorded" (1+ n)))
      (omnigent-integration--wait
@@ -250,7 +260,9 @@
 
 (defun omnigent-integration-auto-expand (id count)
   "Expand task ID and wait for COUNT children."
-  (omnigent-integration-press "TAB")
+  (omnigent-integration-answering
+   '((omnigent-automation-menu "TAB"))
+   (omnigent-integration-press "?"))
   (ert-info
    ("Recent runs appear below their parent")
    (omnigent-integration--wait
@@ -265,7 +277,8 @@
     (omnigent-integration-auto-fire run path 6)
     (omnigent-integration-auto-expand id 5)
     (forward-line 6)
-    (omnigent-integration-press "RET")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "RET")) (omnigent-integration-press "?"))
     (ert-info
      ("Older runs append in the same buffer")
      (omnigent-integration--wait
@@ -289,7 +302,8 @@
                  (omnigent-automations--history id)
                  :message)))))
        (should (equal selected (tabulated-list-get-id)))))
-    (omnigent-integration-press "TAB")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "TAB")) (omnigent-integration-press "?"))
     (ert-info
      ("Folding returns to the parent")
      (should (equal id (tabulated-list-get-id)))
@@ -320,7 +334,9 @@
        (dolist (session ids)
          (pop-to-buffer list-buffer)
          (forward-line 1)
-         (omnigent-integration-press "RET")
+         (omnigent-integration-answering
+          '((omnigent-automation-menu "RET"))
+          (omnigent-integration-press "?"))
          (should
           (equal session omnigent-conversation-session-id)))))))
 
@@ -333,7 +349,9 @@
      ("No host remains")
      (omnigent-integration--wait
       (lambda () (not (omnigent-integration--online-host)))))
-    (omnigent-integration-press "r")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "r"))
+     (omnigent-integration-press "?"))
     (ert-info
      ("A failed launch leaves a diagnostic without a session")
      (let ((failed
@@ -352,7 +370,9 @@
        (should-not (alist-get 'conversation_id failed))
        (omnigent-integration-auto-expand id 1)
        (forward-line 1)
-       (omnigent-integration-press "RET")
+       (omnigent-integration-answering
+        '((omnigent-automation-menu "RET"))
+        (omnigent-integration-press "?"))
        (with-current-buffer "*Omnigent Run*"
          (should
           (string-search
@@ -360,7 +380,8 @@
 
 (defun omnigent-integration-auto-draft (rule)
   "Compose a multiline prompt and configure RULE through the menu."
-  (omnigent-integration-press "c")
+  (omnigent-integration-answering
+   '((omnigent-automation-menu "c")) (omnigent-integration-press "?"))
   (ert-info
    ("The header shows save, cancel and settings")
    (should
@@ -431,7 +452,9 @@
 (ert-deftest omnigent-integration-automations-discard ()
   "Cancel a picker, leave the draft, then decline and confirm discard."
   (omnigent-integration-auto-task
-    (omnigent-integration-press "c")
+    (omnigent-integration-answering
+     '((omnigent-automation-menu "c"))
+     (omnigent-integration-press "?"))
     (let ((draft (current-buffer)))
       (insert "Keep me")
       (omnigent-integration-answering
@@ -691,7 +714,9 @@
   "Reopen a draft, save only its prompt, and preserve the original schedule."
   (omnigent-integration-auto-task
     (let ((list-buffer (current-buffer)))
-      (omnigent-integration-press "e")
+      (omnigent-integration-answering
+       '((omnigent-automation-menu "e"))
+       (omnigent-integration-press "?"))
       (let ((draft
              (ert-info
               ("The editor loads the complete automation")
@@ -704,7 +729,9 @@
         (erase-buffer)
         (insert "Edited check")
         (pop-to-buffer list-buffer)
-        (omnigent-integration-press "e")
+        (omnigent-integration-answering
+         '((omnigent-automation-menu "e"))
+         (omnigent-integration-press "?"))
         (ert-info
          ("A second edit resumes the draft")
          (should (eq draft (current-buffer))))
@@ -779,14 +806,18 @@
   "Start with only events enabled and still open a saved schedule."
   (let ((omnigent-automation-trigger-types '(event)))
     (omnigent-integration-auto-task
-      (omnigent-integration-press "c")
+      (omnigent-integration-answering
+       '((omnigent-automation-menu "c"))
+       (omnigent-integration-press "?"))
       (ert-info
        ("A new prompt starts with an event trigger")
        (should
         (alist-get 'trigger_config omnigent-automations--draft)))
       (omnigent-integration-press "C-c C-k")
       (omnigent-integration-auto-open id)
-      (omnigent-integration-press "e")
+      (omnigent-integration-answering
+       '((omnigent-automation-menu "e"))
+       (omnigent-integration-press "?"))
       (ert-info
        ("A saved schedule remains editable")
        (pop-to-buffer
@@ -872,7 +903,9 @@
                (alist-get
                 'events (alist-get 'trigger_config saved)))))
             (omnigent-integration-auto-open saved-id)
-            (omnigent-integration-press "e")
+            (omnigent-integration-answering
+             '((omnigent-automation-menu "e"))
+             (omnigent-integration-press "?"))
             (ert-info
              ("The saved event editor opens")
              (pop-to-buffer
@@ -1051,13 +1084,17 @@
               (omnigent-integration-auto-open saved-id)
               (omnigent-integration-auto-expand saved-id 1)
               (forward-line 1)
-              (omnigent-integration-press "i")
+              (omnigent-integration-answering
+               '((omnigent-automation-menu "i"))
+               (omnigent-integration-press "?"))
               (ert-info
                ("The run inspector explains delivery")
                (with-current-buffer "*Omnigent Run*"
                  (should
                   (string-search "prompt delivery" (buffer-string)))))
-              (omnigent-integration-press "RET")
+              (omnigent-integration-answering
+               '((omnigent-automation-menu "RET"))
+               (omnigent-integration-press "?"))
               (ert-info
                ("The run opens the continued conversation")
                (should

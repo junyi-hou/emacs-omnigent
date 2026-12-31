@@ -20,8 +20,8 @@ the conventions established in the conversation.
    zone. Press `RET` to return to the instructions.
 4. Check the summary and press `C-c C-c` to save. The server takes a snapshot
    of the conversation. The original session remains available.
-5. In the automation list, press `r` to test the saved automation. Press `RET`
-   to inspect its runs, then `RET` on a run to open its conversation.
+5. In the automation list, press `? r` to test the saved automation. Press
+   `? RET` to inspect its runs, then `? RET` on a run to open its conversation.
 
 ## Automation list
 
@@ -49,12 +49,12 @@ selection and in `help-echo` for mouse users.
 | Key | Action |
 |---|---|
 | `?` | Open the automation menu |
-| `RET` or `TAB` | Expand or fold the selected automation |
-| `c` | Open a new draft with an empty prompt |
-| `e` | Edit the saved automation or return to its open draft |
-| `r` | Run the saved automation now, including when paused |
-| `t` | Pause an active automation or resume a paused one |
-| `k` | Confirm deletion by name, then delete |
+| `? RET` or `? TAB` | Expand or fold the selected automation |
+| `? c` | Open a new draft with an empty prompt |
+| `? e` | Edit the saved automation or return to its open draft |
+| `? r` | Run the saved automation now, including when paused |
+| `? t` | Pause an active automation or resume a paused one |
+| `? k` | Confirm deletion by name, then delete |
 | `g` | Refresh |
 | `q` | Quit the window |
 
@@ -296,10 +296,10 @@ Show loading, empty, and failure messages under the affected automation.
 
 | Key | Action |
 |---|---|
-| `RET` | Open the [conversation](conversation-buffer.md) or show details if no session exists |
-| `i` | Inspect run times, status, error code, and available error details |
-| `TAB` | Fold the parent and move point to it |
-| `RET` on Show older runs | Append the next five runs under this automation |
+| `? RET` | Open the [conversation](conversation-buffer.md) or show details if no session exists |
+| `? i` | Inspect run times, status, error code, and available error details |
+| `? TAB` | Fold the parent and move point to it |
+| `? RET` on Show older runs | Append the next five runs under this automation |
 | `g` | Refresh the list and expanded histories |
 
 Offer **Show older runs** only when the server returns `next_cursor`.  Sort

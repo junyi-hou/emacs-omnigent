@@ -3,10 +3,16 @@
 (require 'omnigent)
 
 (ert-deftest omnigent-automations-menu ()
-  "Offer the automation menu from the list."
+  "Keep automation shortcuts in the menu only."
   (with-temp-buffer
     (omnigent-automation-list-mode)
-    (should (eq (key-binding "?") #'omnigent-automation-menu))))
+    (should (eq (key-binding "?") #'omnigent-automation-menu))
+    (dolist (key '("c" "e" "k" "r" "t" "i" "RET" "TAB"))
+      (should
+       (eq
+        (keymap-lookup
+         omnigent-automation-list-mode-map key)
+        (keymap-lookup tabulated-list-mode-map key))))))
 
 (ert-deftest omnigent-automations-independent-status ()
   "Render state and outcome independently even for a misleading name."
