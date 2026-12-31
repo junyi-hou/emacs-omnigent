@@ -7881,19 +7881,35 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (outline-back-to-heading)
   (outline-toggle-children))
 
-(define-derived-mode omnigent-workflow-edit-mode markdown-mode
+(define-derived-mode omnigent-edit-mode markdown-mode "Omnigent Draft"
+  "Parent mode for automation, workflow and memory drafts.")
+
+(defun omnigent-editor-save ()
+  "Save the current draft."
+  (interactive nil omnigent-edit-mode)
+  (call-interactively omnigent-editor--save))
+
+(defun omnigent-editor-cancel ()
+  "Close the current draft without saving."
+  (interactive nil omnigent-edit-mode)
+  (call-interactively omnigent-editor--cancel))
+
+(defun omnigent-editor-settings ()
+  "Open settings for the current draft."
+  (interactive nil omnigent-edit-mode)
+  (call-interactively omnigent-editor--settings))
+
+(define-derived-mode omnigent-workflow-edit-mode omnigent-edit-mode
   "Omnigent Workflow Draft"
   "Edit the introduction or a single step."
   (omnigent-editor-setup
    "workflow"
    #'omnigent-workflow--summary-text
    (lambda () omnigent-workflow--busy)
-   (lambda ()
-     (omnigent-editor-keys
-      (unless (omnigent-workflow--viewer-p omnigent-workflow--source)
-        'omnigent-workflow-save)
-      'omnigent-workflow-cancel
-      'omnigent-workflow-settings))))
+   #'omnigent-workflow-save
+   #'omnigent-workflow-cancel
+   #'omnigent-workflow-settings
+   (lambda () (omnigent-workflow--viewer-p omnigent-workflow--source))))
 
 ;;;###autoload
 (defun omnigent-workflows ()
@@ -8317,18 +8333,16 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
         [("Path" 35 t) ("Description" 48 t) ("Updated" 17 t)])
   (tabulated-list-init-header))
 
-(define-derived-mode omnigent-memory-detail-mode markdown-mode
+(define-derived-mode omnigent-memory-detail-mode omnigent-edit-mode
   "Omnigent Memory"
   "Edit a personal memory: settings above, Markdown content below."
   (omnigent-editor-setup
    "memory"
    #'omnigent-memory--summary-text
    (lambda () omnigent-memory--busy)
-   (lambda ()
-     (omnigent-editor-keys
-      'omnigent-memory-save
-      'omnigent-memory-cancel
-      'omnigent-memory-settings))))
+   #'omnigent-memory-save
+   #'omnigent-memory-cancel
+   #'omnigent-memory-settings))
 
 ;;;###autoload
 (defun omnigent-memory ()
@@ -8756,7 +8770,7 @@ Saving a note under a new path moves it after confirmation."
      (t
       (omnigent-automation-run-details)))))
 
-(define-derived-mode omnigent-automation-edit-mode markdown-mode
+(define-derived-mode omnigent-automation-edit-mode omnigent-edit-mode
   "Automation"
   "Write automation instructions and edit draft settings."
   (setq-local omnigent-automations--server omnigent-server-url)
@@ -8764,11 +8778,9 @@ Saving a note under a new path moves it after confirmation."
    "automation"
    #'omnigent-automations--summary-text
    (lambda () omnigent-automations--saving)
-   (lambda ()
-     (omnigent-editor-keys
-      'omnigent-automation-save
-      'omnigent-automation-cancel
-      'omnigent-automation-settings))))
+   #'omnigent-automation-save
+   #'omnigent-automation-cancel
+   #'omnigent-automation-settings))
 
 (defun omnigent-automation--edit (draft info &optional original)
   "Open DRAFT with server INFO and optional ORIGINAL record."

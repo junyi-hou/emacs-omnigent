@@ -21,35 +21,40 @@
   "Function that returns the settings summary text.")
 (defvar-local omnigent-editor--busy nil
   "Function that returns non-nil while the draft is being saved.")
-(defvar-local omnigent-editor--header nil
-  "Function that returns the header key template.")
+(defvar-local omnigent-editor--save nil
+  "Command that saves this draft.")
+(defvar-local omnigent-editor--cancel nil
+  "Command that closes this draft.")
+(defvar-local omnigent-editor--settings nil
+  "Command that opens settings for this draft.")
+(defvar-local omnigent-editor--viewer-p nil
+  "Optional function that returns non-nil for a read-only viewer.")
 
-(defun omnigent-editor-keys (save cancel &optional settings)
-  "Return a header key template for SAVE, CANCEL and SETTINGS commands.
-A nil SAVE leaves the draft with only a Close binding for CANCEL."
-  (concat
-   (when save
-     (format "  \\[%s] Save" save))
-   (format "  \\[%s] %s" cancel (if save "Cancel" "Close"))
-   (when (and save settings)
-     (format "  \\[%s] Settings" settings))))
-
-(defun omnigent-editor-setup (noun describe busy header)
+(defun omnigent-editor-setup (noun describe busy save cancel settings &optional viewer-p)
   "Give the current buffer the shared draft layout.
-NOUN names the draft in prompts.  DESCRIBE returns the settings summary
-text.  BUSY returns non-nil while a save is in progress.  HEADER returns
-a key template, such as one from `omnigent-editor-keys'."
+NOUN names the draft in prompts.  DESCRIBE returns the settings summary.
+BUSY returns non-nil while a save is in progress.  SAVE, CANCEL and
+SETTINGS are the editor commands.  When VIEWER-P returns non-nil,
+show only the Close binding."
   (setq
    omnigent-editor--noun noun
    omnigent-editor--describe describe
    omnigent-editor--busy busy
-   omnigent-editor--header header
+   omnigent-editor--save save
+   omnigent-editor--cancel cancel
+   omnigent-editor--settings settings
+   omnigent-editor--viewer-p viewer-p
    omnigent-editor--summary
    (make-overlay (point-min) (point-max) nil nil t))
   (setq-local header-line-format
               '(:eval
                 (substitute-command-keys
-                 (funcall omnigent-editor--header))))
+                 (if (and omnigent-editor--viewer-p
+                          (funcall omnigent-editor--viewer-p))
+                     "  \\[omnigent-editor-cancel] Close"
+                   (concat "  \\[omnigent-editor-save] Save"
+                           "  \\[omnigent-editor-cancel] Cancel"
+                           "  \\[omnigent-editor-settings] Settings")))))
   (add-hook 'kill-buffer-query-functions #'omnigent-editor--discard-p
             nil t))
 
