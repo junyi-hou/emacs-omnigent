@@ -3242,6 +3242,32 @@ Return non-nil if the region contains an image link."
             (remove-text-properties from to '(invisible nil))
             (put-text-property from to 'display image)))))))
 
+(defun omnigent-conversation--filter-copy (filter begin end &optional delete)
+  "Use FILTER from BEGIN to END, omitting hidden assistant code delimiters.
+Pass deletion requests through unchanged when DELETE is non-nil."
+  (if delete
+      (funcall filter begin end delete)
+    (let* ((start (min begin end))
+           (limit (max begin end))
+           (pos start)
+           parts)
+      (while (< pos limit)
+        (let ((next (next-single-property-change pos 'invisible nil limit)))
+          (when (and (eq (get-text-property pos 'invisible) 'markdown-markup)
+                     (get-text-property pos 'omnigent-assistant-message)
+                     (save-excursion
+                       ;; The selection can start inside the language label.
+                       (goto-char (or (previous-single-property-change
+                                       (1+ pos) 'invisible)
+                                      (point-min)))
+                       (looking-at-p "[ \t]*`")))
+            (push (funcall filter start pos) parts)
+            (setq start next))
+          (setq pos next)))
+      (if parts
+          (apply #'concat (nreverse (cons (funcall filter start limit) parts)))
+        (funcall filter begin end)))))
+
 (defun omnigent-conversation--markdown-apply (begin end hide)
   "Apply Markdown properties between BEGIN and END; HIDE conceals markup."
   (let* ((text (buffer-substring-no-properties begin end))
@@ -5292,6 +5318,8 @@ Render the status section again when the session state it shows changed."
    omnigent-conversation--field-errors (make-hash-table :test 'equal))
   (add-to-invisibility-spec 'omnigent-conversation-fold)
   (add-to-invisibility-spec 'markdown-markup)
+  (add-function :around (local 'filter-buffer-substring-function)
+                #'omnigent-conversation--filter-copy)
   (setq-local font-lock-defaults '(nil t))
   (font-lock-mode 1)
   (setq-local font-lock-fontify-region-function

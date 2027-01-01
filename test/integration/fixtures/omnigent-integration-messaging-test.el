@@ -187,6 +187,12 @@
           (ensure-list (get-text-property bold-word 'face))
           (ensure-list
            (get-text-property bold-word 'font-lock-face)))))))
+    (ert-info
+     ("M-w copies the command without its hidden backticks")
+     (should (search-forward "`pwd`" nil t))
+     (push-mark (- (point) 5) t t)
+     (omnigent-integration-press "M-w")
+     (should (equal (car kill-ring) "pwd")))
     (goto-char (point-max))
     (omnigent-integration-press "C-c C-c")
     (ert-info
@@ -396,7 +402,7 @@ Use a pending REST request for session ID to check callback invalidation."
 
 (ert-deftest omnigent-integration-messaging ()
   "Send a message, jump between prompts, edit a draft and select text while the reply streams.
-Keep point in the reply when Markdown appears.
+Keep point when Markdown appears, then copy inline code with M-w.
 Queue a message, reconnect while editing, reopen the session and disconnect."
   (unless (executable-find "codex")
     (error "The messaging integration test requires codex on PATH"))
@@ -416,7 +422,7 @@ Queue a message, reconnect while editing, reopen the session and disconnect."
         (queue-reply
          "Queue phase starts and leaves time for another message to arrive while this model response is still streaming.")
         (first-reply
-         "**Streaming reply** gives Emacs time to show an update while the user edits a draft and then reads the final reply.")
+         "**Streaming reply** gives Emacs time to show an update while the user edits a draft and then reads the final reply. Run `pwd`.")
         (final-reply
          "Final reply starts and gives Emacs time to reconnect before the last part of this reply arrives."))
      (omnigent-integration-mock-reply
