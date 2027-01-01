@@ -19,7 +19,7 @@ and how to update this list.
 | Open a fired reminder to read its prompt | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-fired-reminder`) |
 | Send, steer and queue messages | `omnigent-integration-messaging-test.el` |
 | Send a message while the agent is busy, reopen the conversation and see it until the agent takes it | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-saved-message`) |
-| Keep a selection while a reply streams and keep point when Markdown appears | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
+| Keep a selection while a reply streams, keep point when Markdown appears, and copy inline code with `M-w` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Open Automations and Memory from the buttons in the session list | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-navigation`) |
 | Complete a workflow in chat, create with `?`, read hints, check the shared save binding, cancel edits, correct a blank introduction, save a step, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |

@@ -5053,6 +5053,26 @@ quotes go before the block, and commit moves the block to the composer."
        (point-min) omnigent-conversation--request-start)
       "You:\nHello\n\n"))))
 
+(ert-deftest omnigent-conversation-copy-code ()
+  "Omit hidden code delimiters but keep literal backticks and links."
+  (omnigent-conversation-test--buffer
+    (let ((begin (point-max))
+          (text "`pwd` [link](https://example.org)\n\n```bash\n  echo `date`\n```\n"))
+      (goto-char begin)
+      (insert (propertize text 'omnigent-assistant-message t))
+      (omnigent-conversation--markdown-apply begin (point-max) t)
+      (should (equal (filter-buffer-substring begin (+ begin 4)) "pwd"))
+      (should (equal (filter-buffer-substring (+ begin 5) (1+ begin)) "pwd"))
+      (goto-char begin)
+      (search-forward "```b")
+      (should
+       (equal (filter-buffer-substring (point) (point-max))
+              "  echo `date`\n"))
+      (should
+       (equal (filter-buffer-substring begin (point-max))
+              "pwd [link](https://example.org)\n\n  echo `date`\n"))
+      (should (equal (buffer-substring begin (point-max)) text)))))
+
 (ert-deftest omnigent-conversation-markdown-preserves-preview-point ()
   "Keep point inside a streamed reply when its final item gets a new ID."
   (omnigent-conversation-test--buffer
