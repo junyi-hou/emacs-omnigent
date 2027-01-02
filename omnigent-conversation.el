@@ -2857,6 +2857,16 @@ font with a different glyph width."
                         (= (length (car row)) columns))
                   (push row rows)
                   (forward-line 1)))
+              (setq rows (nreverse rows))
+              (let ((body (cdr rows))
+                    (face
+                     (list
+                      :background (face-background 'default nil t))))
+                (while body
+                  (let ((pipes (cdar body)))
+                    (add-face-text-property
+                     (car pipes) (1+ (car (last pipes))) face))
+                  (setq body (cddr body))))
               (dolist (row rows)
                 (setcar
                  row

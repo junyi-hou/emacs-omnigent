@@ -6311,6 +6311,12 @@ Add nothing to the transcript."
          (equal
           (get-text-property (point) 'display)
           (and hide "+------+----+")))
+        (forward-line 1)
+        (when hide
+          (should
+           (equal
+            (car (get-text-property (point) 'face))
+            (list :background (face-background 'default nil t)))))
         (search-forward "Long")
         (when hide
           (should
