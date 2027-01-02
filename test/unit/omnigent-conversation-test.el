@@ -205,21 +205,25 @@
 (ert-deftest omnigent-diff-attach-comments-while-conversation-loads ()
   "Attach review comments to a local draft before the first snapshot."
   (let* ((revision '("https://example.org/pr/1" "base" "head"))
-         (comment
-          '((id . "one")
-            (path . "demo")
-            (body . "Review this line.")
-            (anchor_metadata (line . 2) (side . "RIGHT"))))
+         (comments
+          '(((id . "one")
+             (path . "demo")
+             (body . "Review this line.")
+             (anchor_metadata (line . 2) (side . "RIGHT")))
+            ((id . "two")
+             (path . "demo")
+             (body . "Rename this variable.")
+             (anchor_metadata (line . 5) (side . "RIGHT")))))
          (omnigent-sessions--buffers nil)
          conversation)
     (cl-letf (((symbol-function 'omnigent-diff--review-supported)
                (lambda (callback) (funcall callback)))
               ((symbol-function 'omnigent-diff--list-comments)
                (lambda (_id _url callback)
-                 (funcall callback (list comment))))
+                 (funcall callback comments)))
               ((symbol-function 'completing-read-multiple)
-               (lambda (_prompt choices &rest _)
-                 (list (caar choices))))
+               (lambda (&rest _)
+                 (ert-fail "Unexpected comment prompt")))
               ((symbol-function
                 'omnigent-transport-start-session-stream)
                #'ignore)
@@ -237,11 +241,12 @@
               (with-current-buffer conversation
                 (should omnigent-conversation--loading)
                 (should-not buffer-read-only)
-                (should
-                 (string-search
-                  (omnigent-diff--snapshot
-                   comment)
-                  (buffer-string)))))
+                (dolist (comment comments)
+                  (should
+                   (string-search
+                    (omnigent-diff--snapshot
+                     comment)
+                    (buffer-string))))))
           (when (buffer-live-p conversation)
             (kill-buffer conversation)))))))
 

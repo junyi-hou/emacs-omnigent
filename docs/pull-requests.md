@@ -63,7 +63,7 @@ Check server capability before editing or saving PR comments. Use the
 revisions and line numbers from the server patch so review works without
 a checkout or TRAMP.
 
-Press `C-c C-c` in the diff to select saved comments and attach them to
+Press `C-c C-c` in the diff to attach all saved comments to
 the session's composer. Show each comment's body and source range in the
 draft. Open the original revision from a cached view or request it from
 the server. Show an error if the server cannot return that revision.
