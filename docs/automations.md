@@ -31,11 +31,11 @@ Distinguish an empty list from a failed request.
 
 ```text
   Name                       Trigger      Next run    Last run
-▸ Daily review               Weekdays     Tomorrow    2h ago
-▾ Weekly report (paused)     Friday       -           ! 3h ago
+▶ Daily review               Weekdays     Tomorrow    2h ago
+▼ Weekly report (paused)     Friday       -           ! 3h ago
     Today 09:00              Failed          12s       $0.03
     Fri 09:00                Succeeded    2m 14s       $0.32
-▸ Dependency audit           Daily        18:00       Never
+▶ Dependency audit           Daily        18:00       Never
 ```
 
 Apply the automation state face to the name and the latest result face to the

@@ -245,8 +245,8 @@
      row 0
      (concat
       (if history
-          "▾ "
-        "▸ ")
+          "▼ "
+        "▶ ")
       (aref cells 0)))
     (tabulated-list-print-entry id row)
     (when history

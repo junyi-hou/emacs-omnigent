@@ -221,7 +221,7 @@ A nil SUFFIX requests server capabilities.  Call FAILED on HTTP errors."
   "Insert a section with KEY, TITLE and TEXT."
   (let ((start (point)))
     (insert
-     (propertize (concat "◆ " title "\n") 'face 'bold) text "\n")
+     (propertize (concat "▼ " title "\n") 'face 'bold) text "\n")
     (put-text-property start (point) 'omnigent-workflow-section key)))
 
 (defun omnigent-workflow--render (item &optional focus)
