@@ -4513,7 +4513,7 @@ The %s is replaced with the main chat session ID.")
   "Ask the agent of this side chat to send a summary to the main chat.
 Send a request in the side chat.  The agent writes the summary and
 sends it to the source session with `sys_session_message'.  Keep the
-composer draft."
+composer draft.  Close the side chat window and select the main chat."
   (interactive)
   (unless (derived-mode-p 'omnigent-conversation-mode)
     (user-error "No Omnigent conversation in this buffer"))
@@ -4529,7 +4529,10 @@ composer draft."
       (user-error "This side chat cannot send messages now")))
     (omnigent--conversation-message
      (format omnigent--side-chat-send-to-main-prompt parent)
-     t)))
+     t)
+    (when-let* ((window (get-buffer-window (current-buffer))))
+      (quit-window nil window))
+    (omnigent-conversation-open parent)))
 
 (defun omnigent-conversation-reconnect ()
   "Reconnect the current session and preserve its composer draft."

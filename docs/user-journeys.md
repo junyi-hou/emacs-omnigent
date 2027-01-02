@@ -39,7 +39,7 @@ and how to update this list.
 | Start a conversation in the same workspace with `/new` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-new`) |
 | Compact conversation history with `/compact`, see the compaction block in the success face, and see the status section clear | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-compact`) |
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
-| Open a side chat with `/side` or `/btw`, ask a question, send a summary to the main chat and archive it with its source | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
+| Open a side chat with `/side` or `/btw`, ask a question, send a summary to the main chat, return to it and archive it with its source | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
 | Link and unlink pull requests, distinguish draft state from check results, and view color-coded PR diffs and select numbered commits | `omnigent-integration-pull-request-test.el` |
 | Select a nested worktree, review color-coded changes and choose numbered commits in stack order | `omnigent-integration-workspace-review-test.el` |

@@ -664,8 +664,11 @@
        omnigent-conversation--loading nil
        omnigent-conversation--connected t
        buffer-read-only nil)
-      (let (requests)
-        (cl-letf (((symbol-function
+      (let (requests
+            opened)
+        (cl-letf (((symbol-function 'omnigent-conversation-open)
+                   (lambda (id) (setq opened id)))
+                  ((symbol-function
                     'omnigent-transport-post-session-event)
                    (lambda (id event _callback)
                      (push (cons id event) requests))))
@@ -694,6 +697,7 @@
           (goto-char (point-max))
           (insert "keep this draft")
           (call-interactively (key-binding (kbd "C-c C-s")))
+          (should (equal opened "main"))
           (should (= (length requests) 1))
           (should (equal (caar requests) "side"))
           (let ((text
