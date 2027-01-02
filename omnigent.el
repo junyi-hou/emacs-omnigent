@@ -7502,7 +7502,7 @@ Append workspace comments directly to the session chat draft."
   (omnigent-diff--close-editor))
 
 (defun omnigent-diff-attach-comments ()
-  "Choose saved PR comments and attach them to this session's chat draft."
+  "Attach all saved PR comments to this session's chat draft."
   (interactive)
   (unless omnigent-diff--revision
     (user-error "Open the full PR diff to attach comments"))
@@ -7515,36 +7515,8 @@ Append workspace comments directly to the session chat draft."
         (lambda (comments)
           (if (null comments)
               (message "There are no saved PR comments")
-            (let* ((choices
-                    (seq-map-indexed
-                     (lambda (comment index)
-                       (cons
-                        (format
-                         "%d. %s  %s"
-                         (1+ index)
-                         (replace-regexp-in-string
-                          "," " " (omnigent-diff--label comment))
-                         (truncate-string-to-width
-                          (replace-regexp-in-string
-                           "[,\r\n]+" " " (alist-get 'body comment))
-                          72
-                          nil nil "…"))
-                        comment))
-                     comments))
-                   (selected
-                    (condition-case nil
-                        (completing-read-multiple
-                         "Attach PR comments: " choices
-                         nil t)
-                      (quit
-                       nil))))
-              (when selected
-                (with-current-buffer (omnigent-conversation-open id)
-                  (omnigent--composer-attach-review
-                   id
-                   (mapcar
-                    (lambda (label) (cdr (assoc label choices)))
-                    selected))))))))))))
+            (with-current-buffer (omnigent-conversation-open id)
+              (omnigent--composer-attach-review id comments)))))))))
 
 (defun omnigent--composer-attach-review (id comments)
   "Insert review COMMENTS for ID in the current draft before file attachments."

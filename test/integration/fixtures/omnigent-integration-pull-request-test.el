@@ -267,7 +267,7 @@ Journeys, in order:
 1. Select a line in the PR diff, write a comment, and save it.
 2. Edit the saved comment.
 3. Start a second comment on the line at point and discard it.
-4. Attach the saved comment to the chat draft.
+4. Attach all saved comments to the chat draft without a prompt.
 5. Decline, then confirm, deleting the comment."
   (omnigent-integration-with-run
    run
@@ -391,21 +391,16 @@ Journeys, in order:
                            (omnigent-integration--review-comments id))
                           1)))
                        (ert-info
-                        ("Attach the saved comment to the chat draft")
-                        (omnigent-integration-answering
-                         `(("\\`Attach PR comments: " .
-                            ,(lambda (_prompt choices)
-                               (should (= (length choices) 1))
-                               (list (caar choices)))))
-                         (omnigent-integration-press "C-c C-c")
-                         (with-current-buffer conversation
-                           (omnigent-integration--wait
-                            (lambda ()
-                              (omnigent-integration--message-position
-                               "Rename this value to result")))
-                           (should
-                            (omnigent-integration--message-position
-                             "Please address these local review comments:")))))
+                        ("Attach all saved comments to the chat draft without a prompt")
+                        (omnigent-integration-press "C-c C-c")
+                        (with-current-buffer conversation
+                          (omnigent-integration--wait
+                           (lambda ()
+                             (omnigent-integration--message-position
+                              "Rename this value to result")))
+                          (should
+                           (omnigent-integration--message-position
+                            "Please address these local review comments:"))))
                        (ert-info
                         ("Decline, then confirm, deleting the comment")
                         (goto-char (point-min))

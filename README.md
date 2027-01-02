@@ -328,7 +328,7 @@ move point to one line.
 | `C-c C-k` | `omnigent-diff-cancel-comment` | Discard the current draft. |
 | `C-c C-e` | `omnigent-diff-edit-comment` | Edit the saved comment at point. |
 | `C-c C-d` | `omnigent-diff-delete-comment` | Delete the saved comment at point after confirmation. |
-| `C-c C-c` | `omnigent-diff-attach-comments` | Choose saved comments to attach to the session's chat draft. |
+| `C-c C-c` | `omnigent-diff-attach-comments` | Attach all saved comments to the session's chat draft. |
 
 From Emacs Lisp, call `(omnigent-workspace-show-diff ID)` with a session ID.
 
