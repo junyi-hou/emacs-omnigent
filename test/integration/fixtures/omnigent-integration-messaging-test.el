@@ -2622,7 +2622,7 @@ EVENTS lists the session events of the source conversation as
 
 (ert-deftest omnigent-integration-messaging-side-chat ()
   "Open side chats with /side and /btw, then ask a question with /btw.
-Reopen it, send a summary to the main chat from the tab line command,
+Reopen it, use the composer shortcut to send a summary,
 return to the main chat, ask through the Lisp API and archive the source and side chat."
   (omnigent-integration-with-run
    run
@@ -2748,19 +2748,26 @@ return to the main chat, ask through the Lisp API and archive the source and sid
                      (omnigent-integration--message-position
                       btw-reply)))
                    (ert-info
-                    ("The side chat tab line shows the send to main command")
-                    (omnigent-integration--wait
-                     (lambda () tab-line-format))
-                    (should
-                     (string-match-p
-                      "Send to main chat C-c C-s"
-                      (substring-no-properties (car tab-line-format)))))
-                   (ert-info
                     ("The side chat is idle before it sends the summary")
                     (omnigent-integration--wait
                      (lambda ()
                        (and (omnigent-conversation-ready-p)
                             (not (omnigent-conversation--busy-p))))))
+                   (ert-info
+                    ("The empty composer shows the summary shortcut")
+                    (omnigent-integration--wait
+                     (lambda () omnigent-conversation--summary-hint))
+                    (should
+                     (equal
+                      (overlay-get
+                       omnigent-conversation--summary-hint
+                       'after-string)
+                      " Use C-c C-s to send a summary to the main chat"))
+                    (goto-char (point-max))
+                    (insert "x")
+                    (should-not omnigent-conversation--summary-hint)
+                    (delete-char -1)
+                    (should omnigent-conversation--summary-hint))
                    (omnigent-integration-press "C-c C-s")
                    (ert-info
                     ("The main chat has focus and the side chat is hidden")
@@ -2805,7 +2812,7 @@ return to the main chat, ask through the Lisp API and archive the source and sid
                   (should (string-suffix-p "> " (buffer-string))))
                  (ert-info
                   ("The source conversation refuses to send to a main chat")
-                  (should-not tab-line-format)
+                  (should-not omnigent-conversation--summary-hint)
                   (should-error
                    (omnigent-integration-press "C-c C-s")
                    :type 'user-error))

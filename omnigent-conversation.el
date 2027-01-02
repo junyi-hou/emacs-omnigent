@@ -16,7 +16,6 @@
 (require 'markdown-mode)
 (require 'subr-x)
 (require 'svg)
-(require 'tab-line)
 (require 'omnigent-options)
 (require 'omnigent-faces)
 (require 'omnigent-sessions)
@@ -4440,8 +4439,6 @@ the text area.  Keep the rows, joined by newlines, in
                    'face 'diff-header)))
     (force-mode-line-update)))
 
-(declare-function omnigent-conversation-send-to-main "omnigent" ())
-
 (defun omnigent-conversation--side-chat-parent-id ()
   "Return the main chat session ID of this side chat, or nil."
   (when omnigent--conversation-side-chat-p
@@ -4453,31 +4450,27 @@ the text area.  Keep the rows, joined by newlines, in
         (alist-get
          'omnigent.side_chat.source_id (alist-get 'labels context)))))))
 
-(defvar omnigent-conversation--send-to-main-map
-  (let ((map (make-sparse-keymap)))
-    (define-key
-     map [tab-line mouse-1] #'omnigent-conversation-send-to-main)
-    map)
-  "Keymap for the send to main chat button in the side chat tab line.")
+(defvar-local omnigent-conversation--summary-hint nil
+  "Overlay for the summary shortcut in an empty side chat composer.")
 
-(defun omnigent-conversation--tab-line ()
-  "Show the send to main chat command in the tab line of a side chat.
-Show it once the snapshot names the main chat."
-  (when omnigent--conversation-side-chat-p
-    (let ((format
-           (and (omnigent-conversation--side-chat-parent-id)
-                (list
-                 (propertize
-                  (substitute-command-keys
-                   " Send to main chat \\[omnigent-conversation-send-to-main] ")
-                  'face 'tab-line-tab-current
-                  'mouse-face 'tab-line-highlight
-                  'help-echo
-                  "Ask the side chat agent to summarize this chat and send it to the main chat"
-                  'keymap omnigent-conversation--send-to-main-map)))))
-      (unless (equal format tab-line-format)
-        (setq tab-line-format format)
-        (force-mode-line-update)))))
+(defun omnigent-conversation--update-summary-hint (&rest _)
+  "Show the summary shortcut only in an empty side chat with a known parent."
+  (if (and (= omnigent-conversation--prompt-start (point-max))
+           (omnigent-conversation--side-chat-parent-id))
+      (unless omnigent-conversation--summary-hint
+        (setq omnigent-conversation--summary-hint
+              (make-overlay (point-max) (point-max)))
+        (overlay-put
+         omnigent-conversation--summary-hint 'after-string
+         (concat
+          (propertize " " 'cursor t)
+          (propertize
+           (substitute-command-keys
+            "Use \\[omnigent-conversation-send-to-main] to send a summary to the main chat")
+           'face 'shadow))))
+    (when omnigent-conversation--summary-hint
+      (delete-overlay omnigent-conversation--summary-hint)
+      (setq omnigent-conversation--summary-hint nil))))
 
 (defun omnigent-conversation--refresh-headers (&rest _)
   "Redraw the header of every conversation buffer after a theme change."
@@ -5420,7 +5413,11 @@ Render the status section again when the session state it shows changed."
             nil
             t)
   (add-hook 'omnigent-conversation-change-hook
-            #'omnigent-conversation--tab-line
+            #'omnigent-conversation--update-summary-hint
+            nil
+            t)
+  (add-hook 'after-change-functions
+            #'omnigent-conversation--update-summary-hint
             nil
             t)
   (add-hook 'omnigent-conversation-change-hook

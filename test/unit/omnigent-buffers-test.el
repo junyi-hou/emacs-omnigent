@@ -653,7 +653,7 @@
             (should (equal sent question))))))))
 
 (ert-deftest omnigent-conversation-send-to-main-from-side-chat ()
-  "Show the command in the side chat tab line and send the summary request."
+  "Show the command in the empty composer and send the summary request."
   (cl-letf (((symbol-function 'omnigent-transport-start-session-stream)
              #'ignore))
     (with-temp-buffer
@@ -672,7 +672,7 @@
                     'omnigent-transport-post-session-event)
                    (lambda (id event _callback)
                      (push (cons id event) requests))))
-          (should-not tab-line-format)
+          (should-not omnigent-conversation--summary-hint)
           (should-error
            (omnigent-conversation-send-to-main)
            :type 'user-error)
@@ -680,15 +680,24 @@
                 '((id . "side")
                   (labels (omnigent.side_chat.source_id . "main"))))
           (run-hooks 'omnigent-conversation-change-hook)
-          (should
-           (string-match-p
-            "Send to main chat C-c C-s"
-            (substring-no-properties (car tab-line-format))))
-          (should
-           (eq (lookup-key
-                (get-text-property 0 'keymap (car tab-line-format))
-                [tab-line mouse-1])
-               #'omnigent-conversation-send-to-main))
+          (should-not tab-line-format)
+          (goto-char (point-max))
+          (let ((hint
+                 (overlay-get
+                  omnigent-conversation--summary-hint 'after-string)))
+            (should
+             (equal
+              hint " Use C-c C-s to send a summary to the main chat"))
+            (should (eq (get-text-property 1 'face hint) 'shadow))
+            (should
+             (= (overlay-start omnigent-conversation--summary-hint)
+                (point)))
+            (should
+             (= omnigent-conversation--prompt-start (point-max))))
+          (insert " ")
+          (should-not omnigent-conversation--summary-hint)
+          (delete-char -1)
+          (should omnigent-conversation--summary-hint)
           (setq omnigent-conversation--status "running")
           (should-error
            (omnigent-conversation-send-to-main)
@@ -713,12 +722,12 @@
             "keep this draft")))))))
 
 (ert-deftest omnigent-conversation-send-to-main-outside-side-chat ()
-  "Refuse to send a summary from a main conversation and hide the button."
+  "Refuse to send a summary from a main conversation and hide the hint."
   (omnigent-conversation-test--buffer
     (setq omnigent-conversation--workspace-context
           '((side_chat_parent_id . "main")))
     (run-hooks 'omnigent-conversation-change-hook)
-    (should-not tab-line-format)
+    (should-not omnigent-conversation--summary-hint)
     (cl-letf (((symbol-function 'omnigent-transport-post-session-event)
                (lambda (&rest _) (ert-fail "Sent a message"))))
       (should-error
