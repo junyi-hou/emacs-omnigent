@@ -187,7 +187,7 @@
           (should-not (overlay-get (car overlays) 'after-string))
           (should
            (equal
-            (overlay-get (car overlays) 'face)
+            (get-char-property new 'face)
             '(:underline (:style dots))))
           (should (string-match-p "Second paragraph" display))
           (should (get-text-property bold 'face display)))))))
