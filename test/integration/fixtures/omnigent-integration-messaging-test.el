@@ -2754,7 +2754,7 @@ ask through the Lisp API and archive the source and side chat."
                     (should
                      (string-match-p
                       "Send to main chat C-c C-s"
-                      (format-mode-line tab-line-format))))
+                      (substring-no-properties (car tab-line-format)))))
                    (ert-info
                     ("The side chat is idle before it sends the summary")
                     (omnigent-integration--wait
