@@ -652,6 +652,75 @@
             (should opened)
             (should (equal sent question))))))))
 
+(ert-deftest omnigent-conversation-send-to-main-from-side-chat ()
+  "Show the command in the side chat tab line and send the summary request."
+  (cl-letf (((symbol-function 'omnigent-transport-start-session-stream)
+             #'ignore))
+    (with-temp-buffer
+      (let ((omnigent-conversation--session-id "side")
+            (omnigent--conversation-opening-side-chat 'new))
+        (omnigent-conversation-mode))
+      (setq
+       omnigent-conversation--loading nil
+       omnigent-conversation--connected t
+       buffer-read-only nil)
+      (let (requests)
+        (cl-letf (((symbol-function
+                    'omnigent-transport-post-session-event)
+                   (lambda (id event _callback)
+                     (push (cons id event) requests))))
+          (should-not tab-line-format)
+          (should-error
+           (omnigent-conversation-send-to-main)
+           :type 'user-error)
+          (setq omnigent-conversation--workspace-context
+                '((id . "side")
+                  (labels (omnigent.side_chat.source_id . "main"))))
+          (run-hooks 'omnigent-conversation-change-hook)
+          (should
+           (string-match-p
+            "Send to main chat C-c C-s"
+            (format-mode-line tab-line-format)))
+          (should
+           (eq (lookup-key
+                (get-text-property 0 'keymap (car tab-line-format))
+                [tab-line mouse-1])
+               #'omnigent-conversation-send-to-main))
+          (setq omnigent-conversation--status "running")
+          (should-error
+           (omnigent-conversation-send-to-main)
+           :type 'user-error)
+          (setq omnigent-conversation--status "idle")
+          (goto-char (point-max))
+          (insert "keep this draft")
+          (call-interactively (key-binding (kbd "C-c C-s")))
+          (should (= (length requests) 1))
+          (should (equal (caar requests) "side"))
+          (let ((text
+                 (json-encode (cdar requests))))
+            (should
+             (string-search
+              "send it to the main chat (session main) with sys_session_message"
+              text)))
+          (should
+           (equal
+            (buffer-substring-no-properties
+             omnigent-conversation--prompt-start (point-max))
+            "keep this draft")))))))
+
+(ert-deftest omnigent-conversation-send-to-main-outside-side-chat ()
+  "Refuse to send a summary from a main conversation and hide the button."
+  (omnigent-conversation-test--buffer
+    (setq omnigent-conversation--workspace-context
+          '((side_chat_parent_id . "main")))
+    (run-hooks 'omnigent-conversation-change-hook)
+    (should-not tab-line-format)
+    (cl-letf (((symbol-function 'omnigent-transport-post-session-event)
+               (lambda (&rest _) (ert-fail "Sent a message"))))
+      (should-error
+       (omnigent-conversation-send-to-main)
+       :type 'user-error))))
+
 (ert-deftest
     omnigent-conversation-side-chat-question-waits-for-connection
     ()

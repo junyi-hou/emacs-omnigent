@@ -2615,7 +2615,8 @@ EVENTS lists the session events of the source conversation as
 
 (ert-deftest omnigent-integration-messaging-side-chat ()
   "Open side chats with /side and /btw, then ask a question with /btw.
-Reopen it, ask through the Lisp API and archive the source and side chat."
+Reopen it, send a summary to the main chat from the tab line command,
+ask through the Lisp API and archive the source and side chat."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -2627,12 +2628,16 @@ Reopen it, ask through the Lisp API and archive the source and side chat."
          (btw-question "Side chat interactive question")
          (btw-reply "The interactive side chat answered.")
          (api-question "Side chat programmatic question")
-         (api-reply "The programmatic side chat answered."))
+         (api-reply "The programmatic side chat answered.")
+         (summary-request
+          "Please write a short summary of this side chat")
+         (summary-reply "The side chat summary is on its way."))
      (dolist (exchange
               (list
                (cons prompt source-reply)
                (cons btw-question btw-reply)
-               (cons api-question api-reply)))
+               (cons api-question api-reply)
+               (cons summary-request summary-reply)))
        (omnigent-integration-mock-reply
         run
         (car exchange)
@@ -2734,7 +2739,38 @@ Reopen it, ask through the Lisp API and archive the source and side chat."
                       btw-question))
                     (should
                      (omnigent-integration--message-position
-                      btw-reply)))))
+                      btw-reply)))
+                   (ert-info
+                    ("The side chat tab line shows the send to main command")
+                    (omnigent-integration--wait
+                     (lambda () tab-line-format))
+                    (should
+                     (string-match-p
+                      "Send to main chat C-c C-s"
+                      (format-mode-line tab-line-format))))
+                   (ert-info
+                    ("The side chat is idle before it sends the summary")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (and (omnigent-conversation-ready-p)
+                            (not (omnigent-conversation--busy-p))))))
+                   (omnigent-integration-press "C-c C-s")
+                   (ert-info
+                    ("The side chat agent replies to the summary request")
+                    (omnigent-integration--wait
+                     (lambda ()
+                       (omnigent-integration--message-position
+                        summary-reply))))
+                   (ert-info
+                    ("The server has the summary request for the main chat")
+                    (should
+                     (string-search
+                      (format
+                       "send it to the main chat (session %s) with sys_session_message"
+                       id)
+                      (json-encode
+                       (omnigent-integration--get-json
+                        (format "/v1/sessions/%s/items" side-id))))))))
                (let ((buffers (buffer-list)))
                  (omnigent-side-chat-ask
                   id api-question
@@ -2755,12 +2791,19 @@ Reopen it, ask through the Lisp API and archive the source and side chat."
                  (ert-info
                   ("The source composer is empty after the side chat")
                   (should (string-suffix-p "> " (buffer-string))))
+                 (ert-info
+                  ("The source conversation refuses to send to a main chat")
+                  (should-not tab-line-format)
+                  (should-error
+                   (omnigent-integration-press "C-c C-s")
+                   :type 'user-error))
                  (dolist (text
                           (list
                            btw-question
                            btw-reply
                            api-question
-                           api-reply))
+                           api-reply
+                           summary-reply))
                    (ert-info
                     ((format
                       "The source transcript excludes side chat text %S"
