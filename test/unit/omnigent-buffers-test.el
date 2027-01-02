@@ -680,7 +680,7 @@
           (should
            (string-match-p
             "Send to main chat C-c C-s"
-            (format-mode-line tab-line-format)))
+            (substring-no-properties (car tab-line-format))))
           (should
            (eq (lookup-key
                 (get-text-property 0 'keymap (car tab-line-format))
