@@ -90,7 +90,7 @@
         (should (equal (overlay-get editor 'face) '(:underline t)))
         (should (eq draft (window-buffer)))
         (with-current-buffer draft
-          (should (derived-mode-p 'text-mode))
+          (should (derived-mode-p 'markdown-mode))
           (should (string-match-p "C-c C-c" header-line-format))
           (should (string-match-p "C-c C-k" header-line-format))
           (call-interactively #'omnigent-diff-cancel-comment))
