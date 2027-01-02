@@ -145,7 +145,7 @@
       (omnigent--choose-row-action nil nil (car case)))))
 
 (ert-deftest omnigent-session-pr-action-keys ()
-  "Offer fixed keys only for PR changes allowed by the workspace."
+  "Show all PR actions before checking the selected action."
   (should
    (equal
     (mapcar #'cdr omnigent-session-pr-actions)
@@ -154,35 +154,29 @@
       omnigent-session-unlink-pr
       omnigent-session-pr-compare
       :merge
-      :enqueue
       :dequeue
       :close
       :reopen
       :draft
       :ready)))
-  (let ((row '("session" . "url")))
+  (let ((row '("session" . "url"))
+        columns
+        checked)
     (cl-letf (((symbol-function 'omnigent-session--row-key)
-               (lambda () row)))
-      (dolist (case
-               '((nil)
-                 ((:merge :close :draft) "m" "c" "t")
-                 ((:enqueue :close :draft) "m" "c" "t")
-                 ((:dequeue :close :draft) "M" "c" "t")
-                 ((:close :ready) "c" "R")
-                 ((:reopen) "r")))
-        (let (columns)
-          (cl-letf (((symbol-function 'omnigent--pr-menu)
-                     (lambda (_row callback)
-                       (funcall callback (car case) "sha")))
-                    ((symbol-function 'transient-setup)
-                     (lambda (_prefix _layout _edit &rest args)
-                       (setq columns (plist-get args :scope)))))
-            (with-current-buffer (window-buffer (selected-window))
-              (omnigent-session-action-at-point)))
-          (should
-           (equal (mapcar #'car (car columns)) '("d" "D" "u" "s")))
-          (should
-           (equal (mapcar #'car (cdr columns)) (cdr case))))))))
+               (lambda () row))
+              ((symbol-function 'omnigent--pr-check-action)
+               (lambda (_row action _callback) (setq checked action)))
+              ((symbol-function 'transient-setup)
+               (lambda (_prefix _layout _edit &rest args)
+                 (setq columns (plist-get args :scope)))))
+      (omnigent-session-action-at-point)
+      (should-not checked)
+      (should (equal (mapcar #'car (car columns)) '("d" "D" "u" "s")))
+      (should
+       (equal
+        (mapcar #'car (cdr columns)) '("m" "M" "c" "r" "t" "R")))
+      (call-interactively (nth 2 (cadr columns)))
+      (should (eq checked :merge)))))
 
 (ert-deftest omnigent-session-action-letter-keys ()
   "Keep keys unique and prefix-free for large custom menus."

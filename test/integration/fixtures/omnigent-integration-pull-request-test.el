@@ -479,9 +479,16 @@ Journeys, in order:
                             t))))))))
 
 (ert-deftest omnigent-integration-pull-request-state ()
-  "Decline closing a PR, close and reopen it, then convert to draft and mark ready."
+  "Try Reopen on an open PR, cancel Close, close, reopen, draft and mark ready."
   (omnigent-integration-with-pr
    (id 44)
+   (let ((start
+          (with-current-buffer (messages-buffer)
+            (copy-marker (point-max)))))
+     (omnigent-integration-pr-action id 44 "Reopen")
+     (omnigent-integration--expect-pr-message
+      start "Reopen is unavailable for this PR")
+     (omnigent-integration--check-pr-state id 44 "open"))
    (dolist (step
             '(("Close" nil "open")
               ("Close" t "closed")
@@ -527,7 +534,7 @@ Journeys, in order:
           (search-forward text nil t)))))))
 
 (ert-deftest omnigent-integration-pull-request-queue ()
-  "Add a PR to the merge queue and then remove it."
+  "Choose Merge to queue a PR, then remove it."
   (omnigent-integration-with-pr
    (id 46)
    (dolist (add '(t nil))
@@ -536,7 +543,7 @@ Journeys, in order:
               (copy-marker (point-max))))
            (label
             (if add
-                "Add to merge queue"
+                "Merge"
               "Remove from merge queue")))
        (ert-info
         (label)

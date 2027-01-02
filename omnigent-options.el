@@ -348,14 +348,13 @@ argument to `omnigent-conversation-send' uses the other mode."
      .
      omnigent-session-pr-compare)
     ("Merge" . :merge)
-    ("Add to merge queue" . :enqueue)
     ("Remove from merge queue" . :dequeue)
     ("Close" . :close)
     ("Reopen" . :reopen)
     ("Convert to draft" . :draft)
     ("Mark ready for review" . :ready))
   "PR action labels paired with interactive commands or built-in changes.
-The menu filters built-in changes by PR state and workspace permissions."
+The client checks each change after selection.  Merge uses the queue when enabled."
   :type
   '(alist
     :key-type string

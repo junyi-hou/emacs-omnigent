@@ -6161,8 +6161,8 @@ When MODE is nil, prompt with the modes for the current agent."
                t
              :json-false)))))))
 
-(defun omnigent--pr-menu (row callback)
-  "Read available changes for PR ROW before calling CALLBACK."
+(defun omnigent--pr-check-action (row action callback)
+  "Call CALLBACK with the supported route for ACTION on PR ROW, or nil."
   (omnigent-transport--request
    (car row)
    "POST"
@@ -6177,8 +6177,15 @@ When MODE is nil, prompt with the modes for the current agent."
          (omnigent--pr-read
           row "GetPullRequest"
           (lambda (info)
-            (omnigent--pr-merge-actions
-             row methods info callback))))))
+            (if (memq action '(:merge :dequeue :enqueue))
+                (omnigent--pr-check-merge
+                 row action methods info callback)
+              (funcall callback
+                       (and (memq
+                             action
+                             (omnigent--pr-changes
+                              (cdr row) methods info))
+                            action))))))))
    (make-hash-table :test 'equal)))
 
 (transient-define-prefix
@@ -6200,9 +6207,8 @@ When MODE is nil, prompt with the modes for the current agent."
      (transient-parse-suffixes
       'omnigent--row-menu (cdr (transient-scope))))]])
 
-(defun omnigent--choose-row-action
-    (row generation actions &optional head)
-  "Choose from ACTIONS for ROW and GENERATION, pinning merges to HEAD."
+(defun omnigent--choose-row-action (row generation actions)
+  "Choose from ACTIONS for ROW and server GENERATION."
   (unless actions
     (user-error "No actions for this row"))
   (let* ((buffer (current-buffer))
@@ -6253,7 +6259,8 @@ When MODE is nil, prompt with the modes for the current agent."
     (let (commands
           changes)
       (dolist (entry actions)
-        (let ((command (cdr entry))
+        (let ((label (car entry))
+              (command (cdr entry))
               (key (pop keys))
               (number index)
               fallback)
@@ -6269,7 +6276,7 @@ When MODE is nil, prompt with the modes for the current agent."
                  (if key
                      (char-to-string key)
                    (mapconcat #'char-to-string fallback " "))
-                 (car entry)
+                 label
                  (lambda ()
                    "Run the selected action if the row is still current."
                    (interactive)
@@ -6279,13 +6286,30 @@ When MODE is nil, prompt with the modes for the current agent."
                                 (equal
                                  row (omnigent-session--row-key)))
                      (user-error "The selected row changed"))
-                   (cond
-                    ((memq command '(:merge :enqueue :dequeue))
-                     (omnigent--pr-merge row command head generation))
-                    ((keywordp command)
-                     (omnigent--pr-change row command generation))
-                    (t
-                     (call-interactively command)))))))
+                   (if (not (keywordp command))
+                       (call-interactively command)
+                     (omnigent--pr-check-action
+                      row command
+                      (lambda (route &optional head)
+                        (when (and (eq
+                                    buffer
+                                    (window-buffer (selected-window)))
+                                   (= generation
+                                      omnigent-transport--generation))
+                          (with-current-buffer buffer
+                            (when (equal
+                                   row (omnigent-session--row-key))
+                              (cond
+                               ((not route)
+                                (message
+                                 "%s is unavailable for this PR"
+                                 label))
+                               (head
+                                (omnigent--pr-merge
+                                 row route head generation))
+                               (t
+                                (omnigent--pr-change
+                                 row route generation)))))))))))))
             (if (keywordp command)
                 (push suffix changes)
               (push suffix commands)))))
@@ -6354,11 +6378,9 @@ When MODE is nil, prompt with the modes for the current agent."
            (when enqueue
              `((expectedHeadOid . ,head)))))))))
 
-(defun omnigent--pr-merge-actions (row methods info callback)
-  "Add a queue or merge action to changes for ROW from METHODS and INFO.
-Pass available changes and the head commit to CALLBACK."
-  (let* ((changes (omnigent--pr-changes (cdr row) methods info))
-         (pr (alist-get 'pr info))
+(defun omnigent--pr-check-merge (row action methods info callback)
+  "Check ACTION for ROW using METHODS and INFO, then pass the route to CALLBACK."
+  (let* ((pr (alist-get 'pr info))
          (head (alist-get 'head_sha pr)))
     (if (not
          (and (equal (alist-get 'provider info) "github")
@@ -6369,17 +6391,18 @@ Pass available changes and the head commit to CALLBACK."
               (equal (upcase (or (alist-get 'state pr) "")) "OPEN")
               (eq (alist-get 'is_draft pr) :json-false)
               (seq-contains-p methods "GetMergeQueue")))
-        (funcall callback changes)
+        (funcall callback nil)
       (omnigent--pr-read
        row "GetMergeQueue"
        (lambda (queue)
-         (let ((action
+         (let ((route
                 (omnigent--pr-merge-route
                  (cdr row) head methods queue)))
            (funcall callback
-                    (if action
-                        (cons action changes)
-                      changes)
+                    (and (or (eq route action)
+                             (and (eq action :merge)
+                                  (eq route :enqueue)))
+                         route)
                     head)))))))
 
 (defun omnigent-session-pr-commit-diff ()
@@ -6405,27 +6428,7 @@ Pass available changes and the head commit to CALLBACK."
                   omnigent-session-project-actions))
             ('nil nil)
             (_ omnigent-session-pr-actions))))
-    (if (not
-         (and (stringp (car row))
-              (seq-some (lambda (a) (keywordp (cdr a))) actions)))
-        (omnigent--choose-row-action row generation actions)
-      (let ((buffer (current-buffer)))
-        (message "Checking PR actions...")
-        (omnigent--pr-menu
-         row
-         (lambda (allowed &optional head)
-           (when (and (eq buffer (window-buffer (selected-window)))
-                      (= generation omnigent-transport--generation))
-             (with-current-buffer buffer
-               (when (equal row (omnigent-session--row-key))
-                 (omnigent--choose-row-action
-                  row generation
-                  (seq-filter
-                   (lambda (entry)
-                     (or (not (keywordp (cdr entry)))
-                         (memq (cdr entry) allowed)))
-                   actions)
-                  head))))))))))
+    (omnigent--choose-row-action row generation actions)))
 
 (defun omnigent-session-open-at-point ()
   "Open the navigation button, session or linked PR at point."

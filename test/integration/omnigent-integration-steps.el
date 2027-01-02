@@ -295,7 +295,7 @@ Answer later prompts from ANSWERS, as `omnigent-integration-answering' does."
       (omnigent-integration-answering (cons
                                        (cons :menu label) answers)
         (omnigent-integration-press "x")
-        ;; The server supplies the menu and merge methods asynchronously.
+        ;; PR checks and merge methods can delay the prompts.
         (dolist (matcher (cons "^Menu " (mapcar #'car answers)))
           (ert-info
            ((format "PR %s action %s prompts for %s"

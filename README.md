@@ -230,8 +230,9 @@ name. For a branch, select a PR from the results. To remove a link, press
 
 On a PR row, press `x` to open the action menu. Use `d` for the PR diff,
 `D` for a commit diff, `s` to compare a commit with the PR head, or `u` to
-unlink the PR. The menu also shows the changes that the Omnigent workspace
-supports for the current PR state and permissions.
+unlink the PR. The menu opens without a server request. After you select a
+change, Emacs checks the PR state and permissions. If the change is
+unavailable, Emacs shows a message and leaves the PR unchanged.
 
 | Key | PR action |
 |---|---|
@@ -242,8 +243,8 @@ supports for the current PR state and permissions.
 | `t` | Convert the PR to a draft. |
 | `R` | Mark the PR ready for review. |
 
-If the queue status is unknown, the menu omits both queue and merge
-actions. For a direct merge, select a method that the repository allows.
+If the queue status is unknown, Emacs stops the merge or queue change.
+For a direct merge, select a method that the repository allows.
 Check the PR URL and the head commit before you confirm a merge or queue
 change. The client reads the PR again after a write and never retries
 automatically.
