@@ -3,6 +3,18 @@
 (require 'ert)
 (require 'omnigent)
 
+(ert-deftest omnigent-diff-colors ()
+  "Distinguish added and removed markers only in review buffers."
+  (with-temp-buffer
+    (omnigent-diff-mode)
+    (let ((added (cadr (assq 'diff-indicator-added face-remapping-alist)))
+          (removed (cadr (assq 'diff-indicator-removed face-remapping-alist))))
+      (should (plist-get added :foreground))
+      (should (plist-get removed :foreground))
+      (should-not (equal added removed)))
+    (diff-mode)
+    (should-not (assq 'diff-indicator-added face-remapping-alist))))
+
 (ert-deftest omnigent-diff-preview-placement ()
   "Put the preview below right or above left when space runs out."
   (cl-letf (((symbol-function 'posn-at-point)

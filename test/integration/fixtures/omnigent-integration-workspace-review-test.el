@@ -6,7 +6,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-workspace-compare ()
-  "Review nested working changes and choose a head and base in that worktree.
+  "Review color-coded nested working changes and choose a head and base in that worktree.
 Where the host keeps snapshots, reopen the commit picker until it lists
 the uncommitted snapshot first.  The macOS fixture keeps the host's data
 under /tmp, where the host refuses to keep snapshots, so there the picker
@@ -78,6 +78,8 @@ Cancel the comparison at the base prompt."
                               "*omnigent-diff: %s:nested/workspace*"
                               id))))))
                     (with-current-buffer diff
+                      (ert-info ("The workspace diff highlights additions")
+                        (should (assq 'diff-added face-remapping-alist)))
                       (should
                        (string-match-p
                         "nested/example.txt" (buffer-string)))
