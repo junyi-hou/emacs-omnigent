@@ -2623,7 +2623,7 @@ EVENTS lists the session events of the source conversation as
 (ert-deftest omnigent-integration-messaging-side-chat ()
   "Open side chats with /side and /btw, then ask a question with /btw.
 Reopen it, send a summary to the main chat from the tab line command,
-ask through the Lisp API and archive the source and side chat."
+return to the main chat, ask through the Lisp API and archive the source and side chat."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -2762,6 +2762,11 @@ ask through the Lisp API and archive the source and side chat."
                        (and (omnigent-conversation-ready-p)
                             (not (omnigent-conversation--busy-p))))))
                    (omnigent-integration-press "C-c C-s")
+                   (ert-info
+                    ("The main chat has focus and the side chat is hidden")
+                    (should (eq source (window-buffer)))
+                    (should-not (get-buffer-window side))))
+                 (with-current-buffer side
                    (ert-info
                     ("The side chat agent replies to the summary request")
                     (omnigent-integration--wait
