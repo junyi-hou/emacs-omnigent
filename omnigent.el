@@ -6291,9 +6291,7 @@ When MODE is nil, prompt with the modes for the current agent."
                      (omnigent--pr-check-action
                       row command
                       (lambda (route &optional head)
-                        (when (and (eq
-                                    buffer
-                                    (window-buffer (selected-window)))
+                        (when (and (buffer-live-p buffer)
                                    (= generation
                                       omnigent-transport--generation))
                           (with-current-buffer buffer
