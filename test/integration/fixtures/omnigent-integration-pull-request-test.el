@@ -8,7 +8,7 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-pull-request-linking ()
-  "Show, open, and unlink PRs and check links, draft checks and diffs.
+  "Show, open, and unlink PRs and check links, draft checks and color-coded diffs.
 Select a numbered PR commit to see its diff."
   (omnigent-integration-with-run
    run
@@ -196,6 +196,7 @@ Select a numbered PR commit to see its diff."
                      (with-current-buffer diff
                        (ert-info
                         ("The PR diff includes the added line")
+                        (should (assq 'diff-added face-remapping-alist))
                         (should (search-forward "+after" nil t))))
                    (kill-buffer diff)))
                (omnigent-integration-answering

@@ -3,6 +3,7 @@
 ;;; Code:
 (require 'cl-lib)
 (require 'diff-mode)
+(require 'face-remap)
 (require 'json)
 (require 'url-util)
 (require 'omnigent-conversation)
@@ -48,6 +49,22 @@
   (setq-local diff-update-on-the-fly nil)
   ;; Server patches need not have a local checkout.
   (setq-local diff-font-lock-syntax 'hunk-only)
+  (let ((dark (eq (frame-parameter nil 'background-mode) 'dark)))
+    (face-remap-add-relative
+     'diff-indicator-added :foreground (if dark "#7bc88c" "#1a7f37"))
+    (face-remap-add-relative
+     'diff-indicator-removed :foreground (if dark "#ed8885" "#cf222e"))
+    (dolist (row '((diff-added "#e6ffec" "#12261e" t)
+                   (diff-removed "#ffebe9" "#2c161b" t)
+                   (diff-refine-added "#abf2bc" "#173a26" nil)
+                   (diff-refine-removed "#ffcecb" "#481f24" nil)
+                   (diff-hunk-header "#ddf4ff" "#152b42" t)
+                   (diff-file-header "#f6f8fa" "#161b22" t)))
+      (face-remap-add-relative
+       (car row)
+       :background (if dark (nth 2 row) (nth 1 row))
+       :foreground (face-foreground 'default nil t)
+       :extend (nth 3 row))))
   (add-hook 'post-command-hook #'omnigent-diff--focus-hunk nil t)
   (add-hook 'post-command-hook #'omnigent-diff--preview nil t)
   (add-hook 'window-selection-change-functions

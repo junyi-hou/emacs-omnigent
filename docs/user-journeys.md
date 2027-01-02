@@ -41,8 +41,8 @@ and how to update this list.
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw`, ask a question and archive it with its source | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
-| Link and unlink pull requests, distinguish draft state from check results, and view PR diffs and select numbered commits | `omnigent-integration-pull-request-test.el` |
-| Select a nested worktree, review changes and choose numbered commits in stack order | `omnigent-integration-workspace-review-test.el` |
+| Link and unlink pull requests, distinguish draft state from check results, and view color-coded PR diffs and select numbered commits | `omnigent-integration-pull-request-test.el` |
+| Select a nested worktree, review color-coded changes and choose numbered commits in stack order | `omnigent-integration-workspace-review-test.el` |
 | Search workspace contents, open a result at its matching line, edit it and save it to its session, merge independent changes and resolve conflicting edits with `smerge-mode` | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
