@@ -8,7 +8,8 @@
 (require 'omnigent-integration-steps)
 
 (ert-deftest omnigent-integration-pull-request-linking ()
-  "Show, open, and unlink PRs and check links, draft checks and diffs."
+  "Show, open, and unlink PRs and check links, draft checks and diffs.
+Select a numbered PR commit to see its diff."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -204,9 +205,9 @@
                        ("The commit picker shows the abbreviated SHA and subject")
                        (should
                         (equal
-                         (mapcar #'car choices)
-                         '("bbbbbbb Fixture commit"))))
-                      (caar choices))))
+                         (all-completions "" choices)
+                         '("[0] bbbbbbb Fixture commit"))))
+                      (car (all-completions "" choices)))))
                 (with-current-buffer "*omnigent-sessions*"
                   (omnigent-integration-run-command
                    #'omnigent-session-diff-at-point '(4)))

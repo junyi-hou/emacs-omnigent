@@ -299,8 +299,8 @@
                        (funcall (plist-get
                                  completion-extra-properties
                                  :annotation-function)
-                                "ddddddd Fix parser"))
-                 (caar choices)))
+                                "[0] ddddddd Fix parser"))
+                 (car (all-completions "" choices))))
               ((symbol-function 'omnigent-workspace-commit-base)
                (lambda (_id commit callback &optional _repository)
                  (should (equal (alist-get 'object commit) head))
@@ -332,12 +332,24 @@
               ((symbol-function 'completing-read)
                (lambda (prompt choices &rest args)
                  (if (equal prompt "Workspace commit: ")
-                     (caar choices)
+                     (let ((labels (all-completions "" choices)))
+                       (should
+                        (equal
+                         labels
+                         '("[0] bbbbbbb Earlier"
+                           "[1] aaaaaaa Latest")))
+                       (should
+                        (eq
+                         (completion-metadata-get
+                          (completion-metadata "" choices nil)
+                          'display-sort-function)
+                         #'identity))
+                       (cadr labels))
                    (should (equal prompt "Compare against: "))
                    (pcase choice
                      ('cancel (signal 'quit nil))
                      ('default (car (last args)))
-                     (_ "bbbbbbb Earlier")))))
+                     (_ "[0] bbbbbbb Earlier")))))
               ((symbol-function 'omnigent-workspace-commit-base)
                (lambda (_id _commit callback &optional _repository)
                  (should (eq choice 'default))
@@ -381,10 +393,10 @@
                (lambda (prompt choices &rest args)
                  (if (equal prompt "Workspace commit: ")
                      "ccccccc Uncommitted changes"
-                   (setq bases (mapcar #'car choices))
+                   (setq bases (all-completions "" choices))
                    (if (eq choice 'default)
                        (car (last args))
-                     "bbbbbbb Earlier"))))
+                     "[0] bbbbbbb Earlier"))))
               ((symbol-function 'omnigent-workspace-comparison-patch)
                (lambda (&rest _)
                  (error "Compared committed revisions")))
@@ -401,7 +413,7 @@
        (equal displayed '("s" "commit/uncommitted" 200 "patch")))
       (omnigent-diff--workspace-commit "s" t)
       (should (equal requested base))
-      (should (equal bases '("Parent" "bbbbbbb Earlier")))
+      (should (equal bases '("Parent" "[0] bbbbbbb Earlier")))
       (should
        (equal
         displayed '("s" "commit/bbbbbbb..uncommitted" 200 "patch")))

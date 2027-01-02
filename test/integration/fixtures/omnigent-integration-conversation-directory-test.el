@@ -146,7 +146,7 @@
          (omnigent-disconnect))))))
 
 (ert-deftest omnigent-integration-conversation-directory-comparison ()
-  "Select a stale commit and see which workspace comparison failed."
+  "Select a numbered stale commit and see which workspace comparison failed."
   (omnigent-integration-with-run
    run
    (let ((omnigent-server-url
@@ -204,7 +204,9 @@
                                          nil
                                          "stale head unavailable"))))
                      (omnigent-integration-answering
-                      '(("^Workspace commit: " . "ddddddd Missing"))
+                      '(("^Workspace commit: "
+                         .
+                         "[0] ddddddd Missing"))
                       (omnigent-integration-run-command
                        #'omnigent-workspace-commit-diff)
                       (ert-info

@@ -4805,8 +4805,9 @@ quotes go before the block, and commit moves the block to the composer."
                 ((symbol-function 'completing-read)
                  (lambda (_prompt choices _predicate require-match)
                    (should require-match)
-                   (let ((choice "bbbbbbb Fix parser"))
-                     (should (equal (cdr (assoc choice choices)) sha))
+                   (let ((choice "[0] bbbbbbb Fix parser"))
+                     (should
+                      (member choice (all-completions "" choices)))
                      choice)))
                 ((symbol-function 'omnigent--diff-result)
                  (lambda (id target status patch)
@@ -4871,8 +4872,9 @@ quotes go before the block, and commit moves the block to the composer."
                     (equal prompt "Compare base commit to PR HEAD: "))
                    (should require-match)
                    (let ((choice
-                          "bbbbbbb Fix parser (head of PR #41)"))
-                     (should (equal (cdr (assoc choice choices)) sha))
+                          "[0] bbbbbbb Fix parser (head of PR #41)"))
+                     (should
+                      (member choice (all-completions "" choices)))
                      choice)))
                 ((symbol-function 'omnigent--diff-result)
                  (lambda (id target status patch)

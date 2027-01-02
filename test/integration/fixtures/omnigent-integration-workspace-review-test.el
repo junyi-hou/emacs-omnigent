@@ -11,6 +11,7 @@ Where the host keeps snapshots, reopen the commit picker until it lists
 the uncommitted snapshot first.  The macOS fixture keeps the host's data
 under /tmp, where the host refuses to keep snapshots, so there the picker
 lists only commits.
+Choose the second commit in the numbered stack.
 Cancel the comparison at the base prompt."
   (omnigent-integration-with-run
    run
@@ -98,7 +99,9 @@ once the host finishes its snapshot")
                            (cons
                             "Workspace commit"
                             (lambda (_ choices)
-                              (setq first (caar choices))
+                              (setq first
+                                    (car
+                                     (all-completions "" choices)))
                               (signal 'quit nil))))
                           (omnigent-integration-run-command
                            #'omnigent-workspace-commit-diff '(4))
@@ -112,27 +115,49 @@ once the host finishes its snapshot")
                    (cons
                     "Workspace commit"
                     (lambda (_ choices)
-                      (should
-                       (eq
-                        snapshots
-                        (string-suffix-p
-                         " Uncommitted changes" (caar choices))))
-                      (let ((latest
-                             (car
+                      (let* ((labels (all-completions "" choices))
+                             (stack
                               (if snapshots
-                                  (cadr choices)
-                                (car choices)))))
-                        (should (string-suffix-p " Latest" latest))
-                        latest)))
+                                  (cdr labels)
+                                labels)))
+                        (should
+                         (eq
+                          snapshots
+                          (string-suffix-p
+                           " Uncommitted changes" (car labels))))
+                        (should
+                         (string-match-p
+                          (rx
+                           bos
+                           "[0] "
+                           (= 7 xdigit)
+                           " Earlier"
+                           eos)
+                          (car stack)))
+                        (should
+                         (string-match-p
+                          (rx
+                           bos
+                           "[1] "
+                           (= 7 xdigit)
+                           " Latest"
+                           eos)
+                          (cadr stack)))
+                        (cadr stack))))
                    (cons
                     "Compare against"
                     (lambda (_ choices)
-                      (should (assoc "Parent" choices))
-                      (should
-                       (seq-some
-                        (lambda (entry)
-                          (string-suffix-p " Earlier" (car entry)))
-                        choices))
+                      (let ((labels (all-completions "" choices)))
+                        (should (equal (car labels) "Parent"))
+                        (should
+                         (string-match-p
+                          (rx
+                           bos
+                           "[0] "
+                           (= 7 xdigit)
+                           " Earlier"
+                           eos)
+                          (cadr labels))))
                       (setq cancelled t)
                       (signal 'quit nil))))
                   (omnigent-integration-run-command

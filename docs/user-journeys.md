@@ -41,8 +41,8 @@ and how to update this list.
 | Replace a conversation with `/clear` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-clear`) |
 | Open a side chat with `/side` or `/btw`, ask a question and archive it with its source | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-side-chat`) |
 | Move a session to another workspace and keep its draft | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-management-move-workspace`) |
-| Link and unlink pull requests, distinguish draft state from check results, and view PR and commit diffs | `omnigent-integration-pull-request-test.el` |
-| Select a nested worktree, review changes and choose a comparison base | `omnigent-integration-workspace-review-test.el` |
+| Link and unlink pull requests, distinguish draft state from check results, and view PR diffs and select numbered commits | `omnigent-integration-pull-request-test.el` |
+| Select a nested worktree, review changes and choose numbered commits in stack order | `omnigent-integration-workspace-review-test.el` |
 | Search workspace contents, open a result at its matching line, edit it and save it to its session, merge independent changes and resolve conflicting edits with `smerge-mode` | `omnigent-integration-workspace-search-test.el` |
 | Recover after sleep | `omnigent-integration-sleep-recovery-test.el` |
 | Reconnect a visible idle conversation | `omnigent-integration-stream-drop-test.el` (`omnigent-integration-stream-drop-visible-idle`) |
@@ -55,7 +55,7 @@ and how to update this list.
 | Queue, edit (with mention completion), delete and steer queued messages | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-queue`) |
 | Mention a session in the composer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-mention`) |
 | Read a Mermaid diagram inline and open a workspace image | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-images`) |
-| See which workspace commit comparison failed | `omnigent-integration-conversation-directory-test.el` |
+| See which numbered workspace commit comparison failed | `omnigent-integration-conversation-directory-test.el` |
 | See which workspace folder failed to open, find a file, attach it to a conversation and reopen it | `omnigent-integration-conversation-directory-test.el` |
 | Open a linked file in an agent reply and see why a missing file does not open | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-linked-file`) |
 | Open a nested agent’s workspace file from a parent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-child-file`) |
