@@ -397,12 +397,13 @@ its saved side chats alongside any family sessions and subagents. Press
 `RET` on a side chat to reopen it. Killing its buffer closes the stream.
 The server retains the chat and its history.
 
-A side chat shows a "Send to main chat" button in its tab line after the
-snapshot names the source session. Click it or press `C-c C-s` to run
-`omnigent-conversation-send-to-main`. The command sends a request in the
-side chat. The side chat agent writes a summary and sends it to the source
-session with `sys_session_message`. Other Omnigent clients send the same
-request. The command keeps the composer draft. It refuses while the side
+When the snapshot identifies the main chat, the empty side chat composer
+shows the shortcut for `omnigent-conversation-send-to-main`. An overlay
+shows the hint after the cursor in the `shadow` face. It is outside the
+editable text and disappears when the composer contains text. Press
+`C-c C-s` to request a summary. The side chat agent sends the summary to the
+source session with `sys_session_message`. Other Omnigent clients send the
+same request. The command keeps the composer draft. It refuses while the side
 chat reply is in progress. The header line keeps its session settings.
 
 Lisp callers can bind `omnigent-side-chat-display-action` to nil to keep the

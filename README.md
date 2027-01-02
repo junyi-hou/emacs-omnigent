@@ -361,7 +361,7 @@ inline forms; secret fields use a masked minibuffer prompt.
 | `C-c C-k` on a watcher row | `omnigent-conversation-watch-cancel` | Confirm and send the agent a cancellation request. |
 | `C-c C-r` | `omnigent-conversation-reconnect` | Reload and reconnect the conversation. |
 | `C-c C-f` | `omnigent-conversation-fork` | Fork the conversation. |
-| `C-c C-s` | `omnigent-conversation-send-to-main` | In a side chat, ask its agent to send a summary to the main chat. The tab line shows this command. |
+| `C-c C-s` | `omnigent-conversation-send-to-main` | In a side chat, ask its agent to send a summary to the main chat. The empty composer shows this shortcut. |
 | `C-c C-x` | `omnigent-session-action-at-point` | Open the session action menu for this conversation. |
 | `C-c C-h` | `omnigent-session-move-to-host` | Move or reconnect the session. Files stay on the source host. |
 | `C-c C-t` | `omnigent-generate-session-title` | Generate a session title. |
