@@ -320,14 +320,14 @@
                                              (point-max))))))))
 
 (defun omnigent-diff--open-draft (editor)
-  "Open a text buffer for EDITOR."
+  "Open a Markdown buffer for EDITOR."
   (omnigent-diff--clear-preview)
   (let ((draft (generate-new-buffer "*Omnigent review draft*"))
         (source (current-buffer)))
     (overlay-put editor 'draft draft)
     (overlay-put editor 'face '(:underline t))
     (with-current-buffer draft
-      (text-mode)
+      (markdown-mode)
       (use-local-map
        (make-composed-keymap omnigent-diff-draft-map
                              (current-local-map)))

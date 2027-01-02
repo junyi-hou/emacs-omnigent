@@ -264,7 +264,7 @@
 (ert-deftest omnigent-integration-pull-request-review ()
   "Comment on a PR diff and send the comments to the agent.
 Journeys, in order:
-1. Select a line in the PR diff, write a comment, and save it.
+1. Select a line in the PR diff, write a Markdown comment, and save it.
 2. Edit the saved comment.
 3. Start a second comment on the line at point and discard it.
 4. Attach all saved comments to the chat draft without a prompt.
@@ -315,6 +315,7 @@ Journeys, in order:
                         (omnigent-integration-press "C-c a")
                         (with-current-buffer
                             (omnigent-integration--review-draft)
+                          (should (derived-mode-p 'markdown-mode))
                           (insert "Rename this value")
                           (omnigent-integration-press "C-c C-c"))
                         (setq
@@ -358,6 +359,7 @@ Journeys, in order:
                                          (buffer-string)
                                          "Rename this value")
                                         draft)))))
+                          (should (derived-mode-p 'markdown-mode))
                           (erase-buffer)
                           (insert "Rename this value to result")
                           (omnigent-integration-press "C-c C-c"))

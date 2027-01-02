@@ -51,7 +51,7 @@ succeeds with an empty patch.
 ## Review comments
 
 On a full PR diff with both revision IDs, select source lines on one
-side of one hunk and press `C-c a` to edit a comment in a text buffer
+side of one hunk and press `C-c a` to edit a comment in a Markdown buffer
 displayed with `pop-to-buffer`.  Without an active region, `C-c a`
 comments on the source line at point.  Press `C-c C-c` to save the
 comment or `C-c C-k` to discard the draft.
