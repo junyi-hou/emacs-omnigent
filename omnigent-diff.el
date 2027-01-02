@@ -603,6 +603,8 @@
                             pos))
                        (overlay (make-overlay start end)))
                   (overlay-put overlay 'review-comment comment)
+                  ;; Keep the underline above the inactive hunk's shadow.
+                  (overlay-put overlay 'priority 2)
                   (overlay-put
                    overlay 'face '(:underline (:style dots)))
                   (overlay-put
