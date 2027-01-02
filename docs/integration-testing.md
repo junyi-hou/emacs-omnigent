@@ -10,6 +10,9 @@ in the session list. The test runs Codex with the local mock model.
 `make unit-test` checks that the integration test fixtures isolate each run and
 clean up its resources. These checks can run without either server.
 
+The workflow and automation journeys check that expanded headings show
+`▼` and folded headings show `▶`.
+
 ## Fixture lifetime
 
 The runner groups the selected tests by fixture file and runs each group

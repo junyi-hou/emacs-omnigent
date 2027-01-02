@@ -22,7 +22,7 @@ and how to update this list.
 | Keep a selection while a reply streams, keep point when Markdown appears, and copy inline code with `M-w` | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging`) |
 | Follow delegated work with an animated Braille spinner before the session age, inspect failed and successful tool calls, expand and collapse output, and read the parent agent's answer | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-agent-delegation`) |
 | Open Automations and Memory from the buttons in the session list | `omnigent-integration-session-management-test.el` (`omnigent-integration-session-navigation`) |
-| Complete a workflow in chat, create with `?`, read hints, check the shared save binding, cancel edits, correct a blank introduction, save a step and check its highlight, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |
+| Complete a workflow in chat, create with `?`, read hints, check the shared save binding, cancel edits, correct a blank introduction, save a step, check its highlight, fold and unfold it, reopen it with `RET`, quit, clone, run and delete | `omnigent-integration-workflows-test.el` |
 | Share a workflow, inspect grants, read and clone as a viewer and revoke access | `omnigent-integration-workflows-test.el` |
 | Create a personal memory in memory details mode, set its path and description from the settings menu, open it with `RET`, edit it in place, move it to a new path, discard changes, change a description from the list, delete it and change agent access | `omnigent-integration-memory-test.el` |
 | Inspect pending reminders for this session | `omnigent-integration-automations-test.el` (`omnigent-integration-automations-pending-reminder`) |
@@ -97,7 +97,7 @@ Each row names a separate ERT test.
 | Run twice in new sessions, expand the automation in place, and open each distinct conversation from its run row | `omnigent-integration-automations-test.el` `omnigent-integration-automations-new-sessions` |
 | Continue an existing session and verify that both prompts arrive there | `omnigent-integration-automations-test.el` `omnigent-integration-automations-continue` |
 | Pause with `? t`, run manually, see the latest result while still paused, then resume | `omnigent-integration-automations-test.el` `omnigent-integration-automations-run-now` |
-| Expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | `omnigent-integration-automations-test.el` `omnigent-integration-automations-history` |
+| Check the fold markers, expand five recent runs, load older runs, sort and refresh without losing the group or selected run, then fold back to the parent | `omnigent-integration-automations-test.el` `omnigent-integration-automations-history` |
 | Open a failed run without a conversation and read the launch error | `omnigent-integration-automations-test.el` `omnigent-integration-automations-launch-failure` |
 | Decline deletion with `? k`, check that the automation remains, then confirm and verify removal | `omnigent-integration-automations-test.el` `omnigent-integration-automations-delete` |
 

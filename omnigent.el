@@ -7979,7 +7979,7 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
 (define-derived-mode omnigent-workflow-detail-mode special-mode
   "Omnigent Workflow"
   "Inspect workflow steps and previous runs."
-  (setq-local outline-regexp "^◆ ")
+  (setq-local outline-regexp "^[▼▶] ")
   (setq-local outline-level (lambda () 1))
   (outline-minor-mode 1)
   (setq omnigent-workflow--highlight
@@ -7995,7 +7995,11 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   "Fold or unfold the section containing point."
   (interactive)
   (outline-back-to-heading)
-  (outline-toggle-children))
+  (save-excursion (outline-toggle-children))
+  (with-silent-modifications
+    (subst-char-in-region
+     (point) (1+ (point)) (char-after)
+     (if (invisible-p (line-end-position)) ?▶ ?▼))))
 
 (define-derived-mode omnigent-edit-mode markdown-mode "Omnigent Draft"
   "Parent mode for automation, workflow and memory drafts.")

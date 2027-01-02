@@ -274,10 +274,13 @@
           (plist-get (omnigent-automations--history id) :runs)))))))
 
 (ert-deftest omnigent-integration-automations-history ()
-  "Expand five runs, page, sort, refresh, and collapse from a child."
+  "Check fold markers, expand five runs, page, sort, refresh, and fold from a child."
   (omnigent-integration-auto-task
     (omnigent-integration-auto-fire run path 6)
     (omnigent-integration-auto-expand id 5)
+    (ert-info
+     ("The expanded automation points down")
+     (should (string-search "▼ " (thing-at-point 'line t))))
     (forward-line 6)
     (omnigent-integration-press "RET")
     (ert-info
@@ -308,6 +311,7 @@
     (omnigent-integration-press "TAB")
     (ert-info
      ("Folding returns to the parent")
+     (should (string-search "▶ " (thing-at-point 'line t)))
      (should (equal id (tabulated-list-get-id)))
      (should-not (omnigent-automations--history id)))))
 
