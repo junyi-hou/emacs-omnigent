@@ -2221,7 +2221,7 @@ Search for the opening bracket so that LABEL in the prompt does not match."
 (ert-deftest omnigent-integration-messaging-table ()
   "Read an agent reply with a table that contains symbol glyphs.
 Journeys, in order:
-1. See every row of the table drawn at the same width."
+1. See aligned rows with alternating backgrounds."
   (omnigent-integration-with-session
    (run id "Table journey")
    (let
@@ -2249,7 +2249,14 @@ Journeys, in order:
         (save-excursion
           (goto-char
            (omnigent-integration--message-position "| Device"))
-          (dotimes (_ 5)
+          (dotimes (row 5)
+            (when (>= row 2)
+              (should
+               (eq
+                (equal
+                 (car-safe (get-text-property (point) 'face))
+                 (list :background (face-background 'default nil t)))
+                (cl-evenp row))))
             (push (car
                    (window-text-pixel-size
                     window

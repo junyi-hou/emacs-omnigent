@@ -31,7 +31,7 @@ and how to update this list.
 | Follow the agent's plan in the status section, see pending, running, completed and failed steps and read why a step failed | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-plan`) |
 | Follow the agent's own to-do list with ○, animated Braille dots and ✓ in the status section | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-todo-list`) |
 | Show embedded assistant images | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-embedded-image`) |
-| Read a table with symbol glyphs, such as ✓, aligned in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
+| Read an aligned table with symbol glyphs and alternating row backgrounds in an agent reply | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-table`) |
 | Answer approvals and forms, leaving optional choices unanswered, pick titled and multiple choices, and allow or decline Claude MCP links, without losing a draft | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-direct`) |
 | Answer child requests from either conversation | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-elicitation-mirrored`) |
 | Interrupt a turn | `omnigent-integration-messaging-test.el` (`omnigent-integration-messaging-interrupt-and-continue`) |
