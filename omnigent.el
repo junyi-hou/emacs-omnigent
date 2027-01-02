@@ -8012,7 +8012,8 @@ With prefix CHOOSE-BASE, select a base commit or accept the parent."
   (outline-minor-mode 1)
   (setq omnigent-workflow--highlight
         (make-overlay (point-min) (point-min)))
-  (overlay-put omnigent-workflow--highlight 'face 'highlight)
+  (overlay-put
+   omnigent-workflow--highlight 'face 'omnigent-session-current)
   (add-hook 'post-command-hook #'omnigent-workflow--highlight nil t)
   (add-hook
    'kill-buffer-query-functions #'omnigent-workflow--discard-p
