@@ -52,7 +52,7 @@
       detail)))
 
 (ert-deftest omnigent-integration-workflow-manage ()
-  "Read hints, rebind the shared save command, cancel, correct a blank introduction, save a step, inspect with RET,
+  "Read hints, rebind the shared save command, cancel, correct a blank introduction, save a step and check its highlight, inspect with RET,
 clone, cancel deletion and delete."
   (let ((omnigent-integration--server-environment
          '("OMNIGENT_FEATURES=workflows")))
@@ -150,8 +150,11 @@ clone, cancel deletion and delete."
                 (should
                  (equal "Check the diff" (alist-get 'goal step)))))
              (ert-info
-              ("Saving returns to the saved step")
-              (should (looking-at-p "◆ Check")))
+              ("Saving highlights the saved step like the current session")
+              (should (looking-at-p "◆ Check"))
+              (should
+               (eq (get-char-property (point) 'face)
+                   'omnigent-session-current)))
              (omnigent-integration-press "RET")
              (ert-info
               ("The step editor shows the saved instructions")

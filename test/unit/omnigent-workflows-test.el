@@ -58,6 +58,9 @@
         (set-buffer-modified-p nil)
         (should (equal "step-1" (omnigent-workflow--section)))
         (should
+         (eq (overlay-get omnigent-workflow--highlight 'face)
+             'omnigent-session-current))
+        (should
          (= (point) (overlay-start omnigent-workflow--highlight)))
         (should
          (= (point-max) (overlay-end omnigent-workflow--highlight)))
