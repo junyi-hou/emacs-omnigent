@@ -751,16 +751,27 @@
                                  buffer))))))
         (pop-to-buffer buffer)))))
 
+(defun omnigent-diff--commit-table (choices)
+  "Keep CHOICES in stack order during completion."
+  (lambda (string pred action)
+    (if (eq action 'metadata)
+        '(metadata
+          (display-sort-function . identity)
+          (cycle-sort-function . identity))
+      (complete-with-action action choices string pred))))
+
 (defun omnigent-session--read-pr-commit (commits &optional compare)
   "Read a commit from COMMITS and return its full SHA, or nil on quit.
 When COMPARE is non-nil, prompt for a base and label related PRs."
   (let ((choices
-         (mapcar
-          (lambda (commit)
+         (seq-map-indexed
+          (lambda (commit index)
             (let ((sha (alist-get 'sha commit)))
               (cons
-               (format "%s %s%s"
-                       (substring sha 0 7) (alist-get 'title commit)
+               (format "[%d] %s %s%s"
+                       index
+                       (substring sha 0 7)
+                       (alist-get 'title commit)
                        (if-let* ((related
                                   (and compare
                                        (seq-into
@@ -784,7 +795,7 @@ When COMPARE is non-nil, prompt for a base and label related PRs."
               (completing-read (if compare
                                    "Compare base commit to PR HEAD: "
                                  "PR commit: ")
-                               choices
+                               (omnigent-diff--commit-table choices)
                                nil t)
               choices))
           (quit
@@ -954,15 +965,21 @@ Call FALLBACK if the request fails."
   "Read a commit from COMMITS and return its alist, or nil on quit.
 When BASE is non-nil, offer the parent as the default comparison base.
 Show each commit's message body as a completion annotation."
-  (let* ((choices
-          (mapcar
-           (lambda (commit)
+  (let* ((snapshot
+          (and (alist-get 'workingCopy (car commits)) (car commits)))
+         (choices
+          (seq-map-indexed
+           (lambda (commit index)
              (cons
-              (format "%s %s"
+              (format "[%d] %s %s"
+                      index
                       (substring (alist-get 'object commit) 0 7)
                       (alist-get 'subject commit))
               commit))
-           commits))
+           (reverse
+            (if snapshot
+                (cdr commits)
+              commits))))
          (completion-extra-properties
           (list
            :annotation-function
@@ -974,6 +991,13 @@ Show each commit's message body as a completion annotation."
                (propertize (concat
                             "  " (car (split-string body "\n")))
                            'face 'completions-annotations))))))
+    (when snapshot
+      (push (cons
+             (format "%s %s"
+                     (substring (alist-get 'object snapshot) 0 7)
+                     (alist-get 'subject snapshot))
+             snapshot)
+            choices))
     (when base
       (push '("Parent" (parent . t)) choices))
     (if choices
@@ -981,13 +1005,18 @@ Show each commit's message body as a completion annotation."
             (cdr
              (assoc
               (if base
-                  (completing-read "Compare against: " choices
-                                   nil
-                                   t
-                                   nil
-                                   nil
-                                   "Parent")
-                (completing-read "Workspace commit: " choices nil t))
+                  (completing-read
+                   "Compare against: "
+                   (omnigent-diff--commit-table choices)
+                   nil
+                   t
+                   nil
+                   nil
+                   "Parent")
+                (completing-read "Workspace commit: "
+                                 (omnigent-diff--commit-table choices)
+                                 nil
+                                 t))
               choices))
           (quit
            nil))
