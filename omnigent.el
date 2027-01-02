@@ -4503,6 +4503,34 @@ in the echo area."
              (pop-to-buffer buffer action))
            (funcall result status buffer)))))))
 
+(defconst omnigent--side-chat-send-to-main-prompt
+  "Please write a short summary of this side chat and send it to the main chat (session %s) with sys_session_message."
+  "Request that asks a side chat agent to report to its main chat.
+The %s is replaced with the main chat session ID.")
+
+;;;###autoload
+(defun omnigent-conversation-send-to-main ()
+  "Ask the agent of this side chat to send a summary to the main chat.
+Send a request in the side chat.  The agent writes the summary and
+sends it to the source session with `sys_session_message'.  Keep the
+composer draft."
+  (interactive)
+  (unless (derived-mode-p 'omnigent-conversation-mode)
+    (user-error "No Omnigent conversation in this buffer"))
+  (let ((parent (omnigent-conversation--side-chat-parent-id)))
+    (cond
+     ((not omnigent--conversation-side-chat-p)
+      (user-error "This conversation is not a side chat"))
+     ((not parent)
+      (user-error "The main chat of this side chat is not known yet"))
+     ((omnigent-conversation--busy-p)
+      (user-error "Wait for the side chat to finish its reply"))
+     ((not (omnigent-conversation-ready-p))
+      (user-error "This side chat cannot send messages now")))
+    (omnigent--conversation-message
+     (format omnigent--side-chat-send-to-main-prompt parent)
+     t)))
+
 (defun omnigent-conversation-reconnect ()
   "Reconnect the current session and preserve its composer draft."
   (interactive)

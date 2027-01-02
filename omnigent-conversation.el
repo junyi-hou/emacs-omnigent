@@ -16,6 +16,7 @@
 (require 'markdown-mode)
 (require 'subr-x)
 (require 'svg)
+(require 'tab-line)
 (require 'omnigent-options)
 (require 'omnigent-faces)
 (require 'omnigent-sessions)
@@ -4439,6 +4440,45 @@ the text area.  Keep the rows, joined by newlines, in
                    'face 'diff-header)))
     (force-mode-line-update)))
 
+(declare-function omnigent-conversation-send-to-main "omnigent" ())
+
+(defun omnigent-conversation--side-chat-parent-id ()
+  "Return the main chat session ID of this side chat, or nil."
+  (when omnigent--conversation-side-chat-p
+    (let ((context omnigent-conversation--workspace-context))
+      (seq-find
+       (lambda (id) (and (stringp id) (not (string-empty-p id))))
+       (list
+        (alist-get 'side_chat_parent_id context)
+        (alist-get
+         'omnigent.side_chat.source_id (alist-get 'labels context)))))))
+
+(defvar omnigent-conversation--send-to-main-map
+  (let ((map (make-sparse-keymap)))
+    (define-key
+     map [tab-line mouse-1] #'omnigent-conversation-send-to-main)
+    map)
+  "Keymap for the send to main chat button in the side chat tab line.")
+
+(defun omnigent-conversation--tab-line ()
+  "Show the send to main chat command in the tab line of a side chat.
+Show it once the snapshot names the main chat."
+  (when omnigent--conversation-side-chat-p
+    (let ((format
+           (and (omnigent-conversation--side-chat-parent-id)
+                (list
+                 (propertize
+                  (substitute-command-keys
+                   " Send to main chat \\[omnigent-conversation-send-to-main] ")
+                  'face 'tab-line-tab-current
+                  'mouse-face 'tab-line-highlight
+                  'help-echo
+                  "Ask the side chat agent to summarize this chat and send it to the main chat"
+                  'keymap omnigent-conversation--send-to-main-map)))))
+      (unless (equal format tab-line-format)
+        (setq tab-line-format format)
+        (force-mode-line-update)))))
+
 (defun omnigent-conversation--refresh-headers (&rest _)
   "Redraw the header of every conversation buffer after a theme change."
   (dolist (buffer (buffer-list))
@@ -5377,6 +5417,10 @@ Render the status section again when the session state it shows changed."
   (omnigent-conversation--header-line)
   (add-hook 'omnigent-conversation-change-hook
             #'omnigent-conversation--header-line
+            nil
+            t)
+  (add-hook 'omnigent-conversation-change-hook
+            #'omnigent-conversation--tab-line
             nil
             t)
   (add-hook 'omnigent-conversation-change-hook
